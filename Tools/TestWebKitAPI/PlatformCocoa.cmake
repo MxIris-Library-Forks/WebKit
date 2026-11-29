@@ -763,6 +763,7 @@ add_library(TestWebKitAPILibrary OBJECT
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/JavaScriptMessages.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/JavaScriptTypes.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/PDFTestHelpers.swift
+    ${TESTWEBKITAPI_DIR}/Helpers/cocoa/PasteboardUtilities.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/ProcessSwapTestUtilities.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/Recap+Extras.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/SafeBrowsingTestUtilities.swift
@@ -776,6 +777,7 @@ add_library(TestWebKitAPILibrary OBJECT
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/WebPage+Extras.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/WebPage+JavaScriptExpression.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/WebPageConfiguration+Extras.swift
+    ${TESTWEBKITAPI_DIR}/Helpers/cocoa/WebsiteDataStoreTestUtilities.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/WKWebView+Extras.swift
 
     ${TESTWEBKITAPI_DIR}/InjectedBundle/cocoa/WebProcessPlugIn/WebProcessPlugInWithInternals.mm
@@ -819,6 +821,9 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/Challenge.swift
     Tests/WebKit/WKWebView/CodingTests.swift
     Tests/WebKit/WKWebView/ContentAutoSizing.swift
+    Tests/WebKit/WKWebView/CopyHTML.swift
+    Tests/WebKit/WKWebView/CopyRTF.swift
+    Tests/WebKit/WKWebView/CopyURL.swift
     Tests/WebKit/WKWebView/CrossOriginOpenerPolicyAboutBlankTests.swift
     Tests/WebKit/WKWebView/DigitalCredentialsNetworkProcess.swift
     Tests/WebKit/WKWebView/HTTP2Server.swift
@@ -829,6 +834,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/PDFLookUpTests.swift
     Tests/WebKit/WKWebView/ProcessSwapBackForwardTests.swift
     Tests/WebKit/WKWebView/ProcessSwapCOOPProcessReuseTests.swift
+    Tests/WebKit/WKWebView/ProcessSwapNavigationAPITests.swift
     Tests/WebKit/WKWebView/ProcessSwapStaleNavigationTests.swift
     Tests/WebKit/WKWebView/ProcessSwapWebInspectorTests.swift
     Tests/WebKit/WKWebView/SiteIsolationAnimationControlTests.swift
@@ -850,6 +856,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/SiteIsolationNavigationTests.swift
     Tests/WebKit/WKWebView/SiteIsolationPolicyDecisionTests.swift
     Tests/WebKit/WKWebView/SiteIsolationPositionInformationTests.swift
+    Tests/WebKit/WKWebView/SiteIsolationPostMessageTests.swift
     Tests/WebKit/WKWebView/SiteIsolationProvisionalPageTests.swift
     Tests/WebKit/WKWebView/SiteIsolationSafeAreaInsetsTests.swift
     Tests/WebKit/WKWebView/SiteIsolationServiceWorkerTests.swift

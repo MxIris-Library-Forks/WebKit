@@ -1679,6 +1679,8 @@
 		5EEC72542DC1B32500D012DD /* BidiEventNames.h in Headers */ = {isa = PBXBuildFile; fileRef = 5EEC72532DC1B32400D012DD /* BidiEventNames.h */; };
 		5F4D67D682584880B7E5A569 /* RemoteLayerTreeCommitBundle.h in Headers */ = {isa = PBXBuildFile; fileRef = A6EB76B251B844C7BCAAAF04 /* RemoteLayerTreeCommitBundle.h */; };
 		5FB3272483A5491ABB6EC294 /* WKPickerPresenter.h in Headers */ = {isa = PBXBuildFile; fileRef = F68FB4F5788E475F846F6434 /* WKPickerPresenter.h */; };
+		4DD6EAD93210B76EB84EDA44 /* WKPointerInteractionController.h in Headers */ = {isa = PBXBuildFile; fileRef = 95ED90EB1A9C689489CAD763 /* WKPointerInteractionController.h */; };
+		D681BCB5B5E1C9DC110D7728 /* WKScribbleController.h in Headers */ = {isa = PBXBuildFile; fileRef = 92E0C9821D3264738B6A67AB /* WKScribbleController.h */; };
 		63108F961F96719C00A0DB84 /* _WKApplicationManifest.h in Headers */ = {isa = PBXBuildFile; fileRef = 63108F941F96719C00A0DB84 /* _WKApplicationManifest.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		63108F991F9671F700A0DB84 /* _WKApplicationManifestInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = 63108F981F9671F700A0DB84 /* _WKApplicationManifestInternal.h */; };
 		634842511FB26E7100946E3C /* APIApplicationManifest.h in Headers */ = {isa = PBXBuildFile; fileRef = 6348424F1FB26E7100946E3C /* APIApplicationManifest.h */; };
@@ -2749,6 +2751,7 @@
 		F4BCBBEC2AC332AA00C1858D /* WKFormAccessoryView.h in Headers */ = {isa = PBXBuildFile; fileRef = F4BCBBE62AC3295300C1858D /* WKFormAccessoryView.h */; };
 		F4BE0D7727AAE1CB005F0323 /* PlaybackSessionContextIdentifier.h in Headers */ = {isa = PBXBuildFile; fileRef = F4BE0D7627AAE1CB005F0323 /* PlaybackSessionContextIdentifier.h */; };
 		F4C359532AF19BC40083B0EA /* WKTextInteractionWrapper.h in Headers */ = {isa = PBXBuildFile; fileRef = F4C359512AF18F620083B0EA /* WKTextInteractionWrapper.h */; };
+		725F9337054EC54D109FAA52 /* WKTextRange.h in Headers */ = {isa = PBXBuildFile; fileRef = 269AB51BBE59C8DC698BC3B2 /* WKTextRange.h */; };
 		F4C627E72A7AC17B00F546BF /* WKMouseInteraction.h in Headers */ = {isa = PBXBuildFile; fileRef = F4C627E62A7AC17400F546BF /* WKMouseInteraction.h */; };
 		F4CB09E5225D5A0900891487 /* WebsiteMediaSourcePolicy.h in Headers */ = {isa = PBXBuildFile; fileRef = F4CB09E4225D5A0300891487 /* WebsiteMediaSourcePolicy.h */; };
 		F4CBF79E2A6ADF7E00C066BF /* WebEventType.h in Headers */ = {isa = PBXBuildFile; fileRef = F4CBF79D2A6ADF5400C066BF /* WebEventType.h */; };
@@ -2775,6 +2778,8 @@
 		F4DBC0BE276AA6A70001D169 /* _WKModalContainerInfo.h in Headers */ = {isa = PBXBuildFile; fileRef = F4DBC0BC276AA6A70001D169 /* _WKModalContainerInfo.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		F4DBC0C1276AA6CA0001D169 /* _WKModalContainerInfoInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = F4DBC0C0276AA6CA0001D169 /* _WKModalContainerInfoInternal.h */; };
 		F4DF71E82B069AC6009A4522 /* WKExtendedTextInputTraits.h in Headers */ = {isa = PBXBuildFile; fileRef = F4DF71D72B0689A5009A4522 /* WKExtendedTextInputTraits.h */; };
+		1360E518F8F48D9F2D2E898A /* WKFormInputSession.h in Headers */ = {isa = PBXBuildFile; fileRef = 2331595A90A61A81EBE8773E /* WKFormInputSession.h */; };
+		CD35F62D9163F05DA3728E53 /* WKFoundTextRange.h in Headers */ = {isa = PBXBuildFile; fileRef = F23063E9C473B36DA6562324 /* WKFoundTextRange.h */; };
 		F4DF72122B0C3A8C009A4522 /* WKBaseScrollView.h in Headers */ = {isa = PBXBuildFile; fileRef = F4DF72102B0C324F009A4522 /* WKBaseScrollView.h */; };
 		F4E038F82F230571003A8F3A /* WKWebView+SystemTextExtraction.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4E038F72F230567003A8F3A /* WKWebView+SystemTextExtraction.swift */; };
 		F4E07ACA2D8479D400322226 /* WKIdentityDocumentPresentmentController.h in Headers */ = {isa = PBXBuildFile; fileRef = F4E07AC52D84701600322226 /* WKIdentityDocumentPresentmentController.h */; };
@@ -3911,6 +3916,7 @@
 		0FCB4E3918BBE044000FCFC9 /* WKActionSheet.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WKActionSheet.mm; sourceTree = "<group>"; };
 		0FCB4E3A18BBE044000FCFC9 /* WKActionSheetAssistant.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WKActionSheetAssistant.h; sourceTree = "<group>"; };
 		0FCB4E3B18BBE044000FCFC9 /* WKActionSheetAssistant.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WKActionSheetAssistant.mm; sourceTree = "<group>"; };
+		C96877169938BDBDF2283E0B /* WKContentView+Find.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = "WKContentView+Find.mm"; sourceTree = "<group>"; };
 		0FCB4E3C18BBE044000FCFC9 /* WKContentView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WKContentView.h; sourceTree = "<group>"; };
 		0FCB4E3D18BBE044000FCFC9 /* WKContentView.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WKContentView.mm; sourceTree = "<group>"; };
 		0FCB4E3F18BBE044000FCFC9 /* WKGeolocationProviderIOS.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WKGeolocationProviderIOS.h; sourceTree = "<group>"; };
@@ -9240,6 +9246,8 @@
 		F4BE0D7627AAE1CB005F0323 /* PlaybackSessionContextIdentifier.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PlaybackSessionContextIdentifier.h; sourceTree = "<group>"; };
 		F4C359512AF18F620083B0EA /* WKTextInteractionWrapper.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKTextInteractionWrapper.h; sourceTree = "<group>"; };
 		F4C359522AF18F620083B0EA /* WKTextInteractionWrapper.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKTextInteractionWrapper.mm; sourceTree = "<group>"; };
+		269AB51BBE59C8DC698BC3B2 /* WKTextRange.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKTextRange.h; sourceTree = "<group>"; };
+		C27ADC534B227DC68C84851E /* WKTextRange.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKTextRange.mm; sourceTree = "<group>"; };
 		F4C627E52A7AC17300F546BF /* WKMouseInteraction.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WKMouseInteraction.mm; sourceTree = "<group>"; };
 		F4C627E62A7AC17400F546BF /* WKMouseInteraction.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WKMouseInteraction.h; sourceTree = "<group>"; };
 		F4C8A13A2AC6289900B94BA6 /* DrawingAreaInfo.serialization.in */ = {isa = PBXFileReference; lastKnownFileType = text; path = DrawingAreaInfo.serialization.in; sourceTree = "<group>"; };
@@ -9263,6 +9271,10 @@
 		F4DBC0C0276AA6CA0001D169 /* _WKModalContainerInfoInternal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = _WKModalContainerInfoInternal.h; sourceTree = "<group>"; };
 		F4DF71D72B0689A5009A4522 /* WKExtendedTextInputTraits.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKExtendedTextInputTraits.h; sourceTree = "<group>"; };
 		F4DF71D82B0689A5009A4522 /* WKExtendedTextInputTraits.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKExtendedTextInputTraits.mm; sourceTree = "<group>"; };
+		2331595A90A61A81EBE8773E /* WKFormInputSession.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKFormInputSession.h; sourceTree = "<group>"; };
+		F9DCA168527914FF00F04D9D /* WKFormInputSession.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKFormInputSession.mm; sourceTree = "<group>"; };
+		F23063E9C473B36DA6562324 /* WKFoundTextRange.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKFoundTextRange.h; sourceTree = "<group>"; };
+		7C275D89BD9E6C2BE14CEE74 /* WKFoundTextRange.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKFoundTextRange.mm; sourceTree = "<group>"; };
 		F4DF72102B0C324F009A4522 /* WKBaseScrollView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKBaseScrollView.h; sourceTree = "<group>"; };
 		F4DF72112B0C324F009A4522 /* WKBaseScrollView.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKBaseScrollView.mm; sourceTree = "<group>"; };
 		F4E038F72F230567003A8F3A /* WKWebView+SystemTextExtraction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WKWebView+SystemTextExtraction.swift"; path = "$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit/WKWebView+SystemTextExtraction.swift"; sourceTree = "<group>"; };
@@ -9328,6 +9340,10 @@
 		F634445512A885C8000612D8 /* APISecurityOrigin.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = APISecurityOrigin.h; sourceTree = "<group>"; };
 		F63855BEB2200C51A99E3053 /* GeneratedSerializersWebProcess.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = GeneratedSerializersWebProcess.mm; sourceTree = "<group>"; };
 		F68FB4F5788E475F846F6434 /* WKPickerPresenter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKPickerPresenter.h; sourceTree = "<group>"; };
+		95ED90EB1A9C689489CAD763 /* WKPointerInteractionController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKPointerInteractionController.h; sourceTree = "<group>"; };
+		EEA582A297ADE20948932C67 /* WKPointerInteractionController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKPointerInteractionController.mm; sourceTree = "<group>"; };
+		92E0C9821D3264738B6A67AB /* WKScribbleController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKScribbleController.h; sourceTree = "<group>"; };
+		A9D5D69A7ABC0A3EB8FAC71B /* WKScribbleController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKScribbleController.mm; sourceTree = "<group>"; };
 		F6A90811133C1F3D0082C3F4 /* WebCookieManagerCocoa.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WebCookieManagerCocoa.mm; sourceTree = "<group>"; };
 		F98D069BBFD9CAA8FCDA2943 /* GeneratedSerializersUIProcess.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = GeneratedSerializersUIProcess.mm; sourceTree = "<group>"; };
 		FA0657F62FAE6D9C00CB5D45 /* WKPageResourceLoadClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKPageResourceLoadClient.h; sourceTree = "<group>"; };
@@ -12813,6 +12829,7 @@
 				F4F0C48A2B2E5405006F226C /* WKBrowserEngineDefinitions.h */,
 				D723D5309D56B8E1462F5135 /* WKCapturePreviewViewController.h */,
 				60A43CA5CE63E3E98F4A4001 /* WKCapturePreviewViewController.mm */,
+				C96877169938BDBDF2283E0B /* WKContentView+Find.mm */,
 				0FCB4E3C18BBE044000FCFC9 /* WKContentView.h */,
 				0FCB4E3D18BBE044000FCFC9 /* WKContentView.mm */,
 				0FCB4E6A18BBF26A000FCFC9 /* WKContentViewInteraction.h */,
@@ -12821,6 +12838,10 @@
 				F4DF71D82B0689A5009A4522 /* WKExtendedTextInputTraits.mm */,
 				3AA994092B0B15CD00253533 /* WKExtrinsicButton.h */,
 				3AA9940A2B0B15CE00253533 /* WKExtrinsicButton.mm */,
+				2331595A90A61A81EBE8773E /* WKFormInputSession.h */,
+				F9DCA168527914FF00F04D9D /* WKFormInputSession.mm */,
+				F23063E9C473B36DA6562324 /* WKFoundTextRange.h */,
+				7C275D89BD9E6C2BE14CEE74 /* WKFoundTextRange.mm */,
 				0FCB4E3F18BBE044000FCFC9 /* WKGeolocationProviderIOS.h */,
 				0FCB4E4018BBE044000FCFC9 /* WKGeolocationProviderIOS.mm */,
 				F4DB54E42319E733009E3155 /* WKHighlightLongPressGestureRecognizer.h */,
@@ -12839,8 +12860,12 @@
 				A15EEDE31E301CEE000069B0 /* WKPasswordView.mm */,
 				F68FB4F5788E475F846F6434 /* WKPickerPresenter.h */,
 				CCF59CA985D344FBB56EE1E2 /* WKPickerPresenter.mm */,
+				95ED90EB1A9C689489CAD763 /* WKPointerInteractionController.h */,
+				EEA582A297ADE20948932C67 /* WKPointerInteractionController.mm */,
 				4C8E2A1D3D5F60718293A4D3 /* WKPortalVolumetricSceneController.h */,
 				4C8E2A1E3D5F60718293A4D4 /* WKPortalVolumetricSceneController.mm */,
+				92E0C9821D3264738B6A67AB /* WKScribbleController.h */,
+				A9D5D69A7ABC0A3EB8FAC71B /* WKScribbleController.mm */,
 				0FCB4E4418BBE044000FCFC9 /* WKScrollView.h */,
 				0FCB4E4518BBE044000FCFC9 /* WKScrollView.mm */,
 				F416F1BE2C5C3E360085D8DD /* WKScrollViewTrackingTapGestureRecognizer.h */,
@@ -12853,6 +12878,8 @@
 				26F10BE719187E2E001D0E68 /* WKSyntheticTapGestureRecognizer.mm */,
 				F4C359512AF18F620083B0EA /* WKTextInteractionWrapper.h */,
 				F4C359522AF18F620083B0EA /* WKTextInteractionWrapper.mm */,
+				269AB51BBE59C8DC698BC3B2 /* WKTextRange.h */,
+				C27ADC534B227DC68C84851E /* WKTextRange.mm */,
 				71A676A422C62318007D6295 /* WKTouchActionGestureRecognizer.h */,
 				71A676A522C62318007D6295 /* WKTouchActionGestureRecognizer.mm */,
 				F4F4757F2A4F3D6D0004197B /* WKTouchEventsGestureRecognizer.h */,
@@ -19838,6 +19865,7 @@
 				E5CB07DC20E1678F0022C183 /* WKFormColorControl.h in Headers */,
 				51BE10CB2F3B046D00628158 /* WKFormInfo.h in Headers */,
 				51BE10CF2F3BE6A300628158 /* WKFormInfoInternal.h in Headers */,
+				1360E518F8F48D9F2D2E898A /* WKFormInputSession.h in Headers */,
 				C54256B718BEC18C00DE4179 /* WKFormPeripheral.h in Headers */,
 				CE70EE5D22442BD000E0AF0F /* WKFormPeripheralBase.h in Headers */,
 				C54256B818BEC18C00DE4179 /* WKFormPopover.h in Headers */,
@@ -19846,6 +19874,7 @@
 				0F08CF541D63C14000B48DF1 /* WKFormSelectPopover.h in Headers */,
 				BCE4695A1214EDF4000B98EB /* WKFormSubmissionListener.h in Headers */,
 				37DFA7001810BB92001F4A9F /* WKFoundation.h in Headers */,
+				CD35F62D9163F05DA3728E53 /* WKFoundTextRange.h in Headers */,
 				BCD0139B110FA420003B8A67 /* WKFrame.h in Headers */,
 				07A5EBBC1C7BA43E00B9CA69 /* WKFrameHandleRef.h in Headers */,
 				1A4D664C18A3030E00D82E21 /* WKFrameInfo.h in Headers */,
@@ -20000,6 +20029,7 @@
 				5FB3272483A5491ABB6EC294 /* WKPickerPresenter.h in Headers */,
 				7C135AA9173B0BCA00586AE2 /* WKPluginInformation.h in Headers */,
 				2DABA7741A817EE600EF0F1A /* WKPluginLoadPolicy.h in Headers */,
+				4DD6EAD93210B76EB84EDA44 /* WKPointerInteractionController.h in Headers */,
 				33E3DFBC3074B5240088E1B2 /* WKPointerTrackingGestureRecognizer.h in Headers */,
 				4C8E2A213D5F60718293A4D7 /* WKPortalVolumetricGestureController.h in Headers */,
 				1AFDD3171891C94700153970 /* WKPreferences.h in Headers */,
@@ -20036,6 +20066,7 @@
 				F4974E76265ECBBC00B49B8C /* WKRevealItemPresenter.h in Headers */,
 				5274A4BB2C7082AC00B1A742 /* WKRKEntity.h in Headers */,
 				E555CC912EA0C171008957E0 /* WKScreenTimeConfigurationObserver.h in Headers */,
+				D681BCB5B5E1C9DC110D7728 /* WKScribbleController.h in Headers */,
 				1A7E377918E4A4FE003D0FFF /* WKScriptMessage.h in Headers */,
 				1A7E377518E4A33A003D0FFF /* WKScriptMessageHandler.h in Headers */,
 				5109099723DACBF2003B1E4C /* WKScriptMessageHandlerWithReply.h in Headers */,
@@ -20080,6 +20111,7 @@
 				F4D5F51D206087A10038BBA8 /* WKTextInputListViewController.h in Headers */,
 				F4C359532AF19BC40083B0EA /* WKTextInteractionWrapper.h in Headers */,
 				CE21215F240EE571006ED443 /* WKTextPlaceholder.h in Headers */,
+				725F9337054EC54D109FAA52 /* WKTextRange.h in Headers */,
 				07152D092F2F038A00B56C0E /* WKTextSelectionController.h in Headers */,
 				CE45945C240F88550078019F /* WKTextSelectionRect.h in Headers */,
 				2EB6FC01203021960017E619 /* WKTimePickerViewController.h in Headers */,

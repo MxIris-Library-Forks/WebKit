@@ -43,6 +43,7 @@
 #include "DrawingArea.h"
 #include "DrawingAreaMessages.h"
 #include "EditorState.h"
+#include "EmulationManager.h"
 #include "EventDispatcher.h"
 #include "FindController.h"
 #include "FocusedElementInformation.h"
@@ -996,8 +997,13 @@ WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
         // first frame commit. This sets the gate so ensurePageInstrumentationForFrame() registers
         // a per-frame proxy when the provisional LocalFrame is created (WebFrame::createProvisionalFrame),
         // delivering the child's initial frameNavigated to the UIProcess ProxyingPageAgent.
-        if (RefPtr backend = inspector(LazyCreationPolicy::CreateIfNeeded))
+        // The emulated-media override is stored as state only: no frame has committed yet, and
+        // the per-frame PageAgentProxy reads it from the EmulationManager at first style resolution.
+        if (RefPtr backend = inspector(LazyCreationPolicy::CreateIfNeeded)) {
+            if (auto& media = parameters.emulationOverrides.emulatedMedia)
+                backend->emulationManager().setEmulatedMedia(*media);
             backend->enablePageInstrumentation();
+        }
     }
 
 #if PLATFORM(IOS_FAMILY) || ENABLE(ROUTING_ARBITRATION)
@@ -1026,6 +1032,7 @@ WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
         drawingArea->sendEnterAcceleratedCompositingModeIfNeeded();
 #endif
     drawingArea->setShouldScaleViewToFitDocument(parameters.shouldScaleViewToFitDocument);
+    m_shouldDispatchFakeMouseMoveEvents = parameters.shouldDispatchFakeMouseMoveEvents;
 
     if (parameters.isProcessSwap)
         freezeLayerTree(LayerTreeFreezeReason::ProcessSwap);
@@ -1845,6 +1852,7 @@ void WebPage::reinitializeWebPage(WebPageCreationParameters&& parameters)
     ASSERT(m_drawingArea);
 
     setSize(parameters.viewSize);
+    m_shouldDispatchFakeMouseMoveEvents = parameters.shouldDispatchFakeMouseMoveEvents;
 
     // If the UIProcess created a new DrawingArea, then we need to do the same.
     if (m_drawingArea->identifier() != parameters.drawingAreaIdentifier) {
@@ -1938,7 +1946,7 @@ bool WebPage::isThrottleable() const
     return m_isAppNapEnabled && !isActive && isVisuallyIdle;
 }
 
-NetworkInterceptionSink& WebPage::networkInterceptionSink()
+NetworkInterceptionSink& WebPage::networkInterceptionSink() LIFETIME_BOUND
 {
     if (!m_networkInterceptionSink)
         m_networkInterceptionSink = makeUnique<NetworkInterceptionSink>(*this);
@@ -4178,7 +4186,7 @@ void WebPage::setHasActiveAnimatedScrolls(bool hasActiveAnimatedScrolls)
 }
 
 #if ENABLE(CONTEXT_MENUS)
-WebContextMenu& WebPage::contextMenu()
+WebContextMenu& WebPage::contextMenu() LIFETIME_BOUND
 {
     if (!m_contextMenu)
         m_contextMenu = WebContextMenu::create(*this);
@@ -6135,14 +6143,14 @@ void WebPage::inspectorFrontendCountChanged(unsigned count)
 }
 
 #if ENABLE(VIDEO_PRESENTATION_MODE)
-PlaybackSessionManager& WebPage::playbackSessionManager()
+PlaybackSessionManager& WebPage::playbackSessionManager() LIFETIME_BOUND
 {
     if (!m_playbackSessionManager)
         lazyInitialize(m_playbackSessionManager, PlaybackSessionManager::create(*this));
     return *m_playbackSessionManager;
 }
 
-VideoPresentationManager& WebPage::videoPresentationManager()
+VideoPresentationManager& WebPage::videoPresentationManager() LIFETIME_BOUND
 {
     if (!m_videoPresentationManager)
         lazyInitialize(m_videoPresentationManager, VideoPresentationManager::create(*this, protect(playbackSessionManager())));
@@ -6247,7 +6255,7 @@ void WebPage::setAllowsMediaDocumentInlinePlayback(bool allows)
 #endif
 
 #if ENABLE(FULLSCREEN_API)
-WebFullScreenManager& WebPage::fullScreenManager()
+WebFullScreenManager& WebPage::fullScreenManager() LIFETIME_BOUND
 {
     if (!m_fullScreenManager)
         m_fullScreenManager = WebFullScreenManager::create(*this);
@@ -9929,7 +9937,7 @@ void WebPage::clearLoadedSubresourceDomains()
     m_internals->loadedSubresourceDomains.clear();
 }
 
-const HashSet<WebCore::RegistrableDomain>& WebPage::loadedSubresourceDomains() const
+const HashSet<WebCore::RegistrableDomain>& WebPage::loadedSubresourceDomains() const LIFETIME_BOUND
 {
     return m_internals->loadedSubresourceDomains;
 }
@@ -10877,7 +10885,7 @@ void WebPage::notifyPageOfAppBoundBehavior()
 #endif
 
 #if ENABLE(GPU_PROCESS)
-RemoteRenderingBackendProxy& WebPage::ensureRemoteRenderingBackendProxy()
+RemoteRenderingBackendProxy& WebPage::ensureRemoteRenderingBackendProxy() LIFETIME_BOUND
 {
     if (!m_remoteRenderingBackendProxy)
         lazyInitialize(m_remoteRenderingBackendProxy, RemoteRenderingBackendProxy::create(*this));

@@ -2257,7 +2257,7 @@ AccessibilityObject* AccessibilityNodeObject::tableHeaderContainer()
     tableHeader->setParent(this);
     rareData->setTableHeaderContainer(tableHeader.get());
 
-    return rareData->tableHeaderContainer();
+    return this->rareData()->tableHeaderContainer();
 }
 
 AXCoreObject::AccessibilityChildrenVector AccessibilityNodeObject::columns()
@@ -4635,22 +4635,6 @@ static String accessibleNameForNode(Node& node, Node* labelledbyNode, DescendInt
     const AtomString& title = element ? element->attributeWithoutSynchronization(titleAttr) : nullAtom();
     if (!title.isEmpty())
         return title;
-
-    if (element && element->hasDisplayContents()) {
-        // For display:contents elements with shadow roots, the element doesn't have a renderer,
-        // so textUnderElement() won't find any children via the render tree. We need to explicitly
-        // traverse the shadow root content to compute the accessible name.
-        // https://bugs.webkit.org/show_bug.cgi?id=275222
-        if (RefPtr shadowRoot = shadowRootIgnoringUserAgentShadow(node)) {
-            StringBuilder builder;
-            for (RefPtr child = shadowRoot->firstChild(); child; child = child->nextSibling())
-                appendNameToStringBuilder(builder, accessibleNameForNode(*child, nullptr, descendIntoContainers));
-
-            String shadowText = builder.toString();
-            if (!shadowText.isEmpty())
-                return shadowText;
-        }
-    }
 
     return { };
 }

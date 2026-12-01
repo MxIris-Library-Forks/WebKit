@@ -92,6 +92,7 @@
 #include "BidiEmulationAgent.h"
 #include "BidiEventNames.h"
 #include "BidiInputAgent.h"
+#include "BidiNetworkAgent.h"
 #include "BidiScriptAgent.h"
 #include "IdentifierTypes.h"
 #include "WebDriverBidiProcessor.h"
@@ -226,8 +227,13 @@ void WebAutomationSession::setClient(std::unique_ptr<API::AutomationSessionClien
 
 void WebAutomationSession::setProcessPool(WebKit::WebProcessPool* processPool)
 {
-    if (RefPtr pool = m_processPool.get())
+    if (RefPtr pool = m_processPool) {
+#if ENABLE(WEBDRIVER_BIDI)
+        // The session is ending. Pages can stay open, e.g. for debugging, and the spec resets some state for them.
+        m_bidiProcessor->sessionWillEnd();
+#endif
         pool->removeMessageReceiver(Messages::WebAutomationSession::messageReceiverName());
+    }
 
     m_processPool = processPool;
 
@@ -381,6 +387,22 @@ void WebAutomationSession::disconnectAllInspectorPassthroughChannels()
 }
 #endif // ENABLE(REMOTE_INSPECTOR)
 
+Vector<Ref<WebPageProxy>> WebAutomationSession::pagesControlledByAutomation() const
+{
+    Vector<Ref<WebPageProxy>> pages;
+    RefPtr processPool = m_processPool;
+    if (!processPool)
+        return pages;
+
+    for (Ref process : borrow(processPool->processes())) {
+        for (Ref page : process->mainPages()) {
+            if (page->isControlledByAutomation())
+                pages.append(WTF::move(page));
+        }
+    }
+    return pages;
+}
+
 RefPtr<WebPageProxy> WebAutomationSession::webPageProxyForHandle(const String& handle)
 {
     auto iter = m_handleWebPageMap.find(handle);
@@ -416,6 +438,8 @@ void WebAutomationSession::didDestroyFrame(FrameIdentifier frameID)
         callback(makeUnexpected(STRING_FOR_PREDEFINED_ERROR_NAME(FrameNotFound)));
     for (auto& callback : m_pendingEagerNavigationInBrowsingContextCallbacksPerFrame.take(frameID))
         callback(makeUnexpected(STRING_FOR_PREDEFINED_ERROR_NAME(FrameNotFound)));
+
+    schedulePageAndFramesLoadCheck();
 
     // The spec's navigable seen nodes map is weak between a navigable and its set, so
     // the set dies with the navigable. Note this runs after a process swap has already
@@ -567,6 +591,33 @@ std::expected<PageAndFrameHandle, AutomationCommandError> WebAutomationSession::
 }
 
 #if ENABLE(WEBDRIVER_BIDI)
+std::expected<Vector<Ref<WebPageProxy>>, AutomationCommandError> WebAutomationSession::pagesForTopLevelBrowsingContexts(const JSON::Array& contexts)
+{
+    // https://w3c.github.io/webdriver-bidi/#get-valid-top-level-traversables-by-ids
+    if (!contexts.length())
+        return makeUnexpected(AUTOMATION_COMMAND_ERROR_WITH_NAME_AND_MESSAGE(InvalidParameter, "The parameter 'contexts' cannot be empty."_s));
+
+    Vector<Ref<WebPageProxy>> pages;
+    for (const auto& contextValue : contexts) {
+        auto context = contextValue->asString();
+        if (context.isNull())
+            return makeUnexpected(AUTOMATION_COMMAND_ERROR_WITH_NAME_AND_MESSAGE(InvalidParameter, "The parameter 'contexts' must contain strings."_s));
+
+        auto handles = extractBrowsingContextHandles(context);
+        if (!handles)
+            return makeUnexpected(handles.error());
+        auto& [pageHandle, frameHandle] = handles.value();
+        if (!frameHandle.isEmpty())
+            return makeUnexpected(AUTOMATION_COMMAND_ERROR_WITH_NAME_AND_MESSAGE(InvalidParameter, "The parameter 'contexts' must contain top-level browsing contexts."_s));
+
+        RefPtr page = webPageProxyForHandle(pageHandle);
+        if (!page)
+            return makeUnexpected(AUTOMATION_COMMAND_ERROR_WITH_NAME(FrameNotFound));
+        pages.append(page.releaseNonNull());
+    }
+    return pages;
+}
+
 bool WebAutomationSession::isValidUserContext(const String& userContextID) const
 {
     return m_bidiProcessor->browserAgent().isValidUserContext(userContextID);
@@ -605,17 +656,7 @@ void WebAutomationSession::getNextContext(Vector<Ref<WebPageProxy>>&& pages, Ref
 
 void WebAutomationSession::getBrowsingContexts(CommandCallback<Ref<JSON::ArrayOf<Inspector::Protocol::Automation::BrowsingContext>>>&& callback)
 {
-    Ref processPool = *m_processPool;
-    Vector<Ref<WebPageProxy>> pages;
-    for (Ref process : borrow(processPool->processes())) {
-        for (Ref page : process->mainPages()) {
-            if (!page->isControlledByAutomation())
-                continue;
-            pages.append(WTF::move(page));
-        }
-    }
-
-    getNextContext(WTF::move(pages), JSON::ArrayOf<Inspector::Protocol::Automation::BrowsingContext>::create(), WTF::move(callback));
+    getNextContext(pagesControlledByAutomation(), JSON::ArrayOf<Inspector::Protocol::Automation::BrowsingContext>::create(), WTF::move(callback));
 }
 
 void WebAutomationSession::getBrowsingContext(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, CommandCallback<Ref<Inspector::Protocol::Automation::BrowsingContext>>&& callback)
@@ -963,6 +1004,7 @@ void WebAutomationSession::loadTimerFired()
     respondToPendingFrameNavigationCallbacksWithTimeout(m_pendingEagerNavigationInBrowsingContextCallbacksPerFrame);
     respondToPendingPageNavigationCallbacksWithTimeout(m_pendingNormalNavigationInBrowsingContextCallbacksPerPage);
     respondToPendingPageNavigationCallbacksWithTimeout(m_pendingEagerNavigationInBrowsingContextCallbacksPerPage);
+    respondToPendingPageNavigationCallbacksWithTimeout(m_pendingPageAndFramesLoadCallbacksPerPage);
 #if ENABLE(WEBDRIVER_BIDI)
     completeBidiCommitWaits([](auto&) {
         return true;
@@ -1084,6 +1126,8 @@ void WebAutomationSession::willShowJavaScriptDialog(WebPageProxy& page, const St
             respondToPendingFrameNavigationCallbacksWithTimeout(m_pendingNormalNavigationInBrowsingContextCallbacksPerFrame);
             respondToPendingPageNavigationCallbacksWithTimeout(m_pendingNormalNavigationInBrowsingContextCallbacksPerPage);
         }
+        // A prompt can keep a frame from finishing its load, as one keeps a page loading.
+        respondToPendingPageAndFramesLoadCallbacksWithSuccess(page->identifier());
 
         if (!m_evaluateJavaScriptFunctionCallbacks.isEmpty()) {
             for (auto key : copyToVector(m_evaluateJavaScriptFunctionCallbacks.keys())) {
@@ -1166,6 +1210,77 @@ void WebAutomationSession::waitForHistoryTraversalToComplete(WebPageProxy& page,
     waitForNavigationToCompleteOnPage(page, loadStrategy, timeout, WTF::move(callback), WTF::move(navigation), isSameDocumentNavigation ? SameDocumentNavigation::Yes : SameDocumentNavigation::No);
 }
 
+static bool pageAndFramesHaveFinishedLoading(WebPageProxy& page)
+{
+    if (protect(page.pageLoadState())->isLoading())
+        return false;
+    RefPtr mainFrame = page.mainFrame();
+    for (RefPtr frame = mainFrame; frame; frame = frame->traverseNext(mainFrame.get())) {
+        if (frame->frameLoadState().state() != FrameLoadState::State::Finished)
+            return false;
+    }
+    return true;
+}
+
+void WebAutomationSession::waitForPageAndFramesToFinishLoading(WebPageProxy& page, Inspector::Protocol::Automation::PageLoadStrategy loadStrategy, Seconds timeout, Inspector::CommandCallback<void>&& callback)
+{
+    // The eager strategy waits for the frames' load events too, since a frame's load state doesn't tell when its document
+    // has loaded.
+    if (loadStrategy == Inspector::Protocol::Automation::PageLoadStrategy::None) {
+        callback({ });
+        return;
+    }
+
+    startLoadTimer(timeout);
+    addPendingNavigationCallback(m_pendingPageAndFramesLoadCallbacksPerPage, page.identifier(), PendingPageNavigationCallback { nullptr, false, false, WTF::move(callback) });
+    schedulePageAndFramesLoadCheck();
+}
+
+void WebAutomationSession::schedulePageAndFramesLoadCheck()
+{
+    if (m_pendingPageAndFramesLoadCallbacksPerPage.isEmpty() || m_pageAndFramesLoadCheckIsScheduled)
+        return;
+
+    // WebPageProxy updates a frame's load state after it reports the end of the load, so check once it has.
+    m_pageAndFramesLoadCheckIsScheduled = true;
+    RunLoop::mainSingleton().dispatch([weakThis = WeakPtr { *this }] {
+        RefPtr protectedThis = weakThis;
+        if (!protectedThis)
+            return;
+        protectedThis->m_pageAndFramesLoadCheckIsScheduled = false;
+        for (auto pageID : copyToVector(protectedThis->m_pendingPageAndFramesLoadCallbacksPerPage.keys())) {
+            if (RefPtr page = WebProcessProxy::webPage(pageID); page && pageAndFramesHaveFinishedLoading(*page))
+                protectedThis->respondToPendingPageAndFramesLoadCallbacksWithSuccess(pageID);
+        }
+    });
+}
+
+void WebAutomationSession::respondToPendingPageAndFramesLoadCallbacksWithSuccess(WebPageProxyIdentifier pageID)
+{
+    respondToPendingNavigationCallbacksWithSuccess(WTF::map(m_pendingPageAndFramesLoadCallbacksPerPage.take(pageID), [](auto&& pending) {
+        return WTF::move(pending.callback);
+    }));
+}
+
+void WebAutomationSession::traverseHistoryByDelta(WebPageProxy& page, int delta, Inspector::Protocol::Automation::PageLoadStrategy loadStrategy, Seconds timeout, Inspector::CommandCallback<void>&& callback)
+{
+    // When the main frame's entry stays, the traversal changes subframes only, and may load documents in them. Back
+    // waits for the pageshow event of each document that it loads, which follows the document's load event
+    // (https://w3c.github.io/webdriver/#back). Without a running web process, the traversal loads the whole page.
+    RefPtr currentItem = page.backForwardListWrapper().currentItem();
+    RefPtr targetItem = page.backForwardListWrapper().itemAtDeltaFromCurrentIndex(delta, AllowSkippingBackForwardItems::No);
+    bool onlySubframesChange = currentItem && targetItem && page.hasRunningProcess() && currentItem->mainFrameState().itemSequenceNumber == targetItem->mainFrameState().itemSequenceNumber;
+
+    // With Site Isolation, a page's history.go() traverses with this too, from SessionHistoryTraversalQueue, which this
+    // bypasses, as the commands always did.
+    RefPtr navigation = page.goToBackForwardItemAtIndexForTraversal(delta, [] { });
+    if (onlySubframesChange) {
+        waitForPageAndFramesToFinishLoading(page, loadStrategy, timeout, WTF::move(callback));
+        return;
+    }
+    waitForHistoryTraversalToComplete(page, loadStrategy, timeout, WTF::move(callback), WTF::move(navigation));
+}
+
 void WebAutomationSession::goBackInBrowsingContext(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, std::optional<Inspector::Protocol::Automation::PageLoadStrategy>&& optionalPageLoadStrategy, std::optional<double>&& optionalPageLoadTimeout, CommandCallback<void>&& callback)
 {
     auto page = webPageProxyForHandle(handle);
@@ -1174,7 +1289,7 @@ void WebAutomationSession::goBackInBrowsingContext(const Inspector::Protocol::Au
     auto pageLoadStrategy = optionalPageLoadStrategy.value_or(defaultPageLoadStrategy);
     auto pageLoadTimeout = pageLoadTimeoutFromProtocol(optionalPageLoadTimeout);
 
-    waitForHistoryTraversalToComplete(*page, pageLoadStrategy, pageLoadTimeout, WTF::move(callback), page->goBack());
+    traverseHistoryByDelta(*page, -1, pageLoadStrategy, pageLoadTimeout, WTF::move(callback));
 }
 
 void WebAutomationSession::goForwardInBrowsingContext(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, std::optional<Inspector::Protocol::Automation::PageLoadStrategy>&& optionalPageLoadStrategy, std::optional<double>&& optionalPageLoadTimeout, CommandCallback<void>&& callback)
@@ -1185,7 +1300,7 @@ void WebAutomationSession::goForwardInBrowsingContext(const Inspector::Protocol:
     auto pageLoadStrategy = optionalPageLoadStrategy.value_or(defaultPageLoadStrategy);
     auto pageLoadTimeout = pageLoadTimeoutFromProtocol(optionalPageLoadTimeout);
 
-    waitForHistoryTraversalToComplete(*page, pageLoadStrategy, pageLoadTimeout, WTF::move(callback), page->goForward());
+    traverseHistoryByDelta(*page, 1, pageLoadStrategy, pageLoadTimeout, WTF::move(callback));
 }
 
 // The classic waits fail with WindowNotFound or FrameNotFound when the page or frame goes away before they end.
@@ -1206,10 +1321,9 @@ void WebAutomationSession::traverseHistoryInBrowsingContext(const Inspector::Pro
         return;
     }
 
-    // The spec traverses the session history by the delta as it is; entries that script added without a user gesture
-    // are not skipped, as history.go() does not skip them, so there is no entry only when the delta is out of range.
-    RefPtr targetItem = page->backForwardListWrapper().itemAtDeltaFromCurrentIndex(delta, AllowSkippingBackForwardItems::No);
-    ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!targetItem, NoSuchHistoryEntry);
+    // Entries that script added without a user gesture count, as history.go() counts them, so there is no entry only when
+    // the delta is out of range.
+    ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page->backForwardListWrapper().itemAtDeltaFromCurrentIndex(delta, AllowSkippingBackForwardItems::No), NoSuchHistoryEntry);
 
     // The specification returns success as soon as the traversal has started; WebKit also waits for it to finish.
     // If the page or frame goes away during that wait, the traversal has still started, so the command succeeds.
@@ -1220,7 +1334,7 @@ void WebAutomationSession::traverseHistoryInBrowsingContext(const Inspector::Pro
         }
         callback(WTF::move(result));
     };
-    waitForHistoryTraversalToComplete(*page, defaultPageLoadStrategy, defaultPageLoadTimeout, WTF::move(completion), page->goToBackForwardItem(*targetItem));
+    traverseHistoryByDelta(*page, delta, defaultPageLoadStrategy, defaultPageLoadTimeout, WTF::move(completion));
 }
 
 void WebAutomationSession::reloadBrowsingContext(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, std::optional<Inspector::Protocol::Automation::PageLoadStrategy>&& optionalPageLoadStrategy, std::optional<double>&& optionalPageLoadTimeout, CommandCallback<void>&& callback)
@@ -1451,7 +1565,8 @@ bool WebAutomationSession::hasPendingNavigationCallbacks() const
         return true;
 #endif
     return !m_pendingNormalNavigationInBrowsingContextCallbacksPerPage.isEmpty() || !m_pendingEagerNavigationInBrowsingContextCallbacksPerPage.isEmpty()
-        || !m_pendingNormalNavigationInBrowsingContextCallbacksPerFrame.isEmpty() || !m_pendingEagerNavigationInBrowsingContextCallbacksPerFrame.isEmpty();
+        || !m_pendingNormalNavigationInBrowsingContextCallbacksPerFrame.isEmpty() || !m_pendingEagerNavigationInBrowsingContextCallbacksPerFrame.isEmpty()
+        || !m_pendingPageAndFramesLoadCallbacksPerPage.isEmpty();
 }
 
 Vector<Inspector::CommandCallback<void>> WebAutomationSession::takePendingPageNavigationCallbacks(HashMap<WebPageProxyIdentifier, Vector<PendingPageNavigationCallback>>& map, const WebPageProxy& page, API::Navigation* finishedNavigation, UnboundWaits unboundWaits, NavigationNotification notification)
@@ -1531,6 +1646,8 @@ void WebAutomationSession::navigationOccurredForFrame(const WebFrameProxy& frame
         respondToPendingNavigationCallbacksWithSuccess(m_pendingEagerNavigationInBrowsingContextCallbacksPerFrame.take(frame.frameID()));
         respondToPendingNavigationCallbacksWithSuccess(m_pendingNormalNavigationInBrowsingContextCallbacksPerFrame.take(frame.frameID()));
     }
+
+    schedulePageAndFramesLoadCheck();
 }
 
 void WebAutomationSession::navigationDestroyed(const WebPageProxy& page, const API::Navigation& navigation)
@@ -1549,6 +1666,9 @@ void WebAutomationSession::navigationDestroyed(const WebPageProxy& page, const A
     };
     markWaitsForDestroyedNavigation(m_pendingNormalNavigationInBrowsingContextCallbacksPerPage);
     markWaitsForDestroyedNavigation(m_pendingEagerNavigationInBrowsingContextCallbacksPerPage);
+
+    // A traversal whose load in a subframe was cancelled before it started leaves the frames as they were.
+    schedulePageAndFramesLoadCheck();
 
 #if ENABLE(WEBDRIVER_BIDI)
     // https://w3c.github.io/webdriver-bidi/#await-a-navigation: a navigation that ends before committing without
@@ -1666,6 +1786,7 @@ void WebAutomationSession::didCreatePage(WebPageProxy& page)
 {
     m_bidiProcessor->browserAgent().didCreatePage(page);
     m_bidiProcessor->emulationAgent().didCreatePage(page);
+    m_bidiProcessor->networkAgent().didCreatePage(page);
     emitContextCreatedEvent(page);
 }
 
@@ -2045,6 +2166,8 @@ void WebAutomationSession::willClosePage(const WebPageProxy& page)
     for (auto& pending : m_pendingNormalNavigationInBrowsingContextCallbacksPerPage.take(page.identifier()))
         pending.callback(makeUnexpected(STRING_FOR_PREDEFINED_ERROR_NAME(WindowNotFound)));
     for (auto& pending : m_pendingEagerNavigationInBrowsingContextCallbacksPerPage.take(page.identifier()))
+        pending.callback(makeUnexpected(STRING_FOR_PREDEFINED_ERROR_NAME(WindowNotFound)));
+    for (auto& pending : m_pendingPageAndFramesLoadCallbacksPerPage.take(page.identifier()))
         pending.callback(makeUnexpected(STRING_FOR_PREDEFINED_ERROR_NAME(WindowNotFound)));
 
     // The web process does not report the frames of a closing page destroyed, so the waits on them end here.

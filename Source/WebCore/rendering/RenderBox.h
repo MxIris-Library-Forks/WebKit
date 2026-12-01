@@ -134,7 +134,7 @@ public:
     FloatRect referenceBoxRect(CSSBoxType) const override;
 
 
-    // Don't use this; it doesn't make sense in a future world with corner-shape. Use BorderShape instead.
+    // Don't use this; it doesn't make sense in a future world with corner-shape. Use Paint::BorderShapePainter instead.
     WEBCORE_EXPORT LayoutRoundedRectRadii borderRadii() const;
 
     // IE extensions. Used to calculate offsetWidth/Height.  Overridden by inlines (RenderFlow)
@@ -229,7 +229,7 @@ public:
     LayoutRect applyVisualEffectOverflow(const LayoutRect&, EnumSet<VisualEffectOverflowOption> = { }) const;
     virtual void addOverflowFromInFlowChildren(OptionSet<ComputeOverflowOptions> = { });
     void addOverflowFromContainedBox(const RenderBox& child, OptionSet<ComputeOverflowOptions> = { });
-    void addOverflowFromFloatBox(const FloatingObject&);
+    void addOverflowFromFloatBox(const RenderBox& floatBox, LayoutSize borderBoxOffset);
 
     LayoutRect logicalVisualOverflowRectForPropagation(const WritingMode) const;
     LayoutRect visualOverflowRectForPropagation(const WritingMode) const;

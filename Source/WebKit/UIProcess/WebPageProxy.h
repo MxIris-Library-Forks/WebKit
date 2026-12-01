@@ -889,7 +889,7 @@ public:
 
     WebNavigationState& navigationState() LIFETIME_BOUND { return m_navigationState; }
 
-    NODELETE WebsiteDataStore& websiteDataStore() LIFETIME_BOUND;
+    NODELETE WebsiteDataStore& websiteDataStore() LIFETIME_BOUND_EXCEPT_FOR_SWIFT;
 
     std::optional<SharedPreferencesForWebProcess> sharedPreferencesForWebProcess(IPC::Connection&) const;
 
@@ -953,6 +953,7 @@ public:
 
     bool isControlledByAutomation() const { return m_controlledByAutomation; }
     void setControlledByAutomation(bool);
+    void setResourceCachingDisabledByAutomation(bool);
 
     RefPtr<WebAutomationSession> activeAutomationSession() const;
 
@@ -2182,6 +2183,8 @@ public:
 
     NODELETE const PageLoadState& pageLoadState() const LIFETIME_BOUND;
     NODELETE PageLoadState& pageLoadState() LIFETIME_BOUND;
+    // FIXME: (rdar://193738426) Remove once Swift can call pageLoadState(), which returns a reference, without unsafe.
+    URL activeURLCopy() const;
 
 #if PLATFORM(COCOA)
     void handleAlternativeTextUIResult(const String& result);
@@ -3076,7 +3079,7 @@ public:
     void requestTargetedElement(const API::TargetedElementRequest&, CompletionHandler<void(const Vector<Ref<API::TargetedElementInfo>>&)>&&);
     void requestAllTargetableElements(float, CompletionHandler<void(Vector<Vector<Ref<API::TargetedElementInfo>>>&&)>&&);
     void takeSnapshotForTargetedElement(const API::TargetedElementInfo&, CompletionHandler<void(std::optional<WebCore::ShareableBitmapHandle>&&)>&&);
-    void cssPageBoxesSnapshotForTesting(const WebCore::IntSize& defaultPageBoxSize, int defaultPageMargin, CompletionHandler<void(std::optional<WebCore::ShareableBitmapHandle>&&)>&&);
+    void cssPageBoxesSnapshotForTesting(const WebCore::IntSize& defaultPageBoxSize, int defaultPageMargin, Vector<std::pair<unsigned, unsigned>>&& pageRanges, CompletionHandler<void(std::optional<WebCore::ShareableBitmapHandle>&&)>&&);
 
     void hasTextExtractionFilterRules(CompletionHandler<void(bool)>&&);
     void updateTextExtractionFilterRules(Vector<WebCore::TextExtraction::FilterRuleData>&&);
@@ -4482,6 +4485,7 @@ private:
     bool m_addsVisitedLinks { true };
 
     bool m_controlledByAutomation { false };
+    bool m_resourceCachingDisabledByAutomation { false };
 
     unsigned m_inspectorFrontendCount { 0 };
 

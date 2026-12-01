@@ -54,9 +54,14 @@ struct CreateShareableBitmapFromImageOptions {
     ResultColorSpace resultColorSpace { ResultColorSpace::Screen };
 };
 
+namespace Paint {
+class ReplacedPainter;
+}
+
 class RenderImage : public RenderReplaced {
     WTF_MAKE_TZONE_ALLOCATED(RenderImage);
     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(RenderImage);
+    friend class Paint::ReplacedPainter;
 public:
     RenderImage(Type, Element&, UniqueRef<Style::ComputedStyle>&&, Style::Image* = nullptr, float currentPixelDensity = 1);
     RenderImage(Type, Document&, UniqueRef<Style::ComputedStyle>&&, Style::Image* = nullptr);
@@ -145,7 +150,6 @@ protected:
 
     ImageDrawResult paintIntoRect(PaintInfo&, const FloatRect&);
     ImageDrawResult paintIntoRect(PaintInfo&, const FloatRect&, const ConcreteObjectSize&);
-    void paint(PaintInfo&, const LayoutPoint&) final;
     void layout() override;
 
     void intrinsicSizeChanged() override;
@@ -174,7 +178,6 @@ private:
     LayoutUnit minimumReplacedHeight() const override;
 
     void imageFinishedLoading(const Style::Image&) override final;
-    bool nodeAtPoint(const HitTestRequest&, HitTestResult&, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction) final;
 
     IntSize imageSizeForError(CachedImage*) const;
     void repaintOrMarkForLayout(ImageSizeChangeType, const IntRect* = nullptr);

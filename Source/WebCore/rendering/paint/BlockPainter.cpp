@@ -27,7 +27,7 @@
 #include "BlockPainter.h"
 
 #include "AccessibilityRegionContext.h"
-#include "BorderShape.h"
+#include "BorderShapePainter.h"
 #include "BoxDecorationPainter.h"
 #include "EventRegion.h"
 #include "FrameSelection.h"
@@ -329,7 +329,10 @@ void BlockPainter::paintSubtree()
 
 void BlockPainter::paint(RenderBlock& block, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
 {
-    if (PaintOrderIterator::canIterate(block)) {
+    // Inline content is painted the same way with or without the walk, so it only pays off for blocks with block children.
+    // List items paint their outside marker in the walk.
+    bool hasChildrenToWalk = !block.childrenInline() || is<RenderListItem>(block);
+    if (hasChildrenToWalk && PaintOrderIterator::canIterate(block)) {
         BlockPainter { block, paintInfo, paintOffset }.paintSubtree();
         return;
     }
@@ -517,7 +520,7 @@ LayoutPoint BlockPainter::scrolledPaintOffset(const RenderBlock& block, const La
 static void paintOutsideListMarker(RenderBlock& block, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
 {
     CheckedPtr listItem = dynamicDowncast<RenderListItem>(block);
-    CheckedPtr marker = listItem ? listItem->markerBox() : nullptr;
+    CheckedPtr marker = listItem ? listItem->outsideMarker() : nullptr;
     if (!marker || marker->hasSelfPaintingLayer())
         return;
     marker->paintAsInlineBlock(paintInfo, listItem->blockStartRelativeToPhysicalForChild(*marker, paintOffset));
@@ -569,7 +572,7 @@ BlockPainter::ContentsAction BlockPainter::paintBeforeContents(RenderBlock& bloc
         Ref document = block.document();
         CheckedPtr eventRegionContext = paintInfo.eventRegionContext();
         if (paintInfo.paintBehavior.contains(PaintBehavior::EventRegionIncludeBackground) && block.visibleToHitTesting()) {
-            auto borderShape = BorderShape::shapeForBorderRect(block.usedStyle(), borderRect);
+            auto borderShape = BorderShapePainter::shapeForBorderRect(block.usedStyle(), borderRect);
             LOG_WITH_STREAM(EventRegions, stream << "RenderBlock " << block << " uniting region " << borderShape.deprecatedRoundedRect() << " event listener types " << block.style().eventListenerRegionTypes());
             bool overrideUserModifyIsEditable = block.isRenderTextControl() && protect(downcast<RenderTextControl>(block).textFormControlElement())->isInnerTextElementEditable();
             eventRegionContext->unite(borderShape.deprecatedPixelSnappedRoundedRect(document->deviceScaleFactor()), block, protect(block.style()), overrideUserModifyIsEditable);

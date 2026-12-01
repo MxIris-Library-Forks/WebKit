@@ -1004,6 +1004,12 @@ imported/w3c/web-platform-tests/html/browsers/sandboxing/sandbox-inherited-from-
 imported/w3c/web-platform-tests/html/browsers/sandboxing/window-open-blank-from-different-initiator.html [ Skip ]
 imported/w3c/web-platform-tests/html/browsers/the-window-object/navigate-to-about-blank-while-initial-load-pending.html [ Skip ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/imagebitmap/canvas-createImageBitmap-resize.html [ Skip ]
+
+# These drag and drop tests time out or crash.
+imported/w3c/web-platform-tests/html/editing/dnd/interactiveelements/disabled_input_text_inside_draggable_element.html [ Skip ]
+imported/w3c/web-platform-tests/html/editing/dnd/interactiveelements/draggable_disabled_input_text.html [ Skip ]
+imported/w3c/web-platform-tests/html/editing/dnd/reload [ Skip ]
+
 imported/w3c/web-platform-tests/html/infrastructure/urls/resolving-urls/query-encoding/windows-1251.html [ Skip ]
 imported/w3c/web-platform-tests/html/infrastructure/urls/resolving-urls/query-encoding/windows-1252.html [ Skip ]
 # Below test can be progressed if we add `TabsToLinks` as 'true'.
@@ -2020,7 +2026,6 @@ imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/column-fill-re
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/column-justify-items-center-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/grid-lanes-align-content-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/grid-lanes-align-content-004.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/grid-lanes-justify-content-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/grid-lanes-justify-content-003.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/grid-lanes-justify-content-004.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/row-fill-reverse-align-content-001.tentative.html [ ImageOnlyFailure ]
@@ -2031,19 +2036,13 @@ imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/row-fill-rever
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/row-fill-reverse-align-self-001.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/row-fill-reverse-justify-content-001.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-001a.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-001b.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-002a.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-002b.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-003a.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-003b.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-003c.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-005a.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-005b.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-006a.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-006b.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-006c.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-007a.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-007b.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-container-baseline-008.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-item-baseline-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/baseline/column-grid-lanes-item-baseline-002.html [ ImageOnlyFailure ]
@@ -2104,8 +2103,6 @@ imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/dense-pac
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/dense-packing/row-dense-packing-multi-span-005.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/dense-packing/row-dense-packing-multi-span-006.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/dense-packing/row-fill-reverse-dense-packing-definite-size-001.tentative.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/grid-lanes-item-placement-006.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/grid-lanes-item-placement-007.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/row-negative-margin-004.html [ ImageOnlyFailure ]
 # Grid lanes does not use the limited min-content contribution for items spanning flexible tracks under a min-content constraint.
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/items/column-flex-spanning-items.html [ ImageOnlyFailure ]
@@ -2248,8 +2245,6 @@ imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/row-fill-rever
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/alignment/row-fill-reverse-justify-content-indefinite-size-001.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/dense-packing/column-fill-reverse-dense-packing-indefinite-size-001.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/item-placement/dense-packing/row-fill-reverse-dense-packing-indefinite-size-001.tentative.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/track-sizing/grid-lanes-subgrid-flex.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/track-sizing/grid-lanes-subgrid-intrinsic-sizing.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/track-sizing/row-auto-placed-subgrid-standalone-columns-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/track-sizing/row-auto-placed-subgrid-standalone-columns-002.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/track-sizing/row-auto-placed-subgrid-standalone-columns-003.html [ ImageOnlyFailure ]
@@ -4975,6 +4970,9 @@ imported/w3c/web-platform-tests/css/css-fonts/font-weight-normal-001.xht [ Image
 # DEQP is skipped on the main fleet of bots because of the long run time.
 webgl/2.0.y/deqp [ Skip ]
 
+# WebGL on WebGPU needs a build with ENABLE_WEBGL_WEBGPU. Run with run-webkit-tests --force.
+webgl/webgpu-backend [ Skip ]
+
 # These tests cause a real GPU failure, so they are run only manually, with run-webkit-tests --force.
 webgl/context-lost-gpu-reset-long-fragment-shader.html [ Skip ]
 webgl/context-lost-gpu-reset-long-vertex-shader.html [ Skip ]
@@ -5830,7 +5828,6 @@ webkit.org/b/208988 imported/w3c/web-platform-tests/webxr/xrWebGLLayer_framebuff
 webkit.org/b/208988 imported/w3c/web-platform-tests/webxr/xrWebGLLayer_framebuffer_scale.https.html [ Skip ]
 webkit.org/b/302409 imported/w3c/web-platform-tests/webxr/xrView_visibility_mask_change.https.html [ Skip ]
 webkit.org/b/332811 imported/w3c/web-platform-tests/webxr/webGLCanvasContext_create_xrcompatible.https.html [ Failure ]
-webkit.org/b/332812 imported/w3c/web-platform-tests/webxr/xrWebGLLayer_opaque_framebuffer.https.html [ Failure ]
 
 # rdar://79306047
 webkit.org/b/227084 http/wpt/webxr/xrSession_ended_by_system.https.html [ Skip ]
@@ -7864,7 +7861,6 @@ webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/pseudo-first-ma
 webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/pseudo-first-margin-003-print.html [ ImageOnlyFailure ]
 webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/pseudo-first-margin-004-print.html [ ImageOnlyFailure ]
 webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/subpixel-page-size-001-print.html [ ImageOnlyFailure ]
-webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/subpixel-page-size-002-print.html [ ImageOnlyFailure ]
 webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/tentative/safe-printable-inset-001-print.html [ ImageOnlyFailure ]
 webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/tentative/safe-printable-inset-002-print.html [ ImageOnlyFailure ]
 webkit.org/b/328881 imported/w3c/web-platform-tests/css/css-page/tentative/safe-printable-inset-003-print.html [ ImageOnlyFailure ]

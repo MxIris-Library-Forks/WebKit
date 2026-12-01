@@ -3510,6 +3510,10 @@ void WebPageProxy::setControlledByAutomation(bool controlled)
 
     m_controlledByAutomation = controlled;
 
+    // Automation's settings shouldn't outlive its control of the page.
+    if (!controlled)
+        setResourceCachingDisabledByAutomation(false);
+
     if (!hasRunningProcess())
         return;
 
@@ -3517,6 +3521,21 @@ void WebPageProxy::setControlledByAutomation(bool controlled)
         process.send(Messages::WebPage::SetControlledByAutomation(controlled), pageID);
     });
     protect(protect(websiteDataStore())->networkProcess())->send(Messages::NetworkProcess::SetSessionIsControlledByAutomation(sessionID(), m_controlledByAutomation), 0);
+}
+
+void WebPageProxy::setResourceCachingDisabledByAutomation(bool disabled)
+{
+    if (m_resourceCachingDisabledByAutomation == disabled)
+        return;
+
+    m_resourceCachingDisabledByAutomation = disabled;
+
+    if (!hasRunningProcess())
+        return;
+
+    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+        webProcess.send(Messages::WebPage::SetResourceCachingDisabledByAutomation(disabled), pageID);
+    });
 }
 
 RefPtr<WebAutomationSession> WebPageProxy::activeAutomationSession() const
@@ -11208,6 +11227,7 @@ void WebPageProxy::handleFrameGeometryUpdates(IPC::Connection& connection, const
         updatesToRelay.append({ frame.releaseNonNull(), update });
     }
 
+    bool didRelayUpdates = false;
     auto sendFrameGeometryUpdatesToProcess = [&](WebProcessProxy& webProcess, PageIdentifier pageID, RemotePageProxy* remotePage) {
         if (webProcess == process)
             return;
@@ -11229,14 +11249,22 @@ void WebPageProxy::handleFrameGeometryUpdates(IPC::Connection& connection, const
                 updatesForProcess.append(WTF::move(mainFrameUpdate));
         }
 
-        if (!updatesForProcess.isEmpty())
+        if (!updatesForProcess.isEmpty()) {
             webProcess.send(Messages::WebPage::FrameGeometryChangedInAnotherProcess(updatesForProcess), pageID);
+            didRelayUpdates = true;
+        }
     };
 
     protect(browsingContextGroup())->forEachRemotePage(*this, [&](auto& remotePage) {
         sendFrameGeometryUpdatesToProcess(remotePage.process(), remotePage.pageID(), &remotePage);
     });
     sendFrameGeometryUpdatesToProcess(protect(legacyMainFrameProcess()), webPageIDInMainFrameProcess(), nullptr);
+
+#if ENABLE(ACCESSIBILITY_LOCAL_FRAME)
+    // Accessibility frame geometry depends on its ancestors, so it has to be updated after FrameGeometryChangedInAnotherProcess messages.
+    if (didRelayUpdates)
+        scheduleAccessibilityFrameGeometryUpdate();
+#endif
 }
 
 RefPtr<WebProcessProxy> WebPageProxy::validatedUserActivationSenderProcess(IPC::Connection& connection, FrameIdentifier sourceFrameID, std::optional<UserGestureTokenIdentifier> forcedActivationToken)
@@ -17476,6 +17504,7 @@ WebPageCreationParameters WebPageProxy::creationParameters(WebProcessProxy& proc
     parameters.backgroundExtendsBeyondPage = m_backgroundExtendsBeyondPage;
     parameters.controlledByAutomation = m_controlledByAutomation;
     parameters.networkInterception = internals().networkInterception;
+    parameters.resourceCachingDisabledByAutomation = m_resourceCachingDisabledByAutomation;
     parameters.isProcessSwap = isProcessSwap;
     parameters.useDarkAppearance = useDarkAppearance();
     parameters.useElevatedUserInterfaceLevel = useElevatedUserInterfaceLevel();
@@ -18383,7 +18412,7 @@ void WebPageProxy::setShouldListenToVoiceActivity(bool value)
 
 void WebPageProxy::voiceActivityDetected()
 {
-    send(Messages::WebPage::VoiceActivityDetected { });
+    sendToEveryWebContentProcess<Messages::WebPage::VoiceActivityDetected>();
 }
 
 void WebPageProxy::startMonitoringCaptureDeviceRotation(const String& persistentId, RotationMonitoringReason reason)
@@ -21652,7 +21681,9 @@ void WebPageProxy::completeTextManipulation(const Vector<TextManipulationItem>& 
 void WebPageProxy::setCORSDisablingPatterns(Vector<String>&& patterns)
 {
     m_corsDisablingPatterns = WTF::move(patterns);
-    send(Messages::WebPage::UpdateCORSDisablingPatterns(m_corsDisablingPatterns));
+    forEachWebContentProcess([&](auto& process, auto pageID) {
+        process.send(Messages::WebPage::UpdateCORSDisablingPatterns(m_corsDisablingPatterns), pageID);
+    });
     sendCORSDisablingPatternsToNetworkProcessIfNecessary();
 }
 
@@ -22369,6 +22400,11 @@ const PageLoadState& WebPageProxy::pageLoadState() const
 PageLoadState& WebPageProxy::pageLoadState()
 {
     return internals().pageLoadState;
+}
+
+URL WebPageProxy::activeURLCopy() const
+{
+    return pageLoadState().activeURL();
 }
 
 void WebPageProxy::isLoadingChanged()
@@ -23174,7 +23210,7 @@ void WebPageProxy::takeSnapshotForTargetedElement(const API::TargetedElementInfo
     sendWithAsyncReply(Messages::WebPage::TakeSnapshotForTargetedElement(info.nodeIdentifier(), info.documentIdentifier()), WTF::move(completion));
 }
 
-void WebPageProxy::cssPageBoxesSnapshotForTesting(const IntSize& defaultPageBoxSize, int defaultPageMargin, CompletionHandler<void(std::optional<ShareableBitmapHandle>&&)>&& completion)
+void WebPageProxy::cssPageBoxesSnapshotForTesting(const IntSize& defaultPageBoxSize, int defaultPageMargin, Vector<std::pair<unsigned, unsigned>>&& pageRanges, CompletionHandler<void(std::optional<ShareableBitmapHandle>&&)>&& completion)
 {
     if (!hasRunningProcess())
         return completion({ });
@@ -23184,12 +23220,12 @@ void WebPageProxy::cssPageBoxesSnapshotForTesting(const IntSize& defaultPageBoxS
         auto snapshotIdentifier = generateRemoteSnapshotIdentifier();
         Ref gpuProcess = GPUProcessProxy::getOrCreate();
         gpuProcess->sinkCompletedSnapshotToBitmap(snapshotIdentifier, mainFrame->frameID(), WTF::move(completion));
-        sendWithAsyncReply(Messages::WebPage::RemoteSnapshotCSSPageBoxesForTesting(defaultPageBoxSize, defaultPageMargin, snapshotIdentifier), gpuProcess->releaseSnapshotIfRootFails(snapshotIdentifier));
+        sendWithAsyncReply(Messages::WebPage::RemoteSnapshotCSSPageBoxesForTesting(defaultPageBoxSize, defaultPageMargin, WTF::move(pageRanges), snapshotIdentifier), gpuProcess->releaseSnapshotIfRootFails(snapshotIdentifier));
         return;
     }
 #endif
 
-    sendWithAsyncReply(Messages::WebPage::SnapshotCSSPageBoxesForTesting(defaultPageBoxSize, defaultPageMargin), WTF::move(completion));
+    sendWithAsyncReply(Messages::WebPage::SnapshotCSSPageBoxesForTesting(defaultPageBoxSize, defaultPageMargin, WTF::move(pageRanges)), WTF::move(completion));
 }
 
 void WebPageProxy::hasTextExtractionFilterRules(CompletionHandler<void(bool)>&& completion)

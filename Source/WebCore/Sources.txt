@@ -710,6 +710,7 @@ animation/FrameRateAligner.cpp
 animation/KeyframeEffect.cpp @header:RenderStyleGetters
 animation/KeyframeEffectStack.cpp @header:RenderStyleGetters
 animation/KeyframeInterpolation.cpp
+animation/ScopedTimelines.cpp
 animation/ScrollAxis.cpp
 animation/ScrollTimeline.cpp @header:RenderStyleGetters
 animation/StyleOriginatedAnimation.cpp
@@ -2056,6 +2057,7 @@ inspector/agents/frame/FrameDOMAgentStubs.cpp
 inspector/agents/frame/FrameDOMDebuggerAgent.cpp
 inspector/agents/frame/FrameDOMStorageAgent.cpp
 inspector/agents/frame/FrameDebuggerAgent.cpp
+inspector/agents/frame/FrameHeapAgent.cpp
 inspector/agents/frame/FrameIndexedDBAgent.cpp
 inspector/agents/frame/FrameLayerTreeAgent.cpp
 inspector/agents/frame/FrameTimelineAgent.cpp
@@ -3044,7 +3046,6 @@ rendering/AutoTableLayout.cpp @header:RenderStyleGetters @cost:6
 rendering/BaselineAlignment.cpp @header:RenderStyleGetters @cost:4
 rendering/BlockStepSizing.cpp @header:RenderStyleGetters @cost:4
 rendering/BorderEdge.cpp @header:RenderStyleGetters @cost:4
-rendering/BorderShape.cpp @header:RenderStyleGetters @cost:5
 rendering/BreakablePositions.cpp
 rendering/CSSFilterRenderer.cpp @header:RenderStyleGetters @cost:6
 rendering/CaretRectComputation.cpp @header:RenderStyleGetters @cost:6
@@ -3186,6 +3187,7 @@ rendering/paint/BackgroundPainter.cpp @header:RenderStyleGetters @cost:7
 rendering/paint/BlockHitTester.cpp @header:RenderStyleGetters @cost:3
 rendering/paint/BlockPainter.cpp @header:RenderStyleGetters @cost:8
 rendering/paint/BorderPainter.cpp @header:RenderStyleGetters @cost:6
+rendering/paint/BorderShapePainter.cpp @header:RenderStyleGetters @cost:5
 rendering/paint/BoxDecorationPainter.cpp @header:RenderStyleGetters @cost:5
 rendering/paint/ContentfulPaintChecker.cpp
 rendering/paint/EllipsisBoxPainter.cpp @header:RenderStyleGetters @cost:5
@@ -3196,6 +3198,8 @@ rendering/paint/OutlinePainter.cpp @header:RenderStyleGetters @cost:6
 rendering/paint/PaintClipPathScope.cpp
 rendering/paint/PaintOrderIterator.cpp @header:RenderStyleGetters @cost:3
 rendering/paint/PaintTextStyle.cpp @header:RenderStyleGetters
+rendering/paint/ReplacedHitTester.cpp
+rendering/paint/ReplacedPainter.cpp @header:RenderStyleGetters @cost:4
 rendering/paint/TableHitTester.cpp
 rendering/paint/TablePainter.cpp @header:RenderStyleGetters @cost:6
 rendering/paint/TextBoxPainter.cpp @header:RenderStyleGetters

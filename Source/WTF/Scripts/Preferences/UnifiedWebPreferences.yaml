@@ -658,7 +658,7 @@ AudioControlsScaleWithPageZoom:
 
 AudioDecodingInContentProcessEnabled:
   type: bool
-  status: testable
+  status: preview
   category: media
   humanReadableName: "Audio decoding in content process"
   humanReadableDescription: "Decode audio in software in the content process and send the decoded samples to the GPU process"
@@ -1948,7 +1948,7 @@ DamageRectangleThreshold:
   category: dom
   humanReadableName: "Damage Rectangle Threshold"
   humanReadableDescription: "Maximum number of damage rectangles to track before damaged regions are unified into their bounding box"
-  condition: ENABLE(DAMAGE_TRACKING)
+  condition: USE(COORDINATED_GRAPHICS) && !USE(TEXTURE_MAPPER)
   defaultValue: 4
 
 DataDetectorTypes:
@@ -5255,7 +5255,7 @@ PropagateDamagingInformation:
   category: dom
   humanReadableName: "Propagate Damaging Information"
   humanReadableDescription: "Propagate Damaging Information"
-  condition: ENABLE(DAMAGE_TRACKING)
+  condition: USE(COORDINATED_GRAPHICS) && !USE(TEXTURE_MAPPER)
   defaultValue:
     default: false
     WebKit:
@@ -6102,6 +6102,12 @@ ShowModalDialogEnabled:
       default: false
     WebCore: false
 
+ShowOnScreenKeyboardOnViewFocus:
+  type: bool
+  status: embedder
+  condition: PLATFORM(GTK) || PLATFORM(WPE)
+  defaultValue: false
+
 ShowsToolTipOverTruncatedText:
   type: bool
   status: embedder
@@ -6748,7 +6754,7 @@ UnifyDamagedRegions:
   category: dom
   humanReadableName: "Unify Damaged Regions"
   humanReadableDescription: "Unify Damaged Regions"
-  condition: ENABLE(DAMAGE_TRACKING)
+  condition: USE(COORDINATED_GRAPHICS) && !USE(TEXTURE_MAPPER)
   defaultValue:
     default: false
     WebKit:
@@ -6831,7 +6837,7 @@ UseDamagingInformationForCompositing:
   category: dom
   humanReadableName: "Use the Damaging Information to optimize compositing"
   humanReadableDescription: "Use the Damaging Information to optimize compositing"
-  condition: ENABLE(DAMAGE_TRACKING)
+  condition: USE(COORDINATED_GRAPHICS) && !USE(TEXTURE_MAPPER)
   defaultValue:
     default: false
     WebKit:
@@ -7084,7 +7090,7 @@ VideoRendererUseDecompressionSessionForProtected:
 
 VideoSoftwareDecodingInContentProcessEnabled:
   type: bool
-  status: testable
+  status: preview
   category: media
   humanReadableName: "Video software decoding in content process"
   humanReadableDescription: "Decode the video codecs listed in MediaVideoCodecIDsDecodedInContentProcess in software in the content process and send the decoded frames to the GPU process"
@@ -7586,6 +7592,15 @@ WebGPUHDREnabled:
   disableInLockdownMode: true
   sharedPreferenceForWebProcess: true
 
+WebGPUImportLinearHeadroomEnabled:
+  type: bool
+  status: testable
+  category: dom
+  humanReadableName: "WebGPU linearHeadroom for imported or copied video"
+  humanReadableDescription: "Prototype of linearHeadroom for GPUDevice.importExternalTexture and GPUQueue.copyExternalImageToTexture"
+  defaultValue: false
+  disableInLockdownMode: true
+
 WebInspectorEngineeringSettingsAllowed:
   type: bool
   status: internal
@@ -7827,6 +7842,15 @@ WebRTCVP9Profile2CodecEnabled:
     "PLATFORM(COCOA)": true
     default: false
     WebKitLegacy: false
+
+WebRTCWebCoreVideoDecoderEnabled:
+  type: bool
+  status: testable
+  category: media
+  humanReadableName: "WebRTC decoding with WebCore video decoders"
+  humanReadableDescription: "Enable WebRTC video decoding using WebCore VideoDecoder objects"
+  condition: ENABLE(WEB_RTC)
+  defaultValue: false
 
 WebSQLEnabled:
   type: bool

@@ -697,7 +697,20 @@ UniqueRef<LineContent> LineBuilder::placeInlineAndFloatContent(const InlineItemR
                         ASSERT_NOT_REACHED();
                         return lineContent->range.end.index;
                     };
-                    lineContent->range.end.index = lineEndIndex();
+                    auto dropFloatsFromWrappedContent = [&](auto newLineEndIndex) {
+                        // These floats go to the next line with the rest of the content, and that line places them again.
+                        for (auto index = newLineEndIndex; index < lineContent->range.end.index; ++index) {
+                            auto& inlineItem = m_inlineItemList[index];
+                            if (!inlineItem.isFloat())
+                                continue;
+                            CheckedRef floatBox = inlineItem.layoutBox();
+                            if (!m_suspendedFloats.removeFirst(floatBox.ptr()))
+                                unplaceFloatBox(floatBox);
+                        }
+                    };
+                    auto newLineEndIndex = lineEndIndex();
+                    dropFloatsFromWrappedContent(newLineEndIndex);
+                    lineContent->range.end.index = newLineEndIndex;
                 }
             }
         };
@@ -892,7 +905,7 @@ Vector<std::pair<size_t, size_t>> LineBuilder::collectShapeRanges(const LineCand
     ASSERT(contentList.first().type == ShapingType::Content && contentList.last().type == ShapingType::Content);
     Vector<std::pair<size_t, size_t>> ranges;
 
-    CheckedPtr lastFontCascade = &rootStyle().fontCascade();
+    auto* lastFontCascade = &rootStyle().fontCascade();
     auto leadingContentRunIndex = std::optional<size_t> { };
     auto trailingContentRunIndex = std::optional<size_t> { };
     auto hasBoundaryBetween = false;
@@ -933,7 +946,7 @@ Vector<std::pair<size_t, size_t>> LineBuilder::collectShapeRanges(const LineCand
                     leadingContentRunIndex = entry.index;
                 lastFontCascade = &styleToUse->fontCascade();
             } else if (hasBoundaryBetween) {
-                auto hasMatchingFontCascade = *lastFontCascade.get() == styleToUse->fontCascade();
+                auto hasMatchingFontCascade = *lastFontCascade == styleToUse->fontCascade();
                 if (isEligibleText && hasMatchingFontCascade)
                     trailingContentRunIndex = entry.index;
                 else {
@@ -975,7 +988,7 @@ void LineBuilder::applyShapingOnRunRange(LineCandidate& lineCandidate, std::pair
     auto characterScanForCodePath = true;
     CheckedRef style = isFirstFormattedLineCandidate() ? runs[range.first].inlineItem.firstLineStyle() : runs[range.first].inlineItem.style();
     auto textRun = TextRun { textContent, m_lineLogicalRect.left(), { }, ExpansionBehavior::defaultBehavior(), TextDirection::RTL, style->rtlOrdering() == Order::Visual, characterScanForCodePath };
-    auto glyphAdvances = ComplexTextController::glyphAdvancesForTextRun(protect(style->fontCascade()), textRun);
+    auto glyphAdvances = ComplexTextController::glyphAdvancesForTextRun(style->fontCascade(), textRun);
 
     if (glyphAdvances.size() != textRun.length()) {
         ASSERT_NOT_REACHED();
@@ -1431,7 +1444,7 @@ bool LineBuilder::tryPlacingFloatBox(const Box& floatBox, MayOverConstrainLine m
 
     auto placeFloatBox = [&] {
         auto lineIndex = m_previousLine ? (m_previousLine->lineIndex + 1) : 0lu;
-        auto floatItem = floatingContext.makeFloatItem(floatBox, boxGeometry, { { }, rootHorizontalConstraints() }, lineIndex);
+        auto floatItem = floatingContext.makeFloatItem(floatBox, boxGeometry, { }, lineIndex);
         layoutState().placedFloats().add(floatItem);
         m_placedFloats.append(floatItem);
     };

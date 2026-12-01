@@ -29,7 +29,7 @@
 #include "AnchorPositionEvaluator.h"
 #include "BackgroundPainter.h"
 #include "BorderPainter.h"
-#include "BorderShape.h"
+#include "BorderShapePainter.h"
 #include "ContainerNodeInlines.h"
 #include "CSSFilter.h"
 #include "CSSFontSelector.h"
@@ -39,7 +39,6 @@
 #include "FlexFormattingUtils.h"
 #include "FloatQuad.h"
 #include "FloatRoundedRect.h"
-#include "FloatingObjects.h"
 #include "FontBaseline.h"
 #include "GraphicsContext.h"
 #include "HTMLBodyElement.h"
@@ -1020,7 +1019,7 @@ LayoutUnit RenderBox::constrainContentBoxLogicalHeightByMinMax(LayoutUnit logica
 // FIXME: Despite the name, this returns rounded borders based on the padding box, which seems wrong.
 LayoutRoundedRect::Radii RenderBox::borderRadii() const
 {
-    auto borderShape = BorderShape::shapeForBorderRect(usedStyle(), paddingBoxRectIncludingScrollbar());
+    auto borderShape = Paint::BorderShapePainter::shapeForBorderRect(usedStyle(), paddingBoxRectIncludingScrollbar());
     return borderShape.deprecatedRoundedRect().radii();
 }
 
@@ -1881,7 +1880,7 @@ bool RenderBox::hitTestBorderRadius(const HitTestLocation& hitTestLocation, cons
     LayoutRect borderRect = borderBoxRect();
     borderRect.moveBy(adjustedLocation);
 
-    auto borderShape = BorderShape::shapeForBorderRect(usedStyle(), borderRect);
+    auto borderShape = Paint::BorderShapePainter::shapeForBorderRect(usedStyle(), borderRect);
     return borderShape.shapeIntersectsHitTestLocation(hitTestLocation, style().deviceScaleFactor());
 }
 
@@ -2263,7 +2262,7 @@ bool RenderBox::repaintLayerRectsForImage(const Style::Image& image, const Layer
 
 void RenderBox::clipToPaddingBoxShape(GraphicsContext& context, const LayoutPoint& accumulatedOffset, float deviceScaleFactor) const
 {
-    auto borderShape = BorderShape::shapeForBorderRect(usedStyle(), LayoutRect(accumulatedOffset, borderBoxSize()));
+    auto borderShape = Paint::BorderShapePainter::shapeForBorderRect(usedStyle(), LayoutRect(accumulatedOffset, borderBoxSize()));
     borderShape.clipToInnerShape(context, deviceScaleFactor);
 }
 
@@ -2834,8 +2833,9 @@ LayoutUnit RenderBox::computeSizingKeywordLogicalWidthUsing(CSS::Keyword::Stretc
         logicalWidthResult += (marginStart + marginEnd) - adjustedMargin;
     }
 
-    // Floats resolve stretch against the containing block (CSS Sizing 4, 6.1), not the space remaining after other floats.
-    auto isNonFloatingBlockThatAvoidsFloats = !isFloating() && avoidsFloats();
+    // Floats resolve stretch against the containing block (CSS Sizing 4, 6.1), not the space remaining after other floats,
+    // and inline-level boxes go on lines that make room for floats.
+    auto isNonFloatingBlockThatAvoidsFloats = !isFloating() && !isInline() && avoidsFloats();
     if (CheckedPtr block = dynamicDowncast<RenderBlock>(containingBlock); block && isNonFloatingBlockThatAvoidsFloats && block->containsFloats())
         logicalWidthResult = std::min(logicalWidthResult, shrinkLogicalWidthToAvoidFloats(marginStart, marginEnd, *block));
 
@@ -4798,13 +4798,11 @@ void RenderBox::addOverflowFromContainedBox(const RenderBox& child, OptionSet<Co
     addOverflowWithRendererOffset(child, child.locationOffset(), options);
 }
 
-void RenderBox::addOverflowFromFloatBox(const FloatingObject& floatBox)
+void RenderBox::addOverflowFromFloatBox(const RenderBox& floatBox, LayoutSize borderBoxOffset)
 {
-    if (!floatBox.renderer())
-        return;
     CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(*this);
     auto options = blockFlow && blockFlow->establishesLineClampContainer() ? OptionSet { ComputeOverflowOptions::DoesNotContributeToScrollableOverflow } : OptionSet<ComputeOverflowOptions> { };
-    addOverflowWithRendererOffset(*floatBox.renderer(), floatBox.locationOffsetOfBorderBox(), options);
+    addOverflowWithRendererOffset(floatBox, borderBoxOffset, options);
 }
 
 // 'offsetFromThis' is normally the renderer's position (RenderBox::location()).

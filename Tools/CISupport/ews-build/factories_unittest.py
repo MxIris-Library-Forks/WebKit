@@ -23,7 +23,7 @@
 
 from . import loadConfig, relevance
 from .factories import BuildFactory, LINUX_PLATFORMS, macOSBuildOnlyFactory
-from .steps import CheckChangeRelevance, ConfigureBuild, ResultsDatabase, ResultsDBReportMixin, RunAPITests, RunJavaScriptCoreTests, RunWebKitTests, ValidateChange
+from .steps import CheckChangeRelevance, CheckStatusOnEWSQueues, CompileWebKit, ConfigureBuild, DetermineChangeRelevance, ResultsDatabase, ResultsDBReportMixin, RunAPITests, RunJavaScriptCoreTests, RunWebKitTests, ValidateChange
 import os
 import unittest
 
@@ -213,6 +213,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
         ],
         'macOS-Golden-Gate-Debug-API-Tests-EWS': [
             'configure-build',
+            'check-change-relevance',
             'validate-change',
             'configuration',
             'clean-up-git-repo',
@@ -856,6 +857,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
         ],
         'API-Tests-iOS-Simulator-EWS': [
             'configure-build',
+            'check-change-relevance',
             'validate-change',
             'configuration',
             'clean-up-git-repo',
@@ -876,6 +878,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
         ],
         'API-Tests-macOS-EWS': [
             'configure-build',
+            'check-change-relevance',
             'validate-change',
             'configuration',
             'clean-up-git-repo',
@@ -897,6 +900,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
         ],
         'API-Tests-GTK-EWS': [
             'configure-build',
+            'check-change-relevance',
             'validate-change',
             'configuration',
             'clean-up-git-repo',
@@ -920,6 +924,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
         ],
         'API-Tests-WPE-EWS': [
             'configure-build',
+            'check-change-relevance',
             'validate-change',
             'configuration',
             'clean-up-git-repo',
@@ -986,6 +991,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
             'validate-squashed',
             'add-reviewer-to-commit-message',
             'validate-commit-message',
+            'determine-change-relevance',
             'kill-old-processes',
             'compile-webkit',
             'kill-old-processes',
@@ -1291,11 +1297,17 @@ class TestQueuesRunningForChanges(unittest.TestCase):
         ])
 
     def test_api_test_expectations_with_other_changes(self):
+        # A pull request runs the queues either change would run on its own. API test queues skip LayoutTests-only
+        # changes, so the expectations bring them back.
         for changed_file in ['+++ Source/WebCore/dom/Node.cpp', '+++ LayoutTests/fast/dom/foo.html', '+++ Source/JavaScriptCore/runtime/JSObject.cpp']:
-            expected = self.queues_running(changed_file)
-            self.assertEqual(self.queues_running(self.API_TEST_EXPECTATIONS, changed_file), expected, changed_file)
-            # Bindings tests run for anything under Tools.
-            self.assertEqual(self.queues_running(self.GLIB_API_TEST_EXPECTATIONS, changed_file), sorted(set(expected) | {'bindings'}), changed_file)
+            for expectations in [self.API_TEST_EXPECTATIONS, self.GLIB_API_TEST_EXPECTATIONS]:
+                expected = sorted(set(self.queues_running(changed_file)) | set(self.queues_running(expectations)))
+                self.assertEqual(self.queues_running(expectations, changed_file), expected, (expectations, changed_file))
+
+    def test_layout_tests_only_skip_api_tests(self):
+        queues = self.queues_running('+++ LayoutTests/fast/dom/foo.html')
+        self.assertIn('mac-wk2', queues)
+        self.assertEqual([queue for queue in queues if queue.startswith('api-')], [])
 
     def test_other_expectations(self):
         build_only = {self.builders[name]['description'] for name in TestBuildQueueChangeRelevance.build_only_queues}
@@ -1404,3 +1416,34 @@ class TestBuildQueueChangeRelevance(unittest.TestCase):
         self.assertIsInstance(self.builders[name]['factory'], macOSBuildOnlyFactory)
         self.assertTrue(self.triggers(name))
         self.assertIs(self.change_relevance(name), relevance.API_TESTS_BUILD)
+
+
+class TestMergeQueueRelevance(unittest.TestCase):
+
+    def setUp(self):
+        cwd = os.path.dirname(os.path.abspath(__file__))
+        self.config = {}
+        loadConfig.loadBuilderConfig(self.config, is_test_mode_enabled=True, master_prefix_path=cwd)
+        self.steps = [builder['factory'].steps for builder in self.config['builders'] if builder['name'] == 'Merge-Queue'][0]
+
+    def index_of(self, step_class):
+        return [index for index, step in enumerate(self.steps) if issubclass(step.step_class, step_class)]
+
+    def test_relevance_is_determined_from_the_changed_files_before_building(self):
+        determine = self.index_of(DetermineChangeRelevance)
+        self.assertEqual(len(determine), 1)
+        rule = self.steps[determine[0]].args[0]
+        self.assertTrue(rule.is_relevant(b'+++ Source/WebCore/platform/mac/ScrollbarThemeMac.mm'))
+        self.assertFalse(rule.is_relevant(b'+++ docs/foo.md'))
+        # Merge-Queue runs on macOS, so changes that can't affect Apple ports aren't built or tested either.
+        self.assertFalse(rule.is_relevant(b'+++ Source/WebCore/platform/graphics/gstreamer/GStreamerCommon.cpp'))
+        for step_class in (CompileWebKit, CheckStatusOnEWSQueues, RunWebKitTests):
+            indexes = self.index_of(step_class)
+            self.assertEqual(len(indexes), 1, step_class.__name__)
+            self.assertLess(determine[0], indexes[0], step_class.__name__)
+
+    def test_irrelevant_changes_do_not_finish_the_build(self):
+        # The pull request still has to be landed, which happens after the build and tests.
+        self.assertEqual(self.index_of(CheckChangeRelevance), [])
+        self.assertFalse(DetermineChangeRelevance.flunkOnFailure)
+        self.assertFalse(DetermineChangeRelevance.haltOnFailure)

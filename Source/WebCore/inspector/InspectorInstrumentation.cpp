@@ -72,6 +72,7 @@
 #include "LocalDOMWindow.h"
 #include "LocalFrame.h"
 #include "NetworkAgentInstrumentation.h"
+#include "Page.h"
 #include "PageAgentInstrumentation.h"
 #include "PageCanvasAgent.h"
 #include "PageDOMDebuggerAgent.h"
@@ -88,6 +89,7 @@
 #include "ScriptExecutionContext.h"
 #include "SecurityOrigin.h"
 #include "ServiceWorkerGlobalScope.h"
+#include "Settings.h"
 #include "WebConsoleAgent.h"
 #include "WebDebuggerAgent.h"
 #include "WebGLRenderingContextBase.h"
@@ -1128,6 +1130,13 @@ void InspectorInstrumentation::didCommitLoadImpl(InstrumentingAgents& instrument
         if (CheckedPtr domDebuggerAgent = instrumentingAgents.enabledDOMDebuggerAgent())
             domDebuggerAgent->mainFrameNavigated();
 
+        // Under Site Isolation, the main frame's own agent may also use the snapshots, and it stays across a
+        // navigation within its process. Without Site Isolation, this slot would return the page's agent.
+        if (page->settings().siteIsolationEnabled()) {
+            if (CheckedPtr frameHeapAgent = instrumentingAgents.persistentWebHeapAgent())
+                frameHeapAgent->mainFrameNavigated();
+        }
+
         if (CheckedPtr enabledPageHeapAgent = instrumentingAgents.enabledPageHeapAgent())
             enabledPageHeapAgent->mainFrameNavigated();
 
@@ -1753,6 +1762,18 @@ void InspectorInstrumentation::willApplyKeyframeEffectImpl(InstrumentingAgents& 
 {
     if (CheckedPtr animationAgent = instrumentingAgents.trackingAnimationAgent())
         animationAgent->willApplyKeyframeEffect(target, effect, computedTiming);
+}
+
+void InspectorInstrumentation::didChangeStyleOriginatedAnimationPhaseImpl(InstrumentingAgents& instrumentingAgents, StyleOriginatedAnimation& animation, AnimationEffectPhase previousPhase, AnimationEffectPhase phase)
+{
+    if (CheckedPtr animationAgent = instrumentingAgents.trackingAnimationAgent())
+        animationAgent->didChangeStyleOriginatedAnimationPhase(animation, previousPhase, phase);
+}
+
+void InspectorInstrumentation::willDestroyStyleOriginatedAnimationImpl(InstrumentingAgents& instrumentingAgents, StyleOriginatedAnimation& animation)
+{
+    if (CheckedPtr animationAgent = instrumentingAgents.trackingAnimationAgent())
+        animationAgent->willDestroyStyleOriginatedAnimation(animation);
 }
 
 void InspectorInstrumentation::didChangeWebAnimationNameImpl(InstrumentingAgents& instrumentingAgents, WebAnimation& animation)

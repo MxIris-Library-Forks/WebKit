@@ -284,7 +284,12 @@ class JSCTestsFactory(Factory):
 
 class APITestsFactory(TestFactory):
     APITestClass = RunAPITests
-    changeRelevance = None  # Only triggered by builds that are relevant to API tests.
+    changeRelevance = relevance.API_TESTS
+
+    def __init__(self, platform, **kwargs):
+        if platform in ('gtk', 'wpe'):
+            self.changeRelevance = relevance.GLIB_API_TESTS
+        super().__init__(platform, **kwargs)
 
 
 class WebDriverTestsFactory(TestFactory):
@@ -468,6 +473,7 @@ class MergeQueueFactory(MergeQueueFactoryBase):
     def __init__(self, platform, **kwargs):
         super(MergeQueueFactory, self).__init__(platform, **kwargs)
 
+        self.addStep(DetermineChangeRelevance(relevance.narrowed_to_platform(relevance.BUILD, platform)))
         self.addStep(KillOldProcesses())
         self.addStep(CompileWebKit(skipUpload=True))
         self.addStep(KillOldProcesses())

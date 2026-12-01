@@ -6837,6 +6837,15 @@ void Document::invalidateRenderingDependentRegions()
 #endif
 }
 
+bool Document::canDispatchFocusOrBlurEvents() const
+{
+    RefPtr page = this->page();
+    bool isExtensionPageOrFocused = page && (page->focusController().isFocused() || page->isWebExtensionPage());
+
+    // Focus events are always dispatched for both extension pages and user gestures.
+    return isExtensionPageOrFocused || UserGestureIndicator::processingUserGesture();
+}
+
 bool Document::setFocusedElement(Element* newFocusedElement, const FocusOptions& options)
 {
     // Make sure newFocusedElement is actually in this document
@@ -6868,7 +6877,7 @@ bool Document::setFocusedElement(Element* newFocusedElement, const FocusOptions&
             }
 
             // Dispatch the blur or focusout events and let the node do any other blur related activities (important for text fields)
-            if (RefPtr page = this->page(); (page && page->focusController().isFocused()) || UserGestureIndicator::processingUserGesture()) {
+            if (canDispatchFocusOrBlurEvents()) {
                 oldFocusedElement->dispatchBlurEvent(newFocusedElement);
 
                 if (m_focusedElement) {
@@ -6950,7 +6959,7 @@ bool Document::setFocusedElement(Element* newFocusedElement, const FocusOptions&
         }
 
         // Dispatch the focus or focusin events and let the node do any other focus related activities (important for text fields)
-        if (RefPtr page = this->page(); (page && page->focusController().isFocused()) || UserGestureIndicator::processingUserGesture()) {
+        if (canDispatchFocusOrBlurEvents()) {
             focusedElement->dispatchFocusEvent(oldFocusedElement.copyRef(), options);
 
             if (m_focusedElement != focusedElement) {
@@ -7224,6 +7233,29 @@ void Document::nodeWillBeRemoved(Node& node)
 void Document::nodeWillBeMoved(Node& node)
 {
     ASSERT_WITH_SECURITY_IMPLICATION(ScriptDisallowedScope::InMainThread::hasDisallowedScope());
+
+    if (RefPtr element = dynamicDowncast<Element>(node)) {
+        if (element->isComposedTreeInclusiveAncestorOf(m_hoveredElement.get())) {
+            for (Ref hoveredElement : composedTreeLineage(*m_hoveredElement)) {
+                hoveredElement->setHovered(false);
+                if (hoveredElement.ptr() == element)
+                    break;
+            }
+            m_hoveredElement = element;
+            hoveredElementDidDetach(*element);
+        }
+
+        if (element->isComposedTreeInclusiveAncestorOf(m_activeElement.get())) {
+            for (Ref activeElement : composedTreeLineage(*m_activeElement)) {
+                activeElement->setActive(false);
+                m_userActionElements.setInActiveChain(activeElement, false);
+                if (activeElement.ptr() == element)
+                    break;
+            }
+            m_activeElement = element;
+            elementInActiveChainDidDetach(*element);
+        }
+    }
 
     for (Ref nodeIterator : m_nodeIterators)
         nodeIterator->nodeWillBeRemoved(node);

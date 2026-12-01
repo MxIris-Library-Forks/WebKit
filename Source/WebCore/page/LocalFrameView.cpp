@@ -147,6 +147,7 @@
 #include "VisualViewport.h"
 #include "WheelEventTestMonitor.h"
 #include <span>
+#include <wtf/Borrow.h>
 #include <wtf/HexNumber.h>
 #include <wtf/MemoryPressureHandler.h>
 #include <wtf/Ref.h>
@@ -947,6 +948,12 @@ void LocalFrameView::updateSnapOffsets()
     viewport.move(-rootRenderer->marginLeft(), -rootRenderer->marginTop());
 
     updateSnapOffsetsForScrollableArea(*this, *rootRenderer, *styleToUse, viewport, rootRenderer->style().writingMode(), protect(m_frame->document()->focusedElement()).get(), protect(m_frame->document()->cssTarget()).get());
+}
+
+bool LocalFrameView::prefersSmoothScrolling() const
+{
+    RefPtr document = m_frame->document();
+    return document && useSmoothScrolling(ScrollBehavior::Auto, protect(document->documentElement()));
 }
 
 bool LocalFrameView::isScrollSnapInProgress() const
@@ -6757,7 +6764,7 @@ String LocalFrameView::trackedRepaintRectsAsText() const
     TextStream ts;
     if (!m_trackedRepaintRects.isEmpty()) {
         ts << "(repaint rects\n"_s;
-        for (auto& rect : m_trackedRepaintRects)
+        for (auto& rect : borrow(m_trackedRepaintRects))
             ts << "  (rect "_s << LayoutUnit(rect.x()) << ' ' << LayoutUnit(rect.y()) << ' ' << LayoutUnit(rect.width()) << ' ' << LayoutUnit(rect.height()) << ")\n"_s;
         ts << ")\n"_s;
     }
@@ -7702,7 +7709,7 @@ void LocalFrameView::scrollbarStyleDidChange()
                 scrollableArea->scrollbarsController().updateScrollbarStyle();
         }
     }
-    for (auto& weakScrollableArea : unregisteredScrollableAreas) {
+    for (auto& weakScrollableArea : borrow(unregisteredScrollableAreas)) {
         if (CheckedPtr scrollableArea = weakScrollableArea.get())
             scrollableArea->scrollbarStyleChanged(scrollableArea->scrollbarStyle(), true);
     }

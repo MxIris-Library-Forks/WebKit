@@ -110,18 +110,38 @@ Style::GridTrackSize trackSizeWithPercentagesConvertedToAuto(const Style::GridTr
         });
 }
 
-// FIXME: Resolve percentage and calc() margins against the grid area's inline size, or against zero while it is absent.
+// https://drafts.csswg.org/css-grid-1/#item-margins
 static LayoutUnit usedMargin(const PlacedGridItem& gridItem, const Style::MarginEdge& marginEdge, std::optional<LayoutUnit> gridAreaInlineSize)
 {
-    UNUSED_PARAM(gridAreaInlineSize);
-    if (auto fixedMargin = marginEdge.tryFixed())
-        return LayoutUnit { fixedMargin->resolveZoom(gridItem.usedZoom()) };
+    auto percentageBasis = [&] {
+        // https://drafts.csswg.org/css-sizing-3/#min-percentage-contribution
+        // "For the min size properties, as well as for margins and paddings (and gutters), a cyclic percentage is resolved
+        // against zero for determining intrinsic size contributions."
+        if (!gridAreaInlineSize)
+            return 0_lu;
 
-    if (marginEdge.isKnownZero())
-        return { };
+        // https://drafts.csswg.org/css-grid-1/#item-margins
+        // "Percentage margins and paddings on grid items, like those on block boxes, are resolved against the inline size of
+        // their containing block, e.g. left/right/top/bottom percentages all resolve against their containing block’s width in
+        // horizontal writing modes."
+        return *gridAreaInlineSize;
+    };
 
-    ASSERT_NOT_IMPLEMENTED_YET();
-    return { };
+    return WTF::switchOn(marginEdge,
+        [&](const Style::MarginEdge::Fixed& fixedMargin) {
+            return LayoutUnit { fixedMargin.resolveZoom(gridItem.usedZoom()) };
+        },
+        [&](const Style::MarginEdge::Percentage& percentageMargin) {
+            return Style::evaluate<LayoutUnit>(percentageMargin, percentageBasis());
+        },
+        [&](const Style::MarginEdge::Calc& calculatedMargin) {
+            return Style::evaluate<LayoutUnit>(calculatedMargin, percentageBasis(), gridItem.usedZoom());
+        },
+        [](const CSS::Keyword::Auto&) -> LayoutUnit {
+            // Each step that uses a margin resolves an auto margin itself, as that step defines it.
+            ASSERT_NOT_REACHED();
+            return { };
+        });
 }
 
 // https://drafts.csswg.org/css-grid-1/#auto-margins
@@ -698,6 +718,46 @@ LayoutUnit inlinePreferredSize(const PlacedGridItem& placedGridItem, LayoutUnit 
 }
 
 // https://drafts.csswg.org/css-grid-1/#min-size-auto
+// the used value of its automatic minimum size in a given axis is the content-based
+// minimum size if all of the following are true
+static bool usesContentBasedMinimumSize(const PlacedGridItem& gridItem, LogicalBoxAxis axis, const TrackSizingFunctionsList& trackSizingFunctions)
+{
+    // its computed overflow is not a scrollable overflow value
+    auto hasScrollableComputedOverflowValue = axis == LogicalBoxAxis::Inline ? hasScrollableInlineComputedOverflowValue(gridItem) : hasScrollableBlockComputedOverflowValue(gridItem);
+    if (hasScrollableComputedOverflowValue)
+        return false;
+
+    // it spans at least one track in that axis whose min track sizing function is auto
+    auto gridItemStartLine = axis == LogicalBoxAxis::Inline ? gridItem.columnStartLine() : gridItem.rowStartLine();
+    auto gridItemEndLine = axis == LogicalBoxAxis::Inline ? gridItem.columnEndLine() : gridItem.rowEndLine();
+    if (!spansAutoMinTrackSizingFunction({ gridItemStartLine, gridItemEndLine }, trackSizingFunctions))
+        return false;
+
+    // if it spans more than one track in that axis, none of those tracks are flexible
+    auto gridItemSpanCount = gridItemEndLine - gridItemStartLine;
+    if (gridItemSpanCount > 1 && spansFlexMaxTrackSizingFunction({ gridItemStartLine, gridItemEndLine }, trackSizingFunctions))
+        return false;
+
+    return true;
+}
+
+// https://drafts.csswg.org/css-grid-1/#min-size-auto
+// "Otherwise, the automatic minimum size is zero, as usual."
+static BorderBoxSize automaticMinimumInlineSizeFromAspectRatio()
+{
+    // FIXME: Use the min-content size, capped by the maximum size, in the ratio-dependent axis of a grid item with a preferred aspect ratio.
+    return BorderBoxSize::zeroSized();
+}
+
+// https://drafts.csswg.org/css-grid-1/#min-size-auto
+// "Otherwise, the automatic minimum size is zero, as usual."
+static BorderBoxSize automaticMinimumBlockSizeFromAspectRatio()
+{
+    // FIXME: Use the min-content size, capped by the maximum size, in the ratio-dependent axis of a grid item with a preferred aspect ratio.
+    return BorderBoxSize::zeroSized();
+}
+
+// https://drafts.csswg.org/css-grid-1/#min-size-auto
 BorderBoxSize automaticMinimumInlineSize(const PlacedGridItem& gridItem, LayoutUnit borderAndPadding, const TrackSizingFunctionsList& trackSizingFunctions,
     std::optional<LayoutUnit> gridAreaInlineSize, std::optional<LayoutUnit> gridAreaMaximumInlineSize, const IntegrationUtils& integrationUtils, std::optional<LayoutUnit> gridAreaBlockSize,
     std::optional<LayoutUnit> gridAreaMaximumBlockSize)
@@ -705,25 +765,9 @@ BorderBoxSize automaticMinimumInlineSize(const PlacedGridItem& gridItem, LayoutU
     auto& inlineAxisSizes = gridItem.inlineAxisSizes();
     ASSERT(inlineAxisSizes.minimumSize.isAuto());
 
-    // the used value of its automatic minimum size in a given axis is the content-based
-    // minimum size if all of the following are true
-    //
-    // its computed overflow is not a scrollable overflow value
-    // it spans at least one track in that axis whose min track sizing function is auto
-    // if it spans more than one track in that axis, none of those tracks are flexible
-    //
     // Otherwise, the automatic minimum size is zero, as usual.
-    if (hasScrollableInlineComputedOverflowValue(gridItem))
-        return BorderBoxSize::zeroSized();
-
-    auto gridItemColumnStartLine = gridItem.columnStartLine();
-    auto gridItemColumnEndLine = gridItem.columnEndLine();
-    if (!spansAutoMinTrackSizingFunction({ gridItemColumnStartLine, gridItemColumnEndLine }, trackSizingFunctions))
-        return BorderBoxSize::zeroSized();
-
-    auto gridItemColumnSpanCount = gridItemColumnEndLine - gridItemColumnStartLine;
-    if (gridItemColumnSpanCount > 1 && spansFlexMaxTrackSizingFunction({ gridItemColumnStartLine, gridItemColumnEndLine }, trackSizingFunctions))
-        return BorderBoxSize::zeroSized();
+    if (!usesContentBasedMinimumSize(gridItem, LogicalBoxAxis::Inline, trackSizingFunctions))
+        return automaticMinimumInlineSizeFromAspectRatio();
 
     // However, if in a given dimension the grid item spans only grid tracks that have a fixed max
     // track sizing function, then its specified size suggestion and content size suggestion in that
@@ -772,25 +816,9 @@ BorderBoxSize automaticMinimumBlockSize(const PlacedGridItem& gridItem, LayoutUn
     auto& blockAxisSizes = gridItem.blockAxisSizes();
     ASSERT(blockAxisSizes.minimumSize.isAuto());
 
-    // the used value of its automatic minimum size in a given axis is the content-based
-    // minimum size if all of the following are true
-    //
-    // its computed overflow is not a scrollable overflow value
-    // it spans at least one track in that axis whose min track sizing function is auto
-    // if it spans more than one track in that axis, none of those tracks are flexible
-    //
     // Otherwise, the automatic minimum size is zero, as usual.
-    if (hasScrollableBlockComputedOverflowValue(gridItem))
-        return BorderBoxSize::zeroSized();
-
-    auto gridItemRowStartLine = gridItem.rowStartLine();
-    auto gridItemRowEndLine = gridItem.rowEndLine();
-    if (!spansAutoMinTrackSizingFunction({ gridItemRowStartLine, gridItemRowEndLine }, trackSizingFunctions))
-        return BorderBoxSize::zeroSized();
-
-    auto gridItemRowSpanCount = gridItemRowEndLine - gridItemRowStartLine;
-    if (gridItemRowSpanCount > 1 && spansFlexMaxTrackSizingFunction({ gridItemRowStartLine, gridItemRowEndLine }, trackSizingFunctions))
-        return BorderBoxSize::zeroSized();
+    if (!usesContentBasedMinimumSize(gridItem, LogicalBoxAxis::Block, trackSizingFunctions))
+        return automaticMinimumBlockSizeFromAspectRatio();
 
     // However, if in a given dimension the grid item spans only grid tracks that have a fixed max
     // track sizing function, then its specified size suggestion and content size suggestion in that

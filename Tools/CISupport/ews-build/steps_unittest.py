@@ -1316,6 +1316,33 @@ class TestCompileWebKit(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
         return self.run_step()
 
+    def test_skip_for_change_without_build_inputs(self):
+        # DetermineChangeRelevance sets build_relevant on the merge queue.
+        self.setup_step(CompileWebKit(skipUpload=True))
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-tahoe')
+        self.setProperty('configuration', 'release')
+        self.setProperty('build_relevant', False)
+        self.expect_outcome(result=SKIPPED, state_string='Skipped compiling WebKit')
+        return self.run_step()
+
+    def test_success_for_change_with_build_inputs(self):
+        self.setup_step(CompileWebKit(skipUpload=True))
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-tahoe')
+        self.setProperty('configuration', 'release')
+        self.setProperty('build_relevant', True)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        timeout=3600,
+                        log_environ=False,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'perl Tools/Scripts/build-webkit --release -hideShellScriptEnvironment WK_VALIDATE_DEPENDENCIES=YES WK_ENABLE_SLOW_BUILD_VERIFICATION=YES 2>&1 | perl Tools/Scripts/filter-build-webkit -logfile build-log.txt'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
+        return self.run_step()
+
     def test_success_cmake_mac(self):
         self.setup_step(CompileWebKit())
         self.setProperty('platform', 'mac')
@@ -2629,6 +2656,77 @@ ts","version":4,"num_passes":42158,"pixel_tests_enabled":false,"date":"11:28AM o
         self.setProperty('configuration', 'debug')
         self.setProperty('passed_mac_wk2', True)
         self.expect_outcome(result=SKIPPED, state_string='Skipped layout-tests')
+        return self.run_step()
+
+    def test_skip_for_change_without_build_inputs_on_merge_queue(self):
+        # Nothing was built, and CheckStatusOnEWSQueues didn't run, so passed_mac_wk2 isn't set.
+        self.configureStep()
+        self.setProperty('buildername', 'Merge-Queue')
+        self.setProperty('fullPlatform', 'mac')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('build_relevant', False)
+        self.expect_outcome(result=SKIPPED, state_string='Skipped layout-tests')
+        return self.run_step()
+
+    def test_skip_for_change_without_build_inputs_even_when_mac_wk2_has_not_passed_on_merge_queue(self):
+        self.configureStep()
+        self.setProperty('buildername', 'Merge-Queue')
+        self.setProperty('fullPlatform', 'mac')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('build_relevant', False)
+        self.setProperty('passed_mac_wk2', None)
+        self.expect_outcome(result=SKIPPED, state_string='Skipped layout-tests')
+        return self.run_step()
+
+    def test_skip_for_mac_wk2_passed_change_with_build_inputs_on_merge_queue(self):
+        self.configureStep()
+        self.setProperty('buildername', 'Merge-Queue')
+        self.setProperty('fullPlatform', 'mac')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('build_relevant', True)
+        self.setProperty('passed_mac_wk2', True)
+        self.expect_outcome(result=SKIPPED, state_string='Skipped layout-tests')
+        return self.run_step()
+
+    def test_success_on_merge_queue_for_change_mac_wk2_skipped(self):
+        # A pull request labeled skip-ews is reported as skipped by mac-wk2, so the merge queue is its only test run.
+        self.configureStep()
+        self.setProperty('buildername', 'Merge-Queue')
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-sequoia')
+        self.setProperty('configuration', 'release')
+        self.setProperty('build_relevant', True)
+        self.setProperty('passed_mac_wk2', None)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        logfiles={'json': self.jsonFileName},
+                        log_environ=False,
+                        timeout=19800,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-webkit-tests --no-build --no-show-results --no-new-test-results --clobber-old-results --release --results-directory layout-test-results --debug-rwt-logging --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs layout'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Passed layout tests')
+        return self.run_step()
+
+    def test_success_on_merge_queue_for_change_mac_wk2_failed(self):
+        self.configureStep()
+        self.setProperty('buildername', 'Merge-Queue')
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-sequoia')
+        self.setProperty('configuration', 'release')
+        self.setProperty('build_relevant', True)
+        self.setProperty('passed_mac_wk2', False)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        logfiles={'json': self.jsonFileName},
+                        log_environ=False,
+                        timeout=19800,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-webkit-tests --no-build --no-show-results --no-new-test-results --clobber-old-results --release --results-directory layout-test-results --debug-rwt-logging --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs layout'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Passed layout tests')
         return self.run_step()
 
     def test_parse_results_json_regression(self):
@@ -4779,6 +4877,37 @@ class TestReportToResultsDB(BuildStepMixinAdditions, unittest.TestCase):
         self.assertEqual(details['commit_hash'], 'abc123')
         self.assertEqual(details['build_url'], 'http://localhost:8080/#/builders/1/builds/13')
 
+    API_FLAKE = {'TestWebKitAPI.Suite.Flaky': dict(expected='PASS', actual='FAIL', time=900)}
+
+    @defer.inlineCallbacks
+    def api_flake_reports(self, StepClass):
+        step = self.configureStep(StepClass)
+        step.log_observer_json = TestLayoutTestStepsReportAsTheyRun.FakeLogObserver(json.dumps({'Failed': [], 'flaky_results': self.API_FLAKE}))
+        yield step.parse_and_set_failures()
+        return [(report['suite'], report['flaky_type'], report['details']['stage'], report['results']) for report in self.results_db_reports]
+
+    @defer.inlineCallbacks
+    def test_run_api_tests_reports_its_retry_flakes_as_the_first_run(self):
+        reports = yield self.api_flake_reports(RunAPITests)
+        self.assertEqual(reports, [('api-tests', 'WithinStepDirtyTree', 'first-run', self.API_FLAKE)])
+
+    @defer.inlineCallbacks
+    def test_rerun_api_tests_reports_its_retry_flakes_as_the_second_run(self):
+        reports = yield self.api_flake_reports(ReRunAPITests)
+        self.assertEqual(reports, [('api-tests', 'WithinStepDirtyTree', 'second-run', self.API_FLAKE)])
+
+    @defer.inlineCallbacks
+    def test_run_api_tests_without_change_reports_its_retry_flakes_as_the_clean_tree(self):
+        reports = yield self.api_flake_reports(RunAPITestsWithoutChange)
+        self.assertEqual(reports, [('api-tests', 'WithinStepCleanTree', 'clean-tree', self.API_FLAKE)])
+
+    @defer.inlineCallbacks
+    def test_run_api_tests_reports_nothing_without_flakes(self):
+        step = self.configureStep(RunAPITests)
+        step.log_observer_json = TestLayoutTestStepsReportAsTheyRun.FakeLogObserver(json.dumps({'Failed': []}))
+        yield step.parse_and_set_failures()
+        self.assertEqual(self.results_db_reports, [])
+
     @defer.inlineCallbacks
     def test_reports_the_commit_ews_tested(self):
         step = self.configureStep()
@@ -5285,7 +5414,7 @@ class TestReRunAPITestsExcusesKnownFlakes(BuildStepMixinAdditions, unittest.Test
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output=api_test_results.json --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output=api_test_results.json --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': 'api_test_results.json'},
                         timeout=20 * 60,
                         )
@@ -5504,7 +5633,7 @@ class TestReRunAPITestsRunsWithoutResults(BuildStepMixinAdditions, unittest.Test
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output=api_test_results.json --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output=api_test_results.json --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': 'api_test_results.json'},
                         timeout=20 * 60,
                         )
@@ -7249,6 +7378,109 @@ class TestCheckChangeRelevance(BuildStepMixinAdditions, unittest.TestCase):
         return self.run_step()
 
 
+class TestDetermineChangeRelevance(BuildStepMixinAdditions, unittest.TestCase):
+    def setUp(self):
+        self.longMessage = True
+        return self.setup_test_build_step()
+
+    def tearDown(self):
+        return self.tear_down_test_build_step()
+
+    def configureStep(self, changed_files, rule=relevance.BUILD):
+        self.patch(DetermineChangeRelevance, '_get_changed_files', lambda step: changed_files)
+        self.setup_step(DetermineChangeRelevance(rule))
+        self.builds_finished = []
+        self.patch(self.build, 'buildFinished', lambda text, results: self.builds_finished.append((text, results)))
+
+    def test_does_not_stop_the_build_on_failure(self):
+        self.assertEqual(DetermineChangeRelevance.haltOnFailure, False)
+        self.assertEqual(DetermineChangeRelevance.flunkOnFailure, False)
+
+    @defer.inlineCallbacks
+    def test_change_without_build_inputs(self):
+        self.configureStep(b'+++ docs/foo.md')
+        self.expect_outcome(result=SKIPPED, state_string='Pull request has no relevant changes')
+        self.expect_property('build_relevant', False)
+        yield self.run_step()
+        # The merge queue still has to land the change.
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_change_to_ews_without_build_inputs(self):
+        self.configureStep(b'+++ Tools/CISupport/ews-build/relevance.py\n+++ Tools/CISupport/ews-build/steps.py')
+        self.expect_outcome(result=SKIPPED, state_string='Pull request has no relevant changes')
+        self.expect_property('build_relevant', False)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_change_to_websites_and_docs_without_build_inputs(self):
+        self.configureStep(b'+++ Websites/webkit.org/index.html\n+++ docs/porting-webkit.md\n+++ Tools/README.md')
+        self.expect_outcome(result=SKIPPED, state_string='Pull request has no relevant changes')
+        self.expect_property('build_relevant', False)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_change_with_build_inputs(self):
+        self.configureStep(b'+++ Source/WebCore/dom/Node.cpp')
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        self.expect_property('build_relevant', True)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_change_for_another_port(self):
+        self.configureStep(b'+++ Source/WebCore/platform/graphics/gstreamer/GStreamerCommon.cpp', relevance.narrowed_to_platform(relevance.BUILD, 'mac-sequoia'))
+        self.expect_outcome(result=SKIPPED, state_string='Pull request has no relevant changes')
+        self.expect_property('build_relevant', False)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_change_for_this_port(self):
+        self.configureStep(b'+++ Source/WebCore/platform/mac/ScrollbarThemeMac.mm', relevance.narrowed_to_platform(relevance.BUILD, 'mac-sequoia'))
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        self.expect_property('build_relevant', True)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_change_with_and_without_build_inputs(self):
+        self.configureStep(b'+++ docs/foo.md\n+++ Source/WebCore/dom/Node.cpp')
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        self.expect_property('build_relevant', True)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_removed_file(self):
+        # A rename only lists the new path, so a removed file may have been a build input.
+        self.configureStep(b'--- docs/foo.md')
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        self.expect_property('build_relevant', True)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_no_change(self):
+        # Force builds don't have a change.
+        self.configureStep(None)
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        self.expect_property('build_relevant', True)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+    @defer.inlineCallbacks
+    def test_no_files(self):
+        # Repositories that aren't public redact the list of files.
+        self.configureStep(b'')
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        self.expect_property('build_relevant', True)
+        yield self.run_step()
+        self.assertEqual(self.builds_finished, [])
+
+
 class TestGetTestExpectationsBaseline(BuildStepMixinAdditions, unittest.TestCase):
     def setUp(self):
         self.longMessage = True
@@ -8062,7 +8294,7 @@ class TestRunAPITests(BuildStepMixinAdditions, unittest.TestCase):
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8082,6 +8314,26 @@ All tests successfully passed!
         self.expect_outcome(result=SUCCESS, state_string='run-api-tests')
         return self.run_step()
 
+    def test_success_no_failure_limits_does_not_retry(self):
+        self.setup_step(RunAPITests())
+        self.setProperty('fullPlatform', 'mac-catalina')
+        self.setProperty('platform', 'mac')
+        self.setProperty('configuration', 'release')
+        self.setProperty('github_labels', ['no-failure-limits'])
+
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        logfiles={'json': self.jsonFileName},
+                        timeout=20 * 60
+                        )
+            .log('stdio', stdout='Ran 1888 tests of 1888 with 1888 successful\n')
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='run-api-tests')
+        return self.run_step()
+
     def test_success_ios_simulator(self):
         self.setup_step(RunAPITests())
         self.setProperty('fullPlatform', 'ios-simulator-11')
@@ -8091,7 +8343,7 @@ All tests successfully passed!
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --ios-simulator --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --ios-simulator --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8188,7 +8440,7 @@ Ran 1316 tests of 1318 with 1316 successful
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8231,7 +8483,7 @@ Testing completed, Exit status: 3
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8288,7 +8540,7 @@ Testing completed, Exit status: 3
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8307,7 +8559,7 @@ Testing completed, Exit status: 3
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8337,7 +8589,7 @@ All tests successfully passed!
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8370,7 +8622,7 @@ Expected failures (not blocking):
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --exit-after-n-failures 60 --skip-failing-tests --retry-failures 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8418,7 +8670,7 @@ class TestRunAPITestsWithoutChange(BuildStepMixinAdditions, unittest.TestCase):
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} --skip-failing-tests suite.test1 suite.test2 suite.test3 suite.test4 suite.test5 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} --skip-failing-tests --retry-failures suite.test1 suite.test2 suite.test3 suite.test4 suite.test5 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8452,7 +8704,7 @@ All tests successfully passed!
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} --skip-failing-tests \'suite.test1(foo:)\' suite.test2 suite.test3 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output={self.jsonFileName} --skip-failing-tests --retry-failures \'suite.test1(foo:)\' suite.test2 suite.test3 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -8486,7 +8738,7 @@ All tests successfully passed!
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         log_environ=False,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --skip-failing-tests suite.test-one-failure1 suite.test-one-failure2 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-api-tests --timestamps --no-build --debug --verbose --json-output={self.jsonFileName} --skip-failing-tests --retry-failures suite.test-one-failure1 suite.test-one-failure2 2>&1 | Tools/Scripts/filter-test-logs api'],
                         logfiles={'json': self.jsonFileName},
                         timeout=20 * 60
                         )
@@ -11007,6 +11259,27 @@ class TestCheckStatusOnEWSQueues(BuildStepMixinAdditions, unittest.TestCase):
         rc = self.run_step()
         self.expect_property('passed_mac_wk2', None)
         return rc
+
+    def test_mac_wk2_skipped(self):
+        # mac-wk2 also reports skipped for a pull request labeled skip-ews, which the merge queue must still test.
+        self.setup_step(CheckStatusOnEWSQueues())
+        self.patch(CheckStatusOnEWSQueues, 'get_change_status', lambda cls, change_id, queue: SKIPPED)
+        self.setProperty('build_relevant', True)
+        self.expect_outcome(result=SUCCESS, state_string="mac-wk2 tests haven't completed")
+        self.expect_property('passed_mac_wk2', None)
+        return self.run_step()
+
+    @defer.inlineCallbacks
+    def test_skip_for_change_without_build_inputs(self):
+        queues_checked = []
+        self.patch(CheckStatusOnEWSQueues, 'get_change_status', lambda cls, change_id, queue: queues_checked.append(queue))
+        self.setup_step(CheckStatusOnEWSQueues())
+        self.setProperty('github.head.sha', '7496f8ecc4cc8011f19c8cc1bc7b18fe4a88a')
+        self.setProperty('build_relevant', False)
+        self.expect_outcome(result=SKIPPED, state_string='Skipped checking change status on other queues')
+        self.expect_no_property('passed_mac_wk2')
+        yield self.run_step()
+        self.assertEqual(queues_checked, [])
 
 
 class TestAcquireLandingLock(BuildStepMixinAdditions, unittest.TestCase):

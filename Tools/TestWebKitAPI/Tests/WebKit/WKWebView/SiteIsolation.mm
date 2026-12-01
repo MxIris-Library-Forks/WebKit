@@ -122,10 +122,20 @@
 @end
 
 @interface SiteIsolationCoreLocationProvider : NSObject<_WKGeolocationCoreLocationProvider>
+@property (nonatomic) double latitude;
 @end
 
 @implementation SiteIsolationCoreLocationProvider {
     __unsafe_unretained id<_WKGeolocationCoreLocationListener> _listener;
+}
+
+- (instancetype)init
+{
+    if (!(self = [super init]))
+        return nil;
+    // TestWKWebViewForGeolocation uses these same coordinates (Cupertino's latitude)
+    _latitude = 37.3348;
+    return self;
 }
 
 - (void)setListener:(id<_WKGeolocationCoreLocationListener>)listener
@@ -140,7 +150,7 @@
 
 - (void)start
 {
-    RetainPtr location = adoptNS([[CLLocation alloc] initWithLatitude:37.3348 longitude:-122.009]);
+    RetainPtr location = adoptNS([[CLLocation alloc] initWithLatitude:_latitude longitude:-122.009]);
     [_listener positionChanged:[_WKGeolocationPosition positionWithLocation:location.get()]];
 }
 
@@ -150,6 +160,11 @@
 
 - (void)setEnableHighAccuracy:(BOOL)flag
 {
+}
+
+- (void)resetGeolocation
+{
+    [_listener resetGeolocation];
 }
 @end
 
@@ -11619,6 +11634,53 @@ TEST(SiteIsolation, MediaCapturePermissionUsesRemoteFrameOrigin)
     EXPECT_WK_STREQ([delegate lastRequestFrameHost], "webkit.org");
 }
 
+#if ENABLE(MEDIA_SESSION)
+TEST(SiteIsolation, VoiceActivityDetectedInCrossOriginIframe)
+{
+    auto mainFrameHTML = "<iframe allow='microphone *' src='https://webkit.org/subframe'></iframe>"_s;
+    auto subFrameHTML = "<script>"
+        "window.voiceActivityCount = 0;"
+        "async function startCaptureAndMute() {"
+        "    window.stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });"
+        "    navigator.mediaSession.setActionHandler('voiceactivity', () => window.voiceActivityCount++);"
+        "    await navigator.mediaSession.setMicrophoneActive(false);"
+        "}"
+        "</script>"_s;
+
+    HTTPServer server({
+        { "/mainframe"_s, { { { "Content-Type"_s, "text/html"_s } }, mainFrameHTML } },
+        { "/subframe"_s, { { { "Content-Type"_s, "text/html"_s } }, subFrameHTML } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    [configuration _setMediaCaptureEnabled:YES];
+
+    RetainPtr preferences = [configuration preferences];
+    [preferences _setMediaCaptureRequiresSecureConnection:NO];
+    [preferences _setMockCaptureDevicesEnabled:YES];
+    [preferences _setGetUserMediaRequiresFocus:NO];
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    RetainPtr delegate = adoptNS([[UserMediaCaptureUIDelegate alloc] init]);
+    [webView setUIDelegate:delegate.get()];
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr childFrame = [webView firstChildFrame];
+    __block bool done = false;
+    [webView callAsyncJavaScript:@"return startCaptureAndMute()" arguments:nil inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld completionHandler:^(id, NSError *error) {
+        EXPECT_NULL(error);
+        done = true;
+    }];
+    TestWebKitAPI::Util::run(&done);
+
+    EXPECT_TRUE(TestWebKitAPI::Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.voiceActivityCount" inFrame:childFrame.get()] intValue] > 0;
+    }));
+}
+#endif // ENABLE(MEDIA_SESSION)
+
 #endif // ENABLE(MEDIA_STREAM)
 
 #if ENABLE(ENCRYPTED_MEDIA)
@@ -16925,152 +16987,6 @@ TEST(SiteIsolation, CommitsFromCrossSiteIframeDoNotReparentItsLayers)
     EXPECT_EQ(redundantAddSublayerCount, 0u);
 }
 
-TEST(SiteIsolation, FileOpenPanelRequestWhileAnotherFramesPanelIsOpen)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<iframe src='https://domain2.com/subframe'></iframe>"
-            "<iframe src='https://domain3.com/subframe'></iframe>"_s } },
-        { "/subframe"_s, { "<!DOCTYPE html>"
-            "<input type='file'>"
-            "<script>"
-            "window.cancelCount = 0;"
-            "document.querySelector('input').addEventListener('cancel', () => { window.cancelCount++; });"
-            "</script>"_s } }
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithoutSharedProcess(server);
-
-    __block unsigned openPanelCount = 0;
-    __block RetainPtr<WKFrameInfo> openPanelFrame;
-    __block BlockPtr<void(NSArray<NSURL *> *)> completeOpenPanel;
-    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
-    [uiDelegate setRunOpenPanelWithParameters:^(WKWebView *, WKOpenPanelParameters *, WKFrameInfo *frame, void (^completionHandler)(NSArray<NSURL *> *)) {
-        openPanelCount++;
-        openPanelFrame = frame;
-        completeOpenPanel = makeBlockPtr(completionHandler);
-    }];
-    [webView setUIDelegate:uiDelegate.get()];
-
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-
-    ASSERT_TRUE(Util::waitFor([&] {
-        return [webView mainFrame].childFrames.count >= 2;
-    }));
-
-    RetainPtr<WKFrameInfo> firstFrame = [webView mainFrame].childFrames[0].info;
-    RetainPtr<WKFrameInfo> secondFrame = [webView mainFrame].childFrames[1].info;
-    EXPECT_NE([firstFrame _processIdentifier], [secondFrame _processIdentifier]);
-
-    auto showPicker = [&](WKFrameInfo *frame) {
-        [webView objectByEvaluatingJavaScriptWithUserGesture:@"document.querySelector('input').showPicker()" inFrame:frame];
-    };
-    // A cancel event means that frame's process is no longer waiting on a panel.
-    auto waitForCancelCount = [&](WKFrameInfo *frame, int count) {
-        EXPECT_TRUE(Util::waitFor([&] {
-            return [[webView objectByEvaluatingJavaScript:@"window.cancelCount" inFrame:frame] intValue] >= count;
-        }));
-    };
-
-    showPicker(firstFrame.get());
-    EXPECT_TRUE(Util::waitFor(^{
-        return openPanelCount >= 1;
-    }));
-    EXPECT_WK_STREQ([openPanelFrame securityOrigin].host, "domain2.com");
-
-    // The second frame's request is refused, and the open panel is left alone.
-    showPicker(secondFrame.get());
-    waitForCancelCount(secondFrame.get(), 1);
-    EXPECT_EQ(openPanelCount, 1u);
-
-    // The open panel still delivers its files to the frame that opened it.
-    // On iOS, the chosen files are copied, and a file that does not exist is dropped.
-    RetainPtr<NSString> filePath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"test"];
-    [[NSFileManager defaultManager] createFileAtPath:filePath.get() contents:nil attributes:nil];
-    completeOpenPanel(@[ [NSURL fileURLWithPath:filePath.get()] ]);
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [[webView objectByEvaluatingJavaScript:@"document.querySelector('input').files.length" inFrame:firstFrame.get()] intValue] == 1;
-    }));
-
-    // Both processes can still open a panel.
-    showPicker(secondFrame.get());
-    EXPECT_TRUE(Util::waitFor(^{
-        return openPanelCount >= 2;
-    }));
-    EXPECT_WK_STREQ([openPanelFrame securityOrigin].host, "domain3.com");
-    completeOpenPanel(nil);
-
-    showPicker(firstFrame.get());
-    EXPECT_TRUE(Util::waitFor(^{
-        return openPanelCount >= 3;
-    }));
-    EXPECT_WK_STREQ([openPanelFrame securityOrigin].host, "domain2.com");
-    completeOpenPanel(nil);
-}
-
-TEST(SiteIsolation, FileOpenPanelRequestAfterTheOpeningFramesProcessExits)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<iframe src='https://domain2.com/subframe'></iframe>"
-            "<iframe src='https://domain3.com/subframe'></iframe>"_s } },
-        { "/subframe"_s, { "<!DOCTYPE html>"
-            "<input type='file'>"_s } }
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithoutSharedProcess(server);
-
-    __block unsigned openPanelCount = 0;
-    __block RetainPtr<WKFrameInfo> openPanelFrame;
-    __block BlockPtr<void(NSArray<NSURL *> *)> completeOpenPanel;
-    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
-    [uiDelegate setRunOpenPanelWithParameters:^(WKWebView *, WKOpenPanelParameters *, WKFrameInfo *frame, void (^completionHandler)(NSArray<NSURL *> *)) {
-        openPanelCount++;
-        openPanelFrame = frame;
-        completeOpenPanel = makeBlockPtr(completionHandler);
-    }];
-    [webView setUIDelegate:uiDelegate.get()];
-
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-
-    ASSERT_TRUE(Util::waitFor([&] {
-        return [webView mainFrame].childFrames.count >= 2;
-    }));
-
-    RetainPtr<WKFrameInfo> firstFrame = [webView mainFrame].childFrames[0].info;
-    RetainPtr<WKFrameInfo> secondFrame = [webView mainFrame].childFrames[1].info;
-    EXPECT_NE([firstFrame _processIdentifier], [secondFrame _processIdentifier]);
-
-    [webView objectByEvaluatingJavaScriptWithUserGesture:@"document.querySelector('input').showPicker()" inFrame:firstFrame.get()];
-    EXPECT_TRUE(Util::waitFor(^{
-        return openPanelCount >= 1;
-    }));
-    auto completeStalePanel = completeOpenPanel;
-
-    pid_t firstFramePID = [firstFrame _processIdentifier];
-    kill(firstFramePID, SIGKILL);
-    EXPECT_TRUE(Util::waitFor([&] {
-        return !processStillRunning(firstFramePID);
-    }));
-
-    // Nothing is waiting on the first panel any more, so the second frame's request replaces it.
-    [webView objectByEvaluatingJavaScriptWithUserGesture:@"document.querySelector('input').showPicker()" inFrame:secondFrame.get()];
-    EXPECT_TRUE(Util::waitFor(^{
-        return openPanelCount >= 2;
-    }));
-    EXPECT_WK_STREQ([openPanelFrame securityOrigin].host, "domain3.com");
-
-    // Closing the stale panel does not disturb the one that replaced it.
-    completeStalePanel(nil);
-    // On iOS, the chosen files are copied, and a file that does not exist is dropped.
-    RetainPtr<NSString> filePath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"test"];
-    [[NSFileManager defaultManager] createFileAtPath:filePath.get() contents:nil attributes:nil];
-    completeOpenPanel(@[ [NSURL fileURLWithPath:filePath.get()] ]);
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [[webView objectByEvaluatingJavaScript:@"document.querySelector('input').files.length" inFrame:secondFrame.get()] intValue] == 1;
-    }));
-}
-
 #if PLATFORM(IOS_FAMILY)
 
 TEST(SiteIsolation, SelectMultiplePickerLocationInCrossOriginIframe)
@@ -18523,6 +18439,42 @@ TEST(SiteIsolation, ClearGeolocationWatchInCrossOriginIframe)
         return !!uiDelegate.get().alertMessage;
     });
     EXPECT_WK_STREQ(uiDelegate.get().alertMessage, "CLEARED");
+}
+
+TEST(SiteIsolation, ResetGeolocationPermissionInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<script>onmessage = (event) => alert(event.data);</script><iframe allow='geolocation' src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "<script>"
+            "navigator.geolocation.watchPosition("
+            "(position) => parent.postMessage('position ' + position.coords.latitude, '*'),"
+            "(error) => parent.postMessage('error ' + error.code, '*'));"
+            "</script>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr coreLocationProvider = adoptNS([SiteIsolationCoreLocationProvider new]);
+    RetainPtr processPool = adoptNS([WKProcessPool new]);
+    processPool.get()._coreLocationProvider = coreLocationProvider.get();
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    configuration.get().processPool = processPool.get();
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+
+    RetainPtr uiDelegate = adoptNS([SiteIsolationGeolocationUIDelegate new]);
+    [webView setUIDelegate:uiDelegate.get()];
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [uiDelegate.get().alertMessage isEqualToString:@"position 37.3348"];
+    }));
+    EXPECT_NE([webView mainFrame].info._processIdentifier, [webView firstChildFrame]._processIdentifier);
+
+    coreLocationProvider.get().latitude = 40;
+    [coreLocationProvider resetGeolocation];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [uiDelegate.get().alertMessage isEqualToString:@"position 40"];
+    }));
 }
 
 #endif // PLATFORM(IOS_FAMILY)

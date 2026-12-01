@@ -1427,6 +1427,7 @@ set(WebKit_WEBDRIVER_BIDI_PROTOCOL_GENERATOR_INPUTS
     ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiEmulation.json
     ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiInput.json
     ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiLog.json
+    ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiNetwork.json
     ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiPermissions.json
     ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiScript.json
     ${WEBKIT_DIR}/UIProcess/Automation/protocol/BidiSession.json
@@ -1661,6 +1662,13 @@ endif ()
 
 if (SWIFT_REQUIRED AND WEBKIT_PLATFORM_MAC)
     WEBKIT_ADD_SWIFT_PREWARM(WebKit SwiftPrewarmMac.swift)
+    # _WebKit_SwiftUI has no C++ interop either, so it shares WebKitSwift's modules.
+    WEBKIT_ADD_SWIFT_PREWARM(WebKitSwift SwiftPrewarmObjCMac.swift)
+    add_dependencies(_WebKit_SwiftUI SwiftPrewarmObjCMac)
+    # Nothing reads these modules before WebKit's Swift is compiled. Build them once the
+    # C++ compiles drain, while WebKit's dependency scan leaves the machine idle, instead
+    # of slowing down the C++ compiles and the Swift chain that leads to WebKit.
+    WEBKIT_ORDER_SWIFT_COMPILE_AFTER(SwiftPrewarmObjCMac PAL)
 endif ()
 
 if (DEFINED WebKit_SWIFT_INTEROP_SOURCES)

@@ -1172,8 +1172,10 @@ public:
     NODELETE String captionUserPreferencesStyleSheet();
     void setCaptionUserPreferencesStyleSheet(const String&);
 
-    bool isResourceCachingDisabledByWebInspector() const { return m_resourceCachingDisabledByWebInspector; }
+    // Web Inspector and WebDriver each have a flag, so that they don't undo each other's setting.
+    bool isResourceCachingDisabledByDeveloperTools() const { return m_resourceCachingDisabledByWebInspector || m_resourceCachingDisabledByAutomation; }
     void setResourceCachingDisabledByWebInspector(bool disabled) { m_resourceCachingDisabledByWebInspector = disabled; }
+    void setResourceCachingDisabledByAutomation(bool disabled) { m_resourceCachingDisabledByAutomation = disabled; }
 
     // The network interception configuration active in this process for this page. Under Site
     // Isolation the authoritative copy lives in the UI process, which pushes it down to every
@@ -1317,6 +1319,7 @@ public:
     void timelineControllerMaximumAnimationFrameRateDidChange(AnimationTimelinesController&);
 
     ContentSecurityPolicyModeForExtension contentSecurityPolicyModeForExtension() const { return m_contentSecurityPolicyModeForExtension; }
+    bool isWebExtensionPage() const;
 
     WEBCORE_EXPORT void forceRepaintAllFrames();
 
@@ -1355,7 +1358,7 @@ public:
     NODELETE const String& quirksTopDocumentHostForTesting() const LIFETIME_BOUND { return m_quirksTopDocumentHostForTesting; }
     WEBCORE_EXPORT void setQuirksTopDocumentHostForTesting(String&&);
 
-#if PLATFORM(IOS_FAMILY) && ENABLE(WEBXR)
+#if ENABLE(WEBXR)
     WEBCORE_EXPORT bool hasActiveImmersiveSession() const;
 #endif
 
@@ -1463,7 +1466,7 @@ public:
 
 #if ENABLE(MODEL_ELEMENT)
     bool shouldDisableModelLoadDelaysForTesting() const { return m_modelLoadDelaysDisabledForTesting; }
-    void disableModelLoadDelaysForTesting() { m_modelLoadDelaysDisabledForTesting = true; }
+    void setModelLoadDelaysDisabledForTesting(bool disabled) { m_modelLoadDelaysDisabledForTesting = disabled; }
 #endif
 
     bool requiresUserGestureForAudioPlayback() const;
@@ -1786,6 +1789,7 @@ private:
     bool m_showAllPlugins { false };
     bool m_controlledByAutomation { false };
     bool m_resourceCachingDisabledByWebInspector { false };
+    bool m_resourceCachingDisabledByAutomation { false };
     Inspector::NetworkInterception m_networkInterception;
     bool m_isUtilityPage;
     bool m_shouldEnableICECandidateFilteringByDefault { true };

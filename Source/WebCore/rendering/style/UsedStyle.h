@@ -26,6 +26,7 @@
 #pragma once
 
 #include <WebCore/LayoutRoundedRect.h>
+#include <WebCore/RenderObjectDocument.h>
 #include <WebCore/RenderObjectStyle.h>
 #include <WebCore/StyleComputedStyle+GettersInlines.h>
 #include <WebCore/StylePrimitiveNumericTypes+Evaluation.h>
@@ -55,6 +56,8 @@ public:
     UsedClear clear() const;
 
     inline UsedVisibility visibility() const;
+    // The visibility seen by script. The user's visibility adjustment is not observable to the page.
+    inline UsedVisibility scriptObservableVisibility() const;
 
     // The box's own border widths, zoomed and snapped to device pixels. Formatting-context
     // adjustments, like collapsed table borders, are applied by RenderBoxModelObject::borderTop()
@@ -86,8 +89,14 @@ public:
 private:
     friend class RenderObject;
 
-    float deviceScaleFactor() const { return computedStyle().deviceScaleFactor(); }
-    template<typename T, typename Value> T evaluateZoomed(const Value& value) const { return Style::evaluate<T>(value, computedStyle().usedZoomForLength(), deviceScaleFactor()); }
+    NODELETE float deviceScaleFactor() const { return m_renderer->document().deviceScaleFactor(); }
+    template<typename T, typename Value> T evaluateZoomed(const Value& value) const
+    {
+        // Zero snaps to zero, so skip fetching the device scale factor.
+        if (value.isZero())
+            return { };
+        return Style::evaluate<T>(value, computedStyle().usedZoomForLength(), deviceScaleFactor());
+    }
 
     LayoutSize borderRadiusReferenceSize(const LayoutSize& borderBoxSize) const
     {
@@ -114,10 +123,17 @@ template<typename T> RectEdges<T> UsedStyle::borderWidths() const
 
 inline UsedVisibility UsedStyle::visibility() const
 {
+    if (computedStyle().isHiddenByVisibilityAdjustment()) [[unlikely]]
+        return UsedVisibility::Hidden;
+    return scriptObservableVisibility();
+}
+
+inline UsedVisibility UsedStyle::scriptObservableVisibility() const
+{
     // Text is hidden with its parent.
     const RenderObject& renderer = m_renderer;
     auto& element = renderer.isRenderElement() ? uncheckedDowncast<RenderElement>(renderer) : *renderer.parent();
-    if (element.isForceHiddenByLineClamp() || computedStyle().isForceHidden()) [[unlikely]]
+    if (element.isForceHiddenByLineClamp() || computedStyle().isForceHiddenByPositionVisibility()) [[unlikely]]
         return UsedVisibility::Hidden;
     return computedStyle().visibility() == Visibility::Visible ? UsedVisibility::Visible : UsedVisibility::Hidden;
 }

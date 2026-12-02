@@ -161,6 +161,7 @@ class EventLoopTaskGroup;
 class ExtensionStyleSheets;
 class FloatQuad;
 class FloatRect;
+class FloatSize;
 class FontFaceSet;
 class FontLoadRequest;
 class FormController;
@@ -234,6 +235,7 @@ class Quirks;
 class RTCNetworkManager;
 class Range;
 class RealtimeMediaSource;
+template<typename> class RectEdges;
 class Region;
 class RenderBlockFlow;
 class RenderTreeBuilder;
@@ -778,7 +780,9 @@ public:
     NODELETE inline const Quirks& quirks() const; // Defined in DocumentQuirks.h
     void urlsAffectingQuirksDidChange();
 
-    NODELETE WEBCORE_EXPORT float deviceScaleFactor() const;
+    // The page's device scale factor, or 1 without a page.
+    NODELETE float deviceScaleFactor() const { return m_deviceScaleFactor; }
+    void updateDeviceScaleFactor();
     NODELETE float pixelSnappingScaleFactor() const;
 
     NODELETE WEBCORE_EXPORT bool useElevatedUserInterfaceLevel() const;
@@ -837,6 +841,8 @@ public:
     // marginLeft must be initialized to the default values that are used if
     // auto is specified.
     WEBCORE_EXPORT void pageSizeAndMarginsInPixels(int pageIndex, IntSize& pageSize, int& marginTop, int& marginRight, int& marginBottom, int& marginLeft);
+    // Auto sides are std::nullopt.
+    RectEdges<std::optional<float>> pageMarginInPixels(int pageIndex, FloatSize pageBoxSizeInPixels);
 
     inline CachedResourceLoader& cachedResourceLoader(); // Defined in DocumentResourceLoader.h
 
@@ -1818,6 +1824,7 @@ public:
     void setActiveSpeechRecognition(SpeechRecognition*);
     MediaProducerMediaStateFlags mediaState() const { return m_mediaState; }
     void noteUserInteractionWithMediaElement();
+    void noteUserDidEnableMediaElementAudio(const Document&);
     NODELETE bool isCapturing() const;
     WEBCORE_EXPORT void updateIsPlayingMedia();
 
@@ -2591,6 +2598,7 @@ private:
     std::optional<HashMap<String, WeakPtr<Element, WeakPtrImplWithEventTargetData>, ASCIICaseInsensitiveHash>> m_accessKeyCache;
 
     RenderPtr<RenderView> m_renderView;
+    float m_deviceScaleFactor { 1 };
     std::unique_ptr<Style::ComputedStyle> m_initialContainingBlockStyle;
 
     // The `initial style` is used to resolve CSS values used outside of element contexts

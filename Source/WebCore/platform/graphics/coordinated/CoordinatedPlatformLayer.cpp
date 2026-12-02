@@ -573,6 +573,47 @@ void CoordinatedPlatformLayer::discardVideoContentsBuffer()
     m_videoContents.buffer = std::nullopt;
 }
 
+void CoordinatedPlatformLayer::setOffscreenCanvasContentsBuffer(std::unique_ptr<CoordinatedPlatformLayerBuffer>&& buffer)
+{
+    ASSERT(buffer);
+    bool needsComposition;
+    {
+        Locker locker { m_offscreenCanvasContents.lock };
+        auto size = buffer->size();
+        m_offscreenCanvasContents.lastBufferSize = size;
+        m_offscreenCanvasContents.buffer = WTF::move(buffer);
+        // The rendering update that brings the new size requests the composition that shows the frame.
+        auto& committedBufferSize = m_offscreenCanvasContents.committedBufferSize;
+        needsComposition = committedBufferSize.isEmpty() || size == committedBufferSize;
+    }
+
+    if (needsComposition)
+        requestComposition(CompositionReason::OffscreenCanvas);
+}
+
+void CoordinatedPlatformLayer::discardOffscreenCanvasContentsBuffer()
+{
+    Locker locker { m_offscreenCanvasContents.lock };
+    m_offscreenCanvasContents.buffer = std::nullopt;
+}
+
+void CoordinatedPlatformLayer::commitOffscreenCanvasBufferSize()
+{
+    assertIsMainThread();
+    IntSize size;
+    {
+        Locker locker { m_offscreenCanvasContents.lock };
+        size = m_offscreenCanvasContents.lastBufferSize;
+    }
+    if (size.isEmpty())
+        return;
+    if (m_offscreenCanvasBufferSize == size)
+        return;
+
+    m_offscreenCanvasBufferSize = size;
+    addPendingChange(Change::OffscreenCanvasBufferSize);
+}
+
 #if ENABLE(VIDEO) && USE(GSTREAMER_GL)
 void CoordinatedPlatformLayer::replaceCurrentContentsBufferWithCopy()
 {
@@ -952,6 +993,8 @@ void CoordinatedPlatformLayer::purgeBackingStores()
         if (m_videoContents.buffer.has_value() && shouldReleaseBuffer(m_videoContents.buffer->get()))
             m_videoContents.buffer = std::nullopt;
     }
+
+    discardOffscreenCanvasContentsBuffer();
 }
 
 bool CoordinatedPlatformLayer::isCompositionRequiredOrOngoing() const
@@ -1127,6 +1170,8 @@ bool CoordinatedPlatformLayer::commitPendingRenderingUpdateProperties()
         properties.imageBackingStore = m_imageBackingStore;
     if (changes.contains(Change::ContentsBuffer))
         properties.contentsBuffer = WTF::move(m_contentsBuffer);
+    if (changes.contains(Change::OffscreenCanvasBufferSize))
+        properties.offscreenCanvasBufferSize = m_offscreenCanvasBufferSize;
     if (changes.contains(Change::BackingStore)) {
         properties.hasBackingStore = !!m_backingStoreProxy;
         if (properties.hasBackingStore)
@@ -1177,6 +1222,7 @@ void CoordinatedPlatformLayer::flushCompositingState(const OptionSet<Composition
     flushCompositingStateProperties(reasons);
     flushCompositingStateScrollbarContents(reasons);
     flushCompositingStateVideoContents(reasons);
+    flushCompositingStateOffscreenCanvasContents(reasons);
 }
 
 void CoordinatedPlatformLayer::flushCompositingStateProperties(const OptionSet<CompositionReason>& reasons)
@@ -1255,6 +1301,10 @@ void CoordinatedPlatformLayer::flushCompositingStateProperties(const OptionSet<C
         layer.setImageBackingStore(properties->imageBackingStore);
     if (changes.contains(Change::ContentsBuffer))
         layer.setContentsBuffer(WTF::move(properties->contentsBuffer));
+    if (changes.contains(Change::OffscreenCanvasBufferSize)) {
+        Locker locker { m_offscreenCanvasContents.lock };
+        m_offscreenCanvasContents.committedBufferSize = properties->offscreenCanvasBufferSize;
+    }
     if (changes.contains(Change::BackingStore))
         layer.setUseBackingStore(properties->hasBackingStore, properties->animatedBackingStoreClient);
     if (changes.contains(Change::BackingStoreTiles))
@@ -1343,6 +1393,23 @@ void CoordinatedPlatformLayer::flushCompositingStateVideoContents(const OptionSe
         layer.setContentsBuffer(WTF::move(*buffer));
         layer.damageWholeLayer();
     }
+}
+
+void CoordinatedPlatformLayer::flushCompositingStateOffscreenCanvasContents(const OptionSet<CompositionReason>& reasons)
+{
+    Locker locker { m_offscreenCanvasContents.lock };
+    if (!m_offscreenCanvasContents.buffer.has_value() || !reasons.containsAny({ CompositionReason::RenderingUpdate, CompositionReason::OffscreenCanvas }))
+        return;
+
+    // A frame of another size waits for the rendering update that brings the contents rect for that size.
+    auto& committedBufferSize = m_offscreenCanvasContents.committedBufferSize;
+    if (!committedBufferSize.isEmpty() && (*m_offscreenCanvasContents.buffer)->size() != committedBufferSize)
+        return;
+
+    auto& layer = ensureTarget();
+    auto buffer = std::exchange(m_offscreenCanvasContents.buffer, std::nullopt);
+    layer.setContentsBuffer(WTF::move(*buffer));
+    layer.damageWholeLayer();
 }
 
 bool CoordinatedPlatformLayer::hasPendingBackingStoreTileUpdates() const

@@ -5158,6 +5158,7 @@ imported/w3c/web-platform-tests/css/css-scroll-snap/snap-after-relayout/multiple
 imported/w3c/web-platform-tests/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-focused-nested-containers.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-inner-target.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-scroll-snap/unrelated-gesture-scroll-during-snap.html [ Skip ]
+imported/w3c/web-platform-tests/scroll-animations/scroll-timelines/pseudo-element-scroll-source.html [ Skip ]
 
 # Timeouts
 imported/w3c/web-platform-tests/css/css-scroll-snap/input/paged.html [ Skip ]
@@ -8960,6 +8961,8 @@ webkit.org/b/319761 imported/w3c/web-platform-tests/css/css-viewport/zoom/perspe
 webkit.org/b/319784 editing/selection/ios/bidi-visually-contiguous-selection-multiline.html [ Failure ]
 
 webkit.org/b/256299 imported/w3c/web-platform-tests/digital-credentials/allow-attribute-with-get.https.html [ Pass Failure ]
+webkit.org/b/332651 imported/w3c/web-platform-tests/digital-credentials/protocol-filtering-openid4vp.https.html [ Failure ]
+webkit.org/b/332651 imported/w3c/web-platform-tests/digital-credentials/webdriver/get-openid4vp.https.html [ Failure ]
 
 webkit.org/b/318375 imported/w3c/web-platform-tests/css/css-anchor-position/scroll-to-anchored-fixed-001.html [ Pass ImageOnlyFailure ]
 
@@ -10186,8 +10189,6 @@ imported/w3c/web-platform-tests/editing/run/justifycenter.html?3001-4000 [ Pass 
 imported/w3c/web-platform-tests/editing/run/insertparagraph.html?7001-last [ Pass Timeout ] # rdar://178749292
 
 imported/w3c/web-platform-tests/fetch/metadata/embed.https.sub.tentative.html [ Pass Timeout ] # rdar://178749213
-
-imported/w3c/web-platform-tests/navigation-api/navigate-event/defer/tentative/defer-restore-callback-abort.html [ Pass Timeout ] # rdar://178749041
 
 imported/w3c/web-platform-tests/dom/traversal/TreeWalker-previousNodeLastChildReject.html [ Pass Timeout ] # rdar://178749095
 

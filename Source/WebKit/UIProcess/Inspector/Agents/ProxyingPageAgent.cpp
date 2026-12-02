@@ -109,8 +109,9 @@ static String protocolFrameIdForFrameID(FrameIdentifier frameID)
     return IdentifierRegistry::protocolFrameId(frameID);
 }
 
-void ProxyingPageAgent::frameNavigated(IPC::Connection& connection, FrameIdentifier frameID, const URL& url, const String& mimeType, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSecurityOrigin, std::optional<FrameIdentifier> parentFrameID, const String& name, const String& loaderId)
+void ProxyingPageAgent::frameNavigated(IPC::Connection& connection, FrameIdentifier frameID, IPC::Untrusted<URL>&& untrustedURL, const String& mimeType, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSecurityOrigin, std::optional<FrameIdentifier> parentFrameID, const String& name, const String& loaderId)
 {
+    auto url = WTF::move(untrustedURL).unsafeExtractWithoutValidation(IPC::UnvalidatedReason::NeedsReview);
     EXTRACT_WITH_MESSAGE_CHECK(securityOrigin, untrustedSecurityOrigin, ProcessSpeaksForDomain { connection });
 
     // Cache the committing frame's real document info so getResourceTree()/buildFrameTree()
@@ -809,12 +810,10 @@ void ProxyingPageAgent::searchInResources(const String& text, std::optional<bool
 // FIXME: <https://webkit.org/b/308899> Draw rulers in every WebContent process. Rulers render via
 // InspectorOverlay, which subframe processes don't have wired up, and need page-wide (cross-process)
 // geometry rather than the per-frame local drawing used for paint rects.
-#if !PLATFORM(IOS_FAMILY)
 CommandResult<void> ProxyingPageAgent::setShowRulers(bool)
 {
     return { };
 }
-#endif
 
 // Fan the paint-rects toggle out to every WebContent process and remember it so a process that
 // registers later (enableInstrumentationForProcess) gets it replayed. Each process draws in its own

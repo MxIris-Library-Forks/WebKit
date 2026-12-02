@@ -59,6 +59,7 @@
 #include "Logging.h"
 #include "OutlinePainter.h"
 #include "Page.h"
+#include "PaintDispatcher.h"
 #include "PathUtilities.h"
 #include "ReferencedSVGResources.h"
 #include "RenderAncestorIterator.h"
@@ -556,7 +557,7 @@ bool RenderElement::repaintBeforeStyleChange(Style::Difference diff, const Style
         if (diff == Style::DifferenceResult::Overflow && !diff.contextSensitiveProperties.contains(Style::DifferenceContextSensitiveProperty::Transform))
             return RequiredRepaint::RendererOnly;
 
-        auto deviceScaleFactor = newStyle.deviceScaleFactor();
+        auto deviceScaleFactor = document().deviceScaleFactor();
         if (Style::effectiveOutlineSize(newStyle, newStyle.usedZoomForLength(), deviceScaleFactor) < Style::effectiveOutlineSize(oldStyle, oldStyle.usedZoomForLength(), deviceScaleFactor))
             return RequiredRepaint::RendererOnly;
 
@@ -1093,7 +1094,7 @@ void RenderElement::styleWillChange(Style::Difference diff, const Style::Compute
 
         if (isFloating() && style().floating() != newStyle.floating()) {
             // For changes in float styles, we need to conceivably remove ourselves
-            // from the floating objects list.
+            // from the float lists.
             downcast<RenderBox>(*this).removeFloatingOrOutOfFlowChildFromBlockLists();
         } else if (isOutOfFlowPositioned() && style().position() != newStyle.position()) {
             // For changes in positioning styles, we need to conceivably remove ourselves
@@ -1270,7 +1271,7 @@ void RenderElement::styleDidChange(Style::Difference diff, const Style::Computed
     bool hasOutlineAuto = style().outlineStyle() == OutlineStyle::Auto;
     if (hasOutlineAuto != hadOutlineAuto) {
         updateOutlineAutoAncestor(hasOutlineAuto);
-        issueRepaintForOutlineAuto(hasOutlineAuto ? usedStyle().outlineSize() : Style::effectiveOutlineSize(*oldStyle, oldStyle->usedZoomForLength(), style().deviceScaleFactor()));
+        issueRepaintForOutlineAuto(hasOutlineAuto ? usedStyle().outlineSize() : Style::effectiveOutlineSize(*oldStyle, oldStyle->usedZoomForLength(), document().deviceScaleFactor()));
     }
 
     auto isLayoutDiff = [](Style::Difference diff) {
@@ -1548,7 +1549,7 @@ void RenderElement::setOutOfFlowChildNeedsStaticPositionLayout()
 static inline void paintPhase(RenderElement& element, PaintPhase phase, PaintInfo& paintInfo, const LayoutPoint& childPoint)
 {
     paintInfo.phase = phase;
-    element.paint(paintInfo, childPoint);
+    Paint::paint(element, paintInfo, childPoint);
 }
 
 void RenderElement::paintAsInlineBlock(PaintInfo& paintInfo, const LayoutPoint& childPoint)
@@ -1567,7 +1568,7 @@ void RenderElement::paintAsInlineBlock(PaintInfo& paintInfo, const LayoutPoint& 
 #endif
         ;
     if (paintsAllPhasesAtomically)
-        paint(paintInfo, childPoint);
+        Paint::paint(*this, paintInfo, childPoint);
     else if (paintInfo.phase == paintPhaseToUse) {
         paintPhase(*this, PaintPhase::BlockBackground, paintInfo, childPoint);
         paintPhase(*this, PaintPhase::ChildBlockBackgrounds, paintInfo, childPoint);

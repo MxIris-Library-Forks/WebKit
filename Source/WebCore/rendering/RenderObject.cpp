@@ -53,6 +53,7 @@
 #include "Editing.h"
 #include "OutlinePainter.h"
 #include "Page.h"
+#include "PaintDispatcher.h"
 #include "PlatformRenderTheme.h"
 #include "PseudoElement.h"
 #include "ReferencedSVGResources.h"
@@ -482,23 +483,37 @@ RenderBoxModelObject& RenderObject::enclosingBoxModelObject() const
     return *lineageOfType<RenderBoxModelObject>(const_cast<RenderObject&>(*this)).first();
 }
 
-RenderBox* RenderObject::enclosingScrollableContainer() const
+static RenderBox* enclosingScrollableContainer(const RenderObject& renderer, std::optional<BoxAxis> axis)
 {
     // Walk up the container chain to find the scrollable container that contains
     // this RenderObject. The important thing here is that `container()` respects
     // the containing block chain for positioned elements. This is important because
     // scrollable overflow does not establish a new containing block for children.
-    for (auto* candidate = container(); candidate; candidate = candidate->container()) {
+    for (auto* candidate = renderer.container(); candidate; candidate = candidate->container()) {
         // Currently the RenderView can look like it has scrollable overflow, but we never
         // want to return this as our container. Instead we should use the root element.
         if (candidate->isRenderView())
             break;
-        if (candidate->hasPotentiallyScrollableOverflow())
-            return downcast<RenderBox>(candidate);
+        if (!candidate->hasPotentiallyScrollableOverflow())
+            continue;
+        if (axis && !isScrollableOverflow(*axis == BoxAxis::Horizontal ? candidate->style().overflowX() : candidate->style().overflowY()))
+            continue;
+        return downcast<RenderBox>(candidate);
     }
 
     // If we reach the root, then the root element is the scrolling container.
-    return document().documentElement() ? document().documentElement()->renderBox() : nullptr;
+    RefPtr documentElement = renderer.document().documentElement();
+    return documentElement ? documentElement->renderBox() : nullptr;
+}
+
+RenderBox* RenderObject::enclosingScrollableContainer() const
+{
+    return WebCore::enclosingScrollableContainer(*this, std::nullopt);
+}
+
+RenderBox* RenderObject::enclosingScrollableContainer(BoxAxis axis) const
+{
+    return WebCore::enclosingScrollableContainer(*this, axis);
 }
 
 static inline bool isLayoutBoundary(const RenderElement& renderer)
@@ -1600,7 +1615,7 @@ void RenderObject::outputRenderSubTreeAndMark(TextStream& stream, const RenderOb
     outputRenderObject(stream, markedObject == this, depth);
 
     if (auto* blockFlow = dynamicDowncast<RenderBlockFlow>(*this)) {
-        blockFlow->outputFloatingObjects(stream, depth + 1);
+        blockFlow->outputPlacedFloats(stream, depth + 1);
         blockFlow->outputLineTree(stream, depth + 1);
     }
 
@@ -2013,20 +2028,20 @@ bool RenderObject::hitTest(const HitTestRequest& request, HitTestResult& result,
     bool inside = false;
     if (hitTestFilter != HitTestFilter::Self) {
         // First test the foreground layer (lines and inlines).
-        inside = nodeAtPoint(request, result, locationInContainer, accumulatedOffset, HitTestAction::Foreground);
+        inside = Paint::hitTest(*this, request, result, locationInContainer, accumulatedOffset, HitTestAction::Foreground);
 
         // Test floats next.
         if (!inside)
-            inside = nodeAtPoint(request, result, locationInContainer, accumulatedOffset, HitTestAction::Float);
+            inside = Paint::hitTest(*this, request, result, locationInContainer, accumulatedOffset, HitTestAction::Float);
 
         // Finally test to see if the mouse is in the background (within a child block's background).
         if (!inside)
-            inside = nodeAtPoint(request, result, locationInContainer, accumulatedOffset, HitTestAction::ChildBlockBackgrounds);
+            inside = Paint::hitTest(*this, request, result, locationInContainer, accumulatedOffset, HitTestAction::ChildBlockBackgrounds);
     }
 
     // See if the mouse is inside us but not any of our descendants
     if (hitTestFilter != HitTestFilter::Descendants && !inside)
-        inside = nodeAtPoint(request, result, locationInContainer, accumulatedOffset, HitTestAction::BlockBackground);
+        inside = Paint::hitTest(*this, request, result, locationInContainer, accumulatedOffset, HitTestAction::BlockBackground);
 
     return inside;
 }
@@ -2057,11 +2072,6 @@ void RenderObject::updateHitTestResult(HitTestResult& result, const LayoutPoint&
         result.setPseudoElementIdentifier((isRenderText() ? parent()->style() : style()).pseudoElementIdentifier());
         result.setLocalPoint(point);
     }
-}
-
-bool RenderObject::nodeAtPoint(const HitTestRequest&, HitTestResult&, const HitTestLocation& /*locationInContainer*/, const LayoutPoint& /*accumulatedOffset*/, HitTestAction)
-{
-    return false;
 }
 
 int RenderObject::caretMinOffset() const

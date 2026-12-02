@@ -915,6 +915,27 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
     return WebKit::processAssertionTypeDescription(*assertionType).createNSString().autorelease();
 }
 
+- (NSString *)_processAssertionTypeForTestingInProcess:(pid_t)processIdentifier
+{
+    if (!_page)
+        return nil;
+
+    std::optional<WebKit::ProcessAssertionType> assertionType;
+    _page->forEachWebContentProcess([&](auto& process, auto) {
+        if (process.processID() == processIdentifier)
+            assertionType = process.throttler().assertionTypeForTesting();
+    });
+    if (!assertionType)
+        return nil;
+
+    return WebKit::processAssertionTypeDescription(*assertionType).createNSString().autorelease();
+}
+
+- (BOOL)_hasDropNearSuspendedAssertionTimerForTesting
+{
+    return _page && protect(protect(_page->legacyMainFrameProcess())->throttler())->isDropNearSuspendedAssertionTimerActiveForTesting();
+}
+
 - (void)_setJetsamBoostEnabledForTesting:(BOOL)enabled
 {
 #if PLATFORM(MAC) && USE(RUNNINGBOARD)
@@ -1030,6 +1051,15 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
     }
 #endif
     return std::numeric_limits<double>::quiet_NaN();
+}
+
+- (NSUInteger)_textExtractionTextRecognitionCountForTesting
+{
+#if ENABLE(TEXT_EXTRACTION_FILTER)
+    return _textExtractionTextRecognitionCount;
+#else
+    return 0;
+#endif
 }
 
 - (CGRect)_lastVideoPresentationSetupRectForTesting

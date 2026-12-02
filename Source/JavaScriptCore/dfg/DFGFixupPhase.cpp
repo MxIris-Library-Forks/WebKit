@@ -458,6 +458,37 @@ private:
                 }
             }
 
+            // Operand predictions can include null, undefined or Int32 values that never reach this add.
+            // The add's own profile rules out numbers, and one side converts null and undefined.
+            auto canSpeculateString = [](const Edge& edge) {
+                SpeculatedType prediction = edge->prediction();
+                return speculationContains(prediction, SpecString) && isSubtypeSpeculation(prediction, SpecString | SpecOther | SpecInt32Only);
+            };
+            auto operandsSawNumber = [&] {
+                BinaryArithProfile* arithProfile = m_graph.baselineCodeBlockFor(node->origin.semantic)->binaryArithProfileForBytecodeIndex(node->origin.semantic.bytecodeIndex());
+                if (!arithProfile)
+                    return false;
+                auto sawNumber = [](ObservedType type) {
+                    return type.sawInt32() || type.sawNumber();
+                };
+                return sawNumber(arithProfile->lhsObservedType()) || sawNumber(arithProfile->rhsObservedType());
+            };
+            if (node->mayHaveNonNumericResult() && canSpeculateString(child1) && canSpeculateString(child2) && !operandsSawNumber() && !m_graph.hasExitSite(node->origin.semantic, BadType)) {
+                // At least one side must be a real string, or null + null would become "nullnull".
+                if (child2->prediction() & SpecOther) {
+                    convertStringAddUse<StringUse>(node, child1);
+                    convertStringAddUse<StringOrOtherUse>(node, child2);
+                } else if (child1->prediction() & SpecOther) {
+                    convertStringAddUse<StringOrOtherUse>(node, child1);
+                    convertStringAddUse<StringUse>(node, child2);
+                } else {
+                    convertStringAddUse<StringUse>(node, child1);
+                    convertStringAddUse<StringUse>(node, child2);
+                }
+                convertToMakeRope(node);
+                break;
+            }
+
             if (m_graph.binaryArithShouldSpeculateHeapBigInt(node)) {
                 fixEdge<HeapBigIntUse>(child1);
                 fixEdge<HeapBigIntUse>(child2);
@@ -910,12 +941,6 @@ private:
             if (Node::shouldSpeculateSymbol(node->child1().node(), node->child2().node())) {
                 fixEdge<SymbolUse>(node->child1());
                 fixEdge<SymbolUse>(node->child2());
-                node->clearFlags(NodeMustGenerate);
-                break;
-            }
-            if (node->child1()->shouldSpeculateObject() && node->child2()->shouldSpeculateObject()) {
-                fixEdge<ObjectUse>(node->child1());
-                fixEdge<ObjectUse>(node->child2());
                 node->clearFlags(NodeMustGenerate);
                 break;
             }

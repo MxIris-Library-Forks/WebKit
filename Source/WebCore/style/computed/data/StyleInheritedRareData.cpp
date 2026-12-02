@@ -34,7 +34,6 @@ DEFINE_ALLOCATOR_WITH_HEAP_IDENTIFIER(InheritedRareData);
 
 InheritedRareData::InheritedRareData()
     : usedZoom(1.0f)
-    , deviceScaleFactor(2.0f)
     , textStrokeWidth(ComputedStyle::initialTextStrokeWidth())
     , textStrokeColor(ComputedStyle::initialTextStrokeColor())
     , textFillColor(ComputedStyle::initialTextFillColor())
@@ -130,7 +129,8 @@ InheritedRareData::InheritedRareData()
     , effectivelyTransparent(false)
     , effectiveWrapInsideAvoid(false)
     , isInSubtreeWithBlendMode(false)
-    , isForceHidden(false)
+    , isForceHiddenByPositionVisibility(false)
+    , isHiddenByVisibilityAdjustment(false)
     , usedContentVisibility(static_cast<unsigned>(ContentVisibility::Visible))
     , autoRevealsWhenFound(false)
     , insideDefaultButton(false)
@@ -151,7 +151,6 @@ InheritedRareData::InheritedRareData()
 inline InheritedRareData::InheritedRareData(const InheritedRareData& o)
     : RefCounted<InheritedRareData>()
     , usedZoom(o.usedZoom)
-    , deviceScaleFactor(o.deviceScaleFactor)
     , textStrokeWidth(o.textStrokeWidth)
     , textStrokeColor(o.textStrokeColor)
     , textFillColor(o.textFillColor)
@@ -247,7 +246,8 @@ inline InheritedRareData::InheritedRareData(const InheritedRareData& o)
     , effectivelyTransparent(o.effectivelyTransparent)
     , effectiveWrapInsideAvoid(o.effectiveWrapInsideAvoid)
     , isInSubtreeWithBlendMode(o.isInSubtreeWithBlendMode)
-    , isForceHidden(o.isForceHidden)
+    , isForceHiddenByPositionVisibility(o.isForceHiddenByPositionVisibility)
+    , isHiddenByVisibilityAdjustment(o.isHiddenByVisibilityAdjustment)
     , usedContentVisibility(o.usedContentVisibility)
     , autoRevealsWhenFound(o.autoRevealsWhenFound)
     , insideDefaultButton(o.insideDefaultButton)
@@ -276,7 +276,6 @@ InheritedRareData::~InheritedRareData() = default;
 bool InheritedRareData::operator==(const InheritedRareData& o) const
 {
     return usedZoom == o.usedZoom
-        && deviceScaleFactor == o.deviceScaleFactor
         && textStrokeWidth == o.textStrokeWidth
         && textStrokeColor == o.textStrokeColor
         && textFillColor == o.textFillColor
@@ -359,7 +358,8 @@ bool InheritedRareData::operator==(const InheritedRareData& o) const
         && mathShift == o.mathShift
         && mathStyle == o.mathStyle
         && isInSubtreeWithBlendMode == o.isInSubtreeWithBlendMode
-        && isForceHidden == o.isForceHidden
+        && isForceHiddenByPositionVisibility == o.isForceHiddenByPositionVisibility
+        && isHiddenByVisibilityAdjustment == o.isHiddenByVisibilityAdjustment
         && autoRevealsWhenFound == o.autoRevealsWhenFound
         && usedTouchAction == o.usedTouchAction
         && eventListenerRegionTypes == o.eventListenerRegionTypes
@@ -395,7 +395,6 @@ void InheritedRareData::dumpDifferences(TextStream& ts, const InheritedRareData&
     customProperties->dumpDifferences(ts, other.customProperties);
 
     LOG_IF_DIFFERENT(usedZoom);
-    LOG_IF_DIFFERENT(deviceScaleFactor);
 
     LOG_IF_DIFFERENT(listStyleImage);
 
@@ -498,7 +497,8 @@ void InheritedRareData::dumpDifferences(TextStream& ts, const InheritedRareData&
     LOG_IF_DIFFERENT_WITH_CAST(bool, effectiveWrapInsideAvoid);
 
     LOG_IF_DIFFERENT_WITH_CAST(bool, isInSubtreeWithBlendMode);
-    LOG_IF_DIFFERENT_WITH_CAST(bool, isForceHidden);
+    LOG_IF_DIFFERENT_WITH_CAST(bool, isForceHiddenByPositionVisibility);
+    LOG_IF_DIFFERENT_WITH_CAST(bool, isHiddenByVisibilityAdjustment);
     LOG_IF_DIFFERENT_WITH_CAST(bool, autoRevealsWhenFound);
 
     LOG_IF_DIFFERENT_WITH_CAST(ContentVisibility, usedContentVisibility);

@@ -97,6 +97,7 @@ class LocalFrame;
 class LocalFrameView;
 class NetworkLoadMetrics;
 class Node;
+class PerformanceMeasure;
 class PseudoElement;
 class RegisteredEventListener;
 class RenderLayer;
@@ -292,6 +293,7 @@ public:
     static void consoleStopRecordingCanvas(GPUDevice&);
 
     static void performanceMark(ScriptExecutionContext&, const String&, std::optional<MonotonicTime>);
+    static void performanceMeasure(ScriptExecutionContext&, PerformanceMeasure&, MonotonicTime startTime, MonotonicTime endTime, JSC::JSGlobalObject&);
 
     static void didEnqueueFirstContentfulPaint(ScriptExecutionContext&);
     static void didEnqueueLargestContentfulPaint(ScriptExecutionContext&, const LargestContentfulPaint&);
@@ -306,6 +308,7 @@ public:
 
     static void didDispatchDOMStorageEvent(Page&, const String& key, const String& oldValue, const String& newValue, StorageType, const SecurityOrigin&);
 
+    static String bootstrapScript(ScriptExecutionContext&);
     static bool shouldWaitForDebuggerOnStart(ScriptExecutionContext&);
     static void workerStarted(WorkerInspectorProxy&);
     static void workerTerminated(WorkerInspectorProxy&);
@@ -516,6 +519,7 @@ private:
     static void consoleStopRecordingCanvasImpl(InstrumentingAgents&, GPUDevice&);
 
     static void performanceMarkImpl(InstrumentingAgents&, const String& label, std::optional<MonotonicTime>);
+    static void performanceMeasureImpl(InstrumentingAgents&, PerformanceMeasure&, MonotonicTime startTime, MonotonicTime endTime, JSC::JSGlobalObject&);
     static void didEnqueueFirstContentfulPaintImpl(InstrumentingAgents&);
     static void didEnqueueLargestContentfulPaintImpl(InstrumentingAgents&, const LargestContentfulPaint&);
 
@@ -529,6 +533,7 @@ private:
 
     static void didDispatchDOMStorageEventImpl(InstrumentingAgents&, Page&, const String& key, const String& oldValue, const String& newValue, StorageType, const SecurityOrigin&);
 
+    static String bootstrapScriptImpl(InstrumentingAgents&);
     static bool shouldWaitForDebuggerOnStartImpl(InstrumentingAgents&);
     static void workerStartedImpl(InstrumentingAgents&, WorkerInspectorProxy&);
     static void workerTerminatedImpl(InstrumentingAgents&, WorkerInspectorProxy&);
@@ -1386,6 +1391,14 @@ inline void InspectorInstrumentation::didDispatchDOMStorageEvent(Page& page, con
     didDispatchDOMStorageEventImpl(protect(instrumentingAgents(page)), page, key, oldValue, newValue, storageType, securityOrigin);
 }
 
+inline String InspectorInstrumentation::bootstrapScript(ScriptExecutionContext& context)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(String());
+    if (RefPtr agents = instrumentingAgents(context))
+        return bootstrapScriptImpl(*agents);
+    return { };
+}
+
 inline bool InspectorInstrumentation::shouldWaitForDebuggerOnStart(ScriptExecutionContext& context)
 {
     FAST_RETURN_IF_NO_FRONTENDS(false);
@@ -1845,6 +1858,13 @@ inline void InspectorInstrumentation::performanceMark(ScriptExecutionContext& co
     FAST_RETURN_IF_NO_FRONTENDS(void());
     if (RefPtr agents = instrumentingAgents(context))
         performanceMarkImpl(*agents, label, WTF::move(startTime));
+}
+
+inline void InspectorInstrumentation::performanceMeasure(ScriptExecutionContext& context, PerformanceMeasure& entry, MonotonicTime startTime, MonotonicTime endTime, JSC::JSGlobalObject& globalObject)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(void());
+    if (RefPtr agents = instrumentingAgents(context))
+        performanceMeasureImpl(*agents, entry, startTime, endTime, globalObject);
 }
 
 inline void InspectorInstrumentation::didEnqueueFirstContentfulPaint(ScriptExecutionContext& context)

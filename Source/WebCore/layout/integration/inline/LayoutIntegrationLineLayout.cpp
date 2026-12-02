@@ -30,7 +30,6 @@
 #include "BlockLayoutState.h"
 #include "BlockPainter.h"
 #include "EventRegion.h"
-#include "FloatingObjects.h"
 #include "FontCascadeInlines.h"
 #include "FormattingContextBoxIterator.h"
 #include "HitTestLocation.h"
@@ -54,6 +53,7 @@
 #include "LineClampUpdater.h"
 #include "LocalFrameView.h"
 #include "LocalFrameViewLayoutContext.h"
+#include "PaintDispatcher.h"
 #include "PaintInfo.h"
 #include "PlacedFloats.h"
 #include "RenderBlockFlow.h"
@@ -832,10 +832,7 @@ void LineLayout::updateRenderTreePositions(const Layout::BlockFormattingState& p
             }
             renderer->setIsClippedByLineClamp(LineClampUpdater::isInsideLineClampContainer(renderer));
             hasFloats = true;
-            auto [marginBoxVisualRect, borderBoxVisualRect] = Layout::IntegrationUtils::toMarginAndBorderBoxVisualRect(logicalGeometry, m_inlineContentConstraints->formattingRootBorderBoxSize(), placedFloatsWritingMode);
-
-            blockFlow->placeFloatingBox(renderer, marginBoxVisualRect, { borderBoxVisualRect.x() - marginBoxVisualRect.x(), borderBoxVisualRect.y() - marginBoxVisualRect.y() });
-
+            auto borderBoxVisualRect = Layout::IntegrationUtils::toMarginAndBorderBoxVisualRect(logicalGeometry, m_inlineContentConstraints->formattingRootBorderBoxSize(), placedFloatsWritingMode).second;
             auto oldRect = renderer->borderBoxRectInContainer();
             renderer->setLocation(borderBoxVisualRect.location());
 
@@ -1543,7 +1540,7 @@ bool LineLayout::hitTest(const HitTestRequest& request, HitTestResult& result, c
         if (!layerPaintScope.testIsIncludesAndUpdate(box))
             continue;
 
-        bool visibleForHitTesting = request.userTriggered() ? box.isVisible() : box.isVisibleIgnoringUsedVisibility();
+        bool visibleForHitTesting = request.userTriggered() ? box.isVisible() : box.isScriptObservablyVisible();
         if (!visibleForHitTesting)
             continue;
 
@@ -1573,7 +1570,7 @@ bool LineLayout::hitTest(const HitTestRequest& request, HitTestResult& result, c
             CheckedRef renderBox = downcast<RenderBox>(renderer.get());
             auto childHitTest = hitTestAction == HitTestAction::ChildBlockBackgrounds ? HitTestAction::ChildBlockBackground : hitTestAction;
             LayoutPoint childPoint = contentOffsetForChild(flow(), renderBox, accumulatedOffset);
-            if (!renderBox->hasSelfPaintingLayer() && renderBox->nodeAtPoint(request, result, locationInContainer, childPoint, childHitTest))
+            if (!renderBox->hasSelfPaintingLayer() && Paint::hitTest(renderBox.get(), request, result, locationInContainer, childPoint, childHitTest))
                 return true;
             continue;
         }

@@ -24,6 +24,7 @@
 #include "config.h"
 #include "RenderTextControlSingleLine.h"
 
+#include "BlockHitTester.h"
 #include "CSSFontSelector.h"
 #include "CSSValueKeywords.h"
 #include "ContainerNodeInlines.h"
@@ -281,29 +282,6 @@ void RenderTextControlSingleLine::layout()
         // Schedule an update and reveal of the current selection.
         protect(frame().selection())->setNeedsSelectionUpdate(FrameSelection::RevealSelectionAfterUpdate::Forced);
     }
-}
-
-bool RenderTextControlSingleLine::nodeAtPoint(const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction hitTestAction)
-{
-    if (!RenderTextControl::nodeAtPoint(request, result, locationInContainer, accumulatedOffset, hitTestAction))
-        return false;
-
-    // Say that we hit the inner text element if
-    //  - we hit a node inside the inner text element,
-    //  - we hit the <input> element (e.g. we're over the border or padding), or
-    //  - we hit regions not in any decoration buttons.
-    RefPtr container = containerElement();
-    if (result.innerNode()->isDescendantOf(innerTextElement().get()) || result.innerNode() == &inputElement() || (container && container == result.innerNode())) {
-        LayoutPoint pointInParent = locationInContainer.point();
-        if (container && innerBlockElement()) {
-            if (innerBlockElement()->renderBox())
-                pointInParent -= toLayoutSize(innerBlockElement()->renderBox()->location());
-            if (container->renderBox())
-                pointInParent -= toLayoutSize(container->renderBox()->location());
-        }
-        hitInnerTextElement(result, pointInParent, accumulatedOffset);
-    }
-    return true;
 }
 
 void RenderTextControlSingleLine::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)

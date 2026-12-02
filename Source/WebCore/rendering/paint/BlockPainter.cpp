@@ -42,6 +42,7 @@
 #include "Logging.h"
 #include "MaskPainter.h"
 #include "Page.h"
+#include "PaintDispatcher.h"
 #include "PaintInfo.h"
 #include "PaintInfoInlines.h"
 #include "PaintOrderIterator.h"
@@ -329,6 +330,11 @@ void BlockPainter::paintSubtree()
 
 void BlockPainter::paint(RenderBlock& block, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
 {
+    if (CheckedPtr view = dynamicDowncast<RenderView>(block)) {
+        paintView(*view, paintInfo, paintOffset);
+        return;
+    }
+
     // Inline content is painted the same way with or without the walk, so it only pays off for blocks with block children.
     // List items paint their outside marker in the walk.
     bool hasChildrenToWalk = !block.childrenInline() || is<RenderListItem>(block);
@@ -350,6 +356,23 @@ void BlockPainter::paint(RenderBlock& block, PaintInfo& paintInfo, const LayoutP
     paintOverflowControls(block, paintInfo, phase, adjustedPaintOffset);
 }
 
+void BlockPainter::paintView(RenderView& view, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+{
+    // If we ever require layout but receive a paint anyway, something has gone horribly wrong.
+    ASSERT(!view.needsLayout());
+    // RenderViews should never be called to paint with an offset not on device pixels. Where the page scale joins
+    // the layer rather than the layout, the backing store grid is the device scale times the page scale, so
+    // snapping an integral position to it can land a fraction of a CSS pixel.
+    ASSERT(LayoutPoint(IntPoint(paintOffset.x(), paintOffset.y())) == paintOffset
+        || (view.document().pixelSnappingScaleFactor() != view.document().deviceScaleFactor() && paintOffset.x().abs() < 1 && paintOffset.y().abs() < 1));
+
+    // This avoids painting garbage between columns if there is a column gap.
+    Ref frameView = view.frameView();
+    if (frameView->pagination().mode != Pagination::Mode::Unpaginated && paintInfo.shouldPaintWithinRoot(view))
+        paintInfo.context().fillRect(paintInfo.rect, frameView->baseBackgroundColor());
+
+    view.paintObject(paintInfo, paintOffset);
+}
 
 PaintInfo BlockPainter::paintInfoForBlockChildren(const RenderBlock& block, const PaintInfo& paintInfo)
 {
@@ -426,7 +449,7 @@ void BlockPainter::paintChild(RenderBlock& block, PaintInfo& paintInfo, const La
         } else if (paintType == PaintBlockType::StackingContainer)
             child.paintAsInlineBlock(paintInfoForChild, childPoint);
         else
-            child.paint(paintInfoForChild, childPoint);
+            Paint::paint(child, paintInfoForChild, childPoint);
     }
 }
 
@@ -724,26 +747,26 @@ void BlockPainter::paintFloat(PaintInfo& paintInfo, RenderBox& floatBox, const L
     clipBlockEndIfNeeded();
 
     if (preservePhase) {
-        floatBox.paint(paintInfo, floatBoxLocation);
+        Paint::paint(floatBox, paintInfo, floatBoxLocation);
         return;
     }
     // "Paint a stacking context given |root| and |canvas|, treating |root| as if it created a new stacking context" (css-position-4, paint a stacking container).
     auto paintInfoForFloat = PaintInfo { paintInfo };
 
     paintInfoForFloat.phase = PaintPhase::BlockBackground;
-    floatBox.paint(paintInfoForFloat, floatBoxLocation);
+    Paint::paint(floatBox, paintInfoForFloat, floatBoxLocation);
 
     paintInfoForFloat.phase = PaintPhase::ChildBlockBackgrounds;
-    floatBox.paint(paintInfoForFloat, floatBoxLocation);
+    Paint::paint(floatBox, paintInfoForFloat, floatBoxLocation);
 
     paintInfoForFloat.phase = PaintPhase::Float;
-    floatBox.paint(paintInfoForFloat, floatBoxLocation);
+    Paint::paint(floatBox, paintInfoForFloat, floatBoxLocation);
 
     paintInfoForFloat.phase = PaintPhase::Foreground;
-    floatBox.paint(paintInfoForFloat, floatBoxLocation);
+    Paint::paint(floatBox, paintInfoForFloat, floatBoxLocation);
 
     paintInfoForFloat.phase = PaintPhase::Outline;
-    floatBox.paint(paintInfoForFloat, floatBoxLocation);
+    Paint::paint(floatBox, paintInfoForFloat, floatBoxLocation);
 }
 
 void BlockPainter::paintInlineChildren(RenderBlock& block, PaintInfo& paintInfo, const LayoutPoint& scrolledOffset)

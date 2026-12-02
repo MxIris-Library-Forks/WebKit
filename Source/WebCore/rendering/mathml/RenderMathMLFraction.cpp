@@ -292,28 +292,6 @@ void RenderMathMLFraction::layoutBlock(RelayoutChildren relayoutChildren, Layout
     layoutOutOfFlowBoxes(relayoutChildren);
 }
 
-void RenderMathMLFraction::paint(PaintInfo& info, const LayoutPoint& paintOffset)
-{
-    RenderMathMLRow::paint(info, paintOffset);
-    LayoutUnit thickness = lineThickness();
-    if (info.context().paintingDisabled() || info.phase != PaintPhase::Foreground || usedStyle().visibility() != UsedVisibility::Visible || !isValid() || !thickness)
-        return;
-
-    LayoutUnit borderAndPaddingLeft = writingMode().isBidiLTR() ? borderAndPaddingStart() : borderAndPaddingEnd();
-    LayoutUnit barX = borderAndPaddingLeft;
-    LayoutUnit barY = borderAndPaddingBefore() + fractionAscent() - mathAxisHeight() - thickness / 2;
-    LayoutUnit barWidth = logicalWidth() - borderAndPaddingLogicalWidth();
-
-    auto barOrigin = roundPointToDevicePixels(paintOffset + location() + LayoutPoint(barX, barY), document().deviceScaleFactor());
-    auto barEnd = roundPointToDevicePixels(paintOffset + location() + LayoutPoint(barX + barWidth, barY + thickness), document().deviceScaleFactor());
-
-    GraphicsContextStateSaver stateSaver(info.context());
-
-    // MathML Core says the fraction bar takes the full width of the content box.
-    info.context().setFillColor(protect(style())->visitedDependentColorApplyingColorFilter());
-    info.context().fillRect({ barOrigin, barEnd });
-}
-
 std::optional<LayoutUnit> RenderMathMLFraction::firstLineBaseline() const
 {
     if (isValid()) {

@@ -1337,7 +1337,8 @@ WI.DebuggerManager = class DebuggerManager extends WI.Object
 
         function didSetBreakpoint(target, error, breakpointIdentifier, locations) {
             if (error) {
-                WI.reportInternalError(error);
+                if (!target.isDestroyed)
+                    WI.reportInternalError(error);
                 return;
             }
 
@@ -1388,7 +1389,8 @@ WI.DebuggerManager = class DebuggerManager extends WI.Object
         function didRemoveBreakpoint(target, error)
         {
             if (error) {
-                WI.reportInternalError(error);
+                if (!target.isDestroyed)
+                    WI.reportInternalError(error);
                 return;
             }
 
@@ -1417,9 +1419,6 @@ WI.DebuggerManager = class DebuggerManager extends WI.Object
         console.assert(breakpoint instanceof WI.SymbolicBreakpoint, breakpoint);
         console.assert(!breakpoint.disabled, breakpoint);
         console.assert(WI.SymbolicBreakpoint.supported(target), target);
-
-        if (!this._restoringBreakpoints && !this.breakpointsDisabledTemporarily)
-            this.breakpointsEnabled = true;
 
         target.DebuggerAgent.addSymbolicBreakpoint.invoke({
             symbol: breakpoint.symbol,
@@ -1479,9 +1478,6 @@ WI.DebuggerManager = class DebuggerManager extends WI.Object
     _updateSpecialBreakpoint(breakpoint, specificTarget)
     {
         console.assert(breakpoint.special, breakpoint);
-
-        if (!breakpoint.disabled && !this._restoringBreakpoints && !this.breakpointsDisabledTemporarily)
-            this.breakpointsEnabled = true;
 
         let targets = specificTarget ? [specificTarget] : this.#allSupportedTargets();
 

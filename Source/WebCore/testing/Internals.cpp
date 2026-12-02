@@ -510,13 +510,22 @@ WTF_MAKE_TZONE_ALLOCATED_IMPL(Internals);
 using namespace Inspector;
 using namespace HTMLNames;
 
-class InspectorStubFrontend final : public InspectorFrontendClientLocal, public FrontendChannel {
+class InspectorStubFrontend final : public InspectorFrontendClientLocal, public FrontendChannel, public RefCounted<InspectorStubFrontend> {
     WTF_MAKE_TZONE_ALLOCATED_INLINE(InspectorStubFrontend);
 public:
-    InspectorStubFrontend(Page& inspectedPage, LocalFrame& mainFrame, RefPtr<LocalDOMWindow>&& frontendWindow);
+    static Ref<InspectorStubFrontend> create(Page& inspectedPage, LocalFrame& mainFrame, RefPtr<LocalDOMWindow>&& frontendWindow)
+    {
+        return adoptRef(*new InspectorStubFrontend(inspectedPage, mainFrame, WTF::move(frontendWindow)));
+    }
+
     virtual ~InspectorStubFrontend();
 
+    void ref() const final { RefCounted::ref(); }
+    void deref() const final { RefCounted::deref(); }
+
 private:
+    InspectorStubFrontend(Page& inspectedPage, LocalFrame& mainFrame, RefPtr<LocalDOMWindow>&& frontendWindow);
+
     bool supportsDockSide(DockSide) final { return false; }
     void attachWindow(DockSide) final { }
     void detachWindow() final { }
@@ -1009,8 +1018,8 @@ static String styleValidityToToString(Style::Validity validity)
         return "NoStyleChange"_s;
     case Style::Validity::AnimationInvalid:
         return "AnimationInvalid"_s;
-    case Style::Validity::InlineStyleInvalid:
-        return "InlineStyleInvalid"_s;
+    case Style::Validity::InlineOrPresentationalHintStyleInvalid:
+        return "InlineOrPresentationalHintStyleInvalid"_s;
     case Style::Validity::ElementInvalid:
         return "InlineStyleChange"_s;
     case Style::Validity::SubtreeInvalid:
@@ -1756,7 +1765,7 @@ float Internals::usedOutlineOffset(Element& element)
     CheckedPtr style = element.computedStyle();
     if (!style)
         return 0;
-    return Style::evaluate<float>(Style::effectiveOutlineOffset(*style), style->usedZoomForLength(), style->deviceScaleFactor());
+    return Style::evaluate<float>(Style::effectiveOutlineOffset(*style), style->usedZoomForLength(), element.document().deviceScaleFactor());
 }
 
 String Internals::computedAppleColorFilter(Element& element)
@@ -3429,6 +3438,15 @@ bool Internals::hasWritingToolsTextSuggestionMarker(int from, int length)
 {
     return hasMarkerFor(DocumentMarkerType::WritingToolsTextSuggestion, from, length);
 }
+
+bool Internals::writingToolsAvailable() const
+{
+    RefPtr document = contextDocument();
+    if (!document || !document->page())
+        return false;
+
+    return document->page()->chrome().client().writingToolsAvailable();
+}
 #endif
 
 bool Internals::hasTransparentContentMarker(int from, int length)
@@ -3829,7 +3847,7 @@ RefPtr<WindowProxy> Internals::openDummyInspectorFrontend(const String& url)
 #endif
 
     auto frontendWindowProxy = window->open(*window, *window, url, emptyAtom(), emptyString()).releaseReturnValue();
-    m_inspectorFrontend = makeUnique<InspectorStubFrontend>(*inspectedPage, *localMainFrame, downcast<LocalDOMWindow>(frontendWindowProxy->window()));
+    m_inspectorFrontend = InspectorStubFrontend::create(*inspectedPage, *localMainFrame, downcast<LocalDOMWindow>(frontendWindowProxy->window()));
     return frontendWindowProxy;
 }
 

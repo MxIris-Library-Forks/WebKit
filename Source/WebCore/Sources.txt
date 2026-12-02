@@ -2095,10 +2095,12 @@ layout/formattingContexts/flex/FlexFormattingContext.cpp @header:RenderStyleGett
 layout/formattingContexts/flex/FlexFormattingUtils.cpp @header:RenderStyleGetters @cost:4
 layout/formattingContexts/flex/FlexLineBreaker.cpp
 layout/formattingContexts/grid/AutoRepeatResolver.cpp
+layout/formattingContexts/grid/BaselineAlignmentResolver.cpp
 layout/formattingContexts/grid/ExplicitGridResolver.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/ExtraSpaceDistributor.cpp
 layout/formattingContexts/grid/GridFormattingContext.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridItemPlacer.cpp @header:RenderStyleGetters
+layout/formattingContexts/grid/GridItemSizer.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridItemSizingFunctions.cpp
 layout/formattingContexts/grid/GridLayout.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridLayoutUtils.cpp @header:RenderStyleGetters
@@ -3053,7 +3055,6 @@ rendering/ClipRect.cpp
 rendering/CounterNode.cpp
 rendering/EventRegion.cpp @header:RenderStyleGetters @cost:5
 rendering/FixedTableLayout.cpp @header:RenderStyleGetters @cost:5
-rendering/FloatingObjects.cpp @header:RenderStyleGetters @cost:5
 rendering/GlyphDisplayListCache.cpp @header:RenderStyleGetters @cost:5
 rendering/GlyphDisplayListCacheRemoval.cpp
 rendering/Grid.cpp @header:RenderStyleGetters @cost:5
@@ -3189,17 +3190,23 @@ rendering/paint/BlockPainter.cpp @header:RenderStyleGetters @cost:8
 rendering/paint/BorderPainter.cpp @header:RenderStyleGetters @cost:6
 rendering/paint/BorderShapePainter.cpp @header:RenderStyleGetters @cost:5
 rendering/paint/BoxDecorationPainter.cpp @header:RenderStyleGetters @cost:5
+rendering/paint/BoxHitTester.cpp
 rendering/paint/ContentfulPaintChecker.cpp
 rendering/paint/EllipsisBoxPainter.cpp @header:RenderStyleGetters @cost:5
+rendering/paint/FormControlHitTester.cpp
+rendering/paint/FrameSetPainter.cpp
 rendering/paint/InlineBoxPainter.cpp @header:RenderStyleGetters @cost:6
 rendering/paint/MaskPainter.cpp @header:RenderStyleGetters @cost:4
+rendering/paint/MathMLPainter.cpp
 rendering/paint/NinePieceImagePainter.cpp @header:RenderStyleGetters @cost:5
 rendering/paint/OutlinePainter.cpp @header:RenderStyleGetters @cost:6
 rendering/paint/PaintClipPathScope.cpp
+rendering/paint/PaintDispatcher.cpp
 rendering/paint/PaintOrderIterator.cpp @header:RenderStyleGetters @cost:3
 rendering/paint/PaintTextStyle.cpp @header:RenderStyleGetters
 rendering/paint/ReplacedHitTester.cpp
 rendering/paint/ReplacedPainter.cpp @header:RenderStyleGetters @cost:4
+rendering/paint/ReplicaPainter.cpp
 rendering/paint/TableHitTester.cpp
 rendering/paint/TablePainter.cpp @header:RenderStyleGetters @cost:6
 rendering/paint/TextBoxPainter.cpp @header:RenderStyleGetters

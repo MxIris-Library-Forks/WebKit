@@ -1117,11 +1117,6 @@ GapRects RenderBlock::selectionGapRectsForRepaint(const RenderLayerModelObject* 
     return selectionGaps(*this, offsetFromRepaintContainer, IntSize(), lastTop, lastLeft, lastRight, cache);
 }
 
-void RenderBlock::paint(PaintInfo& paintInfo, const LayoutPoint& paintOffset)
-{
-    Paint::BlockPainter::paint(*this, paintInfo, paintOffset);
-}
-
 void RenderBlock::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffset)
 {
     Paint::BlockPainter::paintObject(*this, paintInfo, paintOffset);
@@ -1644,11 +1639,6 @@ Node* RenderBlock::nodeForHitTest() const
     return element();
 }
 
-bool RenderBlock::nodeAtPoint(const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction hitTestAction)
-{
-    return Paint::BlockHitTester::hitTest(*this, request, result, locationInContainer, accumulatedOffset, hitTestAction);
-}
-
 static inline bool isEditingBoundary(RenderElement* ancestor, RenderBox& child)
 {
     ASSERT(!ancestor || ancestor->nonPseudoElement());
@@ -1700,7 +1690,7 @@ PositionWithAffinity RenderBlock::positionForPointWithInlineChildren(const Layou
 
 NODELETE static inline bool isChildHitTestCandidate(const RenderBox& box, HitTestSource source)
 {
-    auto isVisible = source == HitTestSource::Script ? box.style().visibility() == Visibility::Visible : box.usedStyle().visibility() == UsedVisibility::Visible;
+    auto isVisible = (source == HitTestSource::Script ? box.usedStyle().scriptObservableVisibility() : box.usedStyle().visibility()) == UsedVisibility::Visible;
     return box.borderBoxHeight() && isVisible && !box.isOutOfFlowPositioned() && !box.isRenderFragmentedFlow();
 }
 

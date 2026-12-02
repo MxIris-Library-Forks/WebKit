@@ -27,7 +27,6 @@
 #include "LayoutIntegrationFormattingContextLayout.h"
 
 #include "BlockLayoutState.h"
-#include "FloatingObjects.h"
 #include "InlineLayoutState.h"
 #include "LayoutContainingBlockChainIterator.h"
 #include "LayoutIntegrationBoxGeometryUpdater.h"
@@ -119,25 +118,6 @@ void layoutGridItemWithFormattingContext(const Layout::ElementBox& box, std::opt
     renderer->clearGridAreaContentSize();
 }
 
-static inline void populateRootRendererWithFloatsFromIFC(auto& rootBlockContainer, auto& placedFloats)
-{
-    auto blockFormattingContextRootWritingMode = placedFloats.blockFormattingContextRoot().style().writingMode();
-    for (auto& floatItem : placedFloats.list()) {
-        CheckedRef layoutBox = floatItem.layoutBox();
-        // A float with another containing block was placed by another block (it is inherited, or inside a block in the inline content).
-        if (&Layout::containingBlock(layoutBox) != &rootBlockContainer.layoutBox())
-            continue;
-        CheckedRef floatBox = downcast<RenderBox>(*layoutBox->rendererForIntegration());
-        if (rootBlockContainer.containsFloat(floatBox)) {
-            // We have already inserted this float when laying out a previous middle-block.
-            continue;
-        }
-
-        auto [marginBoxVisualRect, borderBoxVisualRect] = Layout::IntegrationUtils::toMarginAndBorderBoxVisualRect(floatItem.boxGeometry(), rootBlockContainer.borderBoxSize(), blockFormattingContextRootWritingMode);
-        rootBlockContainer.placeFloatingBox(floatBox, marginBoxVisualRect, { borderBoxVisualRect.x() - marginBoxVisualRect.x(), borderBoxVisualRect.y() - marginBoxVisualRect.y() });
-    }
-}
-
 NODELETE static inline size_t remainingLinesForLineClamp(auto& inlineLayoutState)
 {
     // The lines we have already put on the parent's own lines (and in its earlier nested blocks) are part of the clamp's
@@ -194,16 +174,11 @@ NODELETE static inline void updateIFCLineClampAfterLayout(auto& inlineLayoutStat
 void layoutWithFormattingContextForBlockInInline(const Layout::ElementBox& block, LayoutPoint blockLineLogicalTopLeft, Layout::InlineLayoutState& inlineLayoutState, Layout::LayoutState& layoutState)
 {
     auto& parentBlockLayoutState = inlineLayoutState.parentBlockLayoutState();
-    auto& placedFloats = parentBlockLayoutState.placedFloats();
     CheckedRef blockRenderer = downcast<RenderBox>(*block.rendererForIntegration());
     CheckedRef rootBlockContainer = downcast<RenderBlockFlow>(*rootLayoutBox(block).rendererForIntegration());
     auto& renderTreeLayoutState = *rootBlockContainer->view().frameView().layoutContext().layoutState();
 
-    auto updateRenderTreeBeforeLayout = [&] {
-        populateRootRendererWithFloatsFromIFC(rootBlockContainer.get(), placedFloats);
-        updateRenderTreeLineClampBeforeLayout(inlineLayoutState, renderTreeLayoutState);
-    };
-    updateRenderTreeBeforeLayout();
+    updateRenderTreeLineClampBeforeLayout(inlineLayoutState, renderTreeLayoutState);
 
     auto positionAndMargin = RenderBlockFlow::BlockPositionAndMargin { };
     auto layoutBlockRenderer = [&] {

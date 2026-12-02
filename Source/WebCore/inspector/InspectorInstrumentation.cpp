@@ -1432,6 +1432,12 @@ void InspectorInstrumentation::performanceMarkImpl(InstrumentingAgents& instrume
         timelineAgent->didPerformanceMark(label, timestamp);
 }
 
+void InspectorInstrumentation::performanceMeasureImpl(InstrumentingAgents& instrumentingAgents, PerformanceMeasure& entry, MonotonicTime startTime, MonotonicTime endTime, JSC::JSGlobalObject& globalObject)
+{
+    if (CheckedPtr timelineAgent = instrumentingAgents.trackingTimelineAgent())
+        timelineAgent->performanceMeasure(entry, startTime, endTime, globalObject);
+}
+
 void InspectorInstrumentation::didEnqueueFirstContentfulPaintImpl(InstrumentingAgents& instrumentingAgents)
 {
     withTrackingPageOrFrameTimelineAgent(instrumentingAgents, [](auto& timelineAgent) {
@@ -1493,6 +1499,17 @@ void InspectorInstrumentation::didDispatchDOMStorageEventImpl(InstrumentingAgent
 
     if (CheckedPtr domStorageAgent = instrumentingAgents.enabledDOMStorageAgent())
         domStorageAgent->didDispatchDOMStorageEvent(key, oldValue, newValue, storageType, securityOrigin);
+}
+
+String InspectorInstrumentation::bootstrapScriptImpl(InstrumentingAgents& instrumentingAgents)
+{
+    if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
+        return pageAgent->bootstrapScript();
+    if (CheckedPtr pageProxy = instrumentingAgents.enabledPageProxy())
+        return pageProxy->bootstrapScriptToEvaluate(mainThreadNormalWorldSingleton());
+    if (CheckedPtr workerAgent = instrumentingAgents.persistentWorkerAgent())
+        return workerAgent->bootstrapScript();
+    return { };
 }
 
 bool InspectorInstrumentation::shouldWaitForDebuggerOnStartImpl(InstrumentingAgents& instrumentingAgents)

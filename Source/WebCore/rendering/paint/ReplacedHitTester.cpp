@@ -27,6 +27,7 @@
 #include "config.h"
 #include "ReplacedHitTester.h"
 
+#include "BoxHitTester.h"
 #include "Document.h"
 #include "HTMLFrameOwnerElement.h"
 #include "HTMLMapElement.h"
@@ -35,6 +36,7 @@
 #include "HitTestResult.h"
 #include "LocalFrameInlines.h"
 #include "LocalFrameView.h"
+#include "PaintDispatcher.h"
 #include "PluginViewBase.h"
 #include "RenderBoxInlines.h"
 #include "RenderChildIterator.h"
@@ -64,7 +66,7 @@ bool ReplacedHitTester::hitTest(RenderReplaced& replaced, const HitTestRequest& 
 
 bool ReplacedHitTester::hitTestBox(RenderReplaced& replaced, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction action)
 {
-    return replaced.RenderBox::nodeAtPoint(request, result, locationInContainer, accumulatedOffset, action);
+    return BoxHitTester::hitTest(replaced, request, result, locationInContainer, accumulatedOffset, action);
 }
 
 bool ReplacedHitTester::hitTestImage(RenderImage& image, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction hitTestAction)
@@ -97,7 +99,7 @@ bool ReplacedHitTester::hitTestCanvas(RenderHTMLCanvas& canvas, const HitTestReq
         ASSERT(canvas.canHaveChildren());
 
         for (CheckedRef child : childrenOfType<RenderElement>(*innerRenderer)) {
-            if (child->nodeAtPoint(request, result, locationInContainer, accumulatedOffset, hitTestAction))
+            if (Paint::hitTest(child.get(), request, result, locationInContainer, accumulatedOffset, hitTestAction))
                 return true;
         }
     }

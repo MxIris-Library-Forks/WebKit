@@ -5121,6 +5121,9 @@ header: <WebCore/TextExtractionTypes.h>
 };
 
 header: <WebCore/TextExtractionTypes.h>
+[CustomHeader] enum class WebCore::TextExtraction::TextVisibility : bool;
+
+header: <WebCore/TextExtractionTypes.h>
 [CustomHeader] struct WebCore::TextExtraction::Interaction {
     WebCore::TextExtraction::Action action;
     String text;
@@ -5155,6 +5158,7 @@ header: <WebCore/TextExtractionTypes.h>
     std::optional<WebCore::NodeIdentifier> contextMenuTargetNodeIdentifier;
     bool mergeParagraphs;
     bool skipNearlyTransparentContent;
+    bool detectTextWithUncertainVisibility;
     WebCore::TextExtraction::NodeIdentifierInclusion nodeIdentifierInclusion;
     OptionSet<WebCore::TextExtraction::EventListenerCategory> eventListenerCategories;
     bool includeAccessibilityAttributes;
@@ -5188,6 +5192,7 @@ header: <WebCore/TextExtractionTypes.h>
     std::optional<WebCore::CharacterRange> selectedRange;
     String content;
     std::optional<WebCore::TextExtraction::Editable> editable;
+    WebCore::TextExtraction::TextVisibility visibility;
 };
 
 header: <WebCore/TextExtractionTypes.h>
@@ -5619,6 +5624,13 @@ class WebCore::InspectorOverlayLabel {
     Vector<WebCore::InspectorOverlayLabel> labels;
 };
 
+[Nested] struct WebCore::InspectorOverlayHighlight::RulerData {
+    WebCore::FloatRect bounds;
+    Vector<WebCore::FloatRect> boundsForGuides;
+    [Validator='WebCore::InspectorOverlayHighlight::RulerData::isValidPageZoomFactor(*pageZoomFactor)'] float pageZoomFactor;
+    String fontFamily;
+};
+
 [Nested] enum class WebCore::InspectorOverlayHighlight::Type : uint8_t {
     None,
     Node,
@@ -5638,6 +5650,7 @@ header: <WebCore/InspectorOverlay.h>
     Vector<WebCore::FloatQuad> quads;
     Vector<WebCore::InspectorOverlayHighlight::GridHighlightOverlay> gridHighlightOverlays;
     Vector<WebCore::InspectorOverlayHighlight::FlexHighlightOverlay> flexHighlightOverlays;
+    std::optional<WebCore::InspectorOverlayHighlight::RulerData> rulerData;
 };
 
 #endif
@@ -5709,6 +5722,7 @@ header: <WebCore/InspectorFrontendClient.h>
 [Nested] enum class WebCore::InspectorFrontendClient::SaveMode : uint8_t {
     SingleFile,
     FileVariants,
+    MultipleFiles,
 };
 
 header: <WebCore/InspectorFrontendClient.h>
@@ -7838,6 +7852,11 @@ webkit_platform_headers: <WebCore/QuirkMatchPattern.h> <WebCore/QuirksData.h> <W
     [Validator='WebCore::QuirkMatchPattern::parse(*string)'] String string()
 };
 
+[CustomHeader, WebKitPlatform] struct WebCore::QuirkStyleDeclaration {
+    String longhandProperty;
+    String value;
+};
+
 [CustomHeader, WebKitPlatform] struct WebCore::QuirkBehavior {
     [Validator='*id != WebCore::QuirkBehaviorID::NumberOfIDs'] WebCore::QuirkBehaviorID id;
     String script;
@@ -7845,8 +7864,10 @@ webkit_platform_headers: <WebCore/QuirkMatchPattern.h> <WebCore/QuirksData.h> <W
     String chromeCompatibilityVersion;
     Vector<String> cookieNames;
     String styleSheet;
+    Vector<WebCore::QuirkStyleDeclaration> styleOverride;
     String elementSelector;
     String documentSelector;
+    Vector<WebCore::QuirkStyleDeclaration> computedStyle;
     Vector<WebCore::QuirkMatchPattern> secondaryURL;
 };
 

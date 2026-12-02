@@ -1324,6 +1324,45 @@ TEST(SiteIsolation, ToggleSmartInsertDeleteInCrossOriginIframe)
     [webView performSelector:@selector(toggleSmartInsertDelete:) withObject:nil];
 }
 
+TEST(SiteIsolation, KeyboardActivatedClickScreenPositionInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body>"
+            "<iframe id='iframe' style='position: absolute; left: 400px; top: 100px; width: 300px; height: 200px; border: none;' src='https://webkit.org/iframe'></iframe>"
+            "<iframe style='position: absolute; left: 50px; top: 100px; width: 300px; height: 200px; border: none;' src='https://example.com/iframe'></iframe>"
+            "</body>"_s } },
+        { "/iframe"_s, { "<body style='margin: 0'><button style='position: absolute; left: 10px; top: 10px; width: 50px; height: 20px'>button</button>"
+            "<script>var clickScreenOffset; document.querySelector('button').addEventListener('click', event => clickScreenOffset = [event.screenX - event.clientX, event.screenY - event.clientY]);</script></body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto activateButtonWithSpaceBar = [](TestWKWebView *webView, WKFrameInfo *frame) {
+        [webView objectByEvaluatingJavaScriptWithUserGesture:@"document.querySelector('button').focus()" inFrame:frame];
+        [webView typeCharacter:' '];
+        RetainPtr<NSArray<NSNumber *>> offset;
+        EXPECT_TRUE(Util::waitFor([&] {
+            id result = [webView objectByEvaluatingJavaScript:@"clickScreenOffset ?? null" inFrame:frame];
+            offset = [result isKindOfClass:NSArray.class] ? result : nil;
+            return !!offset;
+        }));
+        return offset;
+    };
+
+    auto [webView, navigationDelegate, crossOriginFrame] = webViewWithFocusedCrossOriginIframe(server);
+    RetainPtr crossOriginOffset = activateButtonWithSpaceBar(webView.get(), crossOriginFrame.get());
+    ASSERT_NOT_NULL(crossOriginOffset.get());
+
+    RetainPtr<WKFrameInfo> sameOriginFrame = [webView mainFrame].childFrames[1].info;
+    [webView objectByEvaluatingJavaScript:@"document.querySelector('button').focus()" inFrame:sameOriginFrame.get()];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![[webView firstChildFrame] _isFocused];
+    }));
+    RetainPtr sameOriginOffset = activateButtonWithSpaceBar(webView.get(), sameOriginFrame.get());
+    ASSERT_NOT_NULL(sameOriginOffset.get());
+
+    EXPECT_EQ([crossOriginOffset objectAtIndex:0].intValue - [sameOriginOffset objectAtIndex:0].intValue, 350);
+    EXPECT_EQ([crossOriginOffset objectAtIndex:1].intValue, [sameOriginOffset objectAtIndex:1].intValue);
+}
+
 TEST(SiteIsolation, AlwaysShowsVerticalScrollerInCrossOriginIframe)
 {
     // A custom scrollbar takes up layout width, unlike an overlay scrollbar.
@@ -3824,6 +3863,55 @@ TEST(SiteIsolation, ProofreadingDetailsPopoverInFrameNestedInScrolledCrossOrigin
 TEST(SiteIsolation, ProofreadingDetailsPopoverInFrameNestedInScrolledCrossOriginIframeWithScrolledMainFrame)
 {
     checkProofreadingDetailsPopoverInFrameNestedInCrossOriginIframe(100, 30);
+}
+
+TEST(SiteIsolation, WritingToolsAvailabilitySentToProcessCreatedAfterAvailabilityChange)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body><iframe src='https://webkit.org/textarea'></iframe></body>"_s } },
+        { "/textarea"_s, { "<body><textarea>Hello</textarea></body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = configurationWithInternals(server);
+    setFeatureEnabled(configuration.get(), @"SiteIsolationSharedProcessEnabled", false);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    [webView waitForNextPresentationUpdate];
+#if PLATFORM(IOS_FAMILY)
+    [webView focusInWindow];
+#endif
+
+    auto writingToolsAvailable = [&](WKFrameInfo *frame) {
+        return [[webView objectByEvaluatingJavaScript:@"internals.writingToolsAvailable()" inFrame:frame] boolValue];
+    };
+
+    RetainPtr focusedFrame = [webView firstChildFrame];
+    [webView objectByEvaluatingJavaScriptWithUserGesture:@"document.querySelector('textarea').focus()" inFrame:focusedFrame.get()];
+    ASSERT_TRUE(Util::waitFor([&] {
+        focusedFrame = [webView firstChildFrame];
+        return [focusedFrame _isFocused];
+    }));
+    ASSERT_TRUE(Util::waitFor([&] {
+        return writingToolsAvailable(focusedFrame.get());
+    }));
+
+    [webView objectByEvaluatingJavaScript:@"(() => {"
+        "const iframe = document.createElement('iframe');"
+        "iframe.src = 'https://apple.com/textarea';"
+        "document.body.appendChild(iframe);"
+        "})()"];
+
+    RetainPtr<WKFrameInfo> lateFrame;
+    ASSERT_TRUE(Util::waitFor([&] {
+        if ([webView mainFrame].childFrames.count < 2)
+            return false;
+        lateFrame = [webView secondChildFrame];
+        return [[lateFrame securityOrigin].host isEqualToString:@"apple.com"]
+            && [[webView stringByEvaluatingJavaScript:@"document.readyState" inFrame:lateFrame.get()] isEqualToString:@"complete"];
+    }));
+
+    EXPECT_TRUE(writingToolsAvailable(lateFrame.get()));
 }
 
 #endif // ENABLE(WRITING_TOOLS)

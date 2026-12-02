@@ -5224,8 +5224,8 @@ TEST(SiteIsolation, OpenedWindowFocusDelegates)
     [opener.webView.get() evaluateJavaScript:@"w.focus()" completionHandler:nil];
     Util::run(&calledFocusWebView);
 
-    [opener.webView.get() evaluateJavaScript:@"w.blur()" completionHandler:nil];
-    Util::run(&calledUnfocusWebView);
+    [opener.webView objectByEvaluatingJavaScript:@"w.blur()"];
+    EXPECT_FALSE(calledUnfocusWebView);
 }
 
 TEST(SiteIsolation, PopunderPreventedByConsumedAction)
@@ -5298,6 +5298,87 @@ TEST(SiteIsolation, PopunderPreventedByConsumedAction)
     // have called the focus delegate because the user gesture was already consumed
     // during popup creation. This exercises the FocusRemoteFrame IPC path.
     EXPECT_FALSE(focusCalled);
+}
+
+TEST(SiteIsolation, CrossOriginSubframeCannotFocusTopWindow)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://domain2.com/subframe'></iframe>"_s } },
+        { "/subframe"_s, { ""_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+
+    __block bool focusCalled = false;
+    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
+    [uiDelegate setFocusWebView:^(WKWebView *) {
+        focusCalled = true;
+    }];
+    webView.get().UIDelegate = uiDelegate.get();
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://domain1.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    [webView objectByEvaluatingJavaScript:@"top.focus()" inFrame:[webView firstChildFrame]];
+    EXPECT_FALSE(focusCalled);
+
+    [webView objectByEvaluatingJavaScriptWithUserGesture:@"top.focus()" inFrame:[webView firstChildFrame]];
+    EXPECT_FALSE(focusCalled);
+}
+
+TEST(SiteIsolation, CrossOriginSubframeFocusingTopMovesFocusWithoutRaisingWindow)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://domain2.com/subframe'></iframe>"_s } },
+        { "/subframe"_s, { "<body><input id='input'></body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+
+    __block bool focusCalled = false;
+    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
+    [uiDelegate setFocusWebView:^(WKWebView *) {
+        focusCalled = true;
+    }];
+    webView.get().UIDelegate = uiDelegate.get();
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://domain1.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    [webView waitForNextPresentationUpdate];
+    [webView focus];
+
+    RetainPtr childFrame = [webView firstChildFrame];
+    [webView objectByEvaluatingJavaScriptWithUserGesture:@"document.getElementById('input').focus()" inFrame:childFrame.get()];
+    ASSERT_TRUE(Util::waitFor([&] {
+        return [[webView firstChildFrame] _isFocused] && ![[[webView mainFrame] info] _isFocused];
+    }));
+
+    [webView objectByEvaluatingJavaScript:@"top.focus()" inFrame:childFrame.get()];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[[webView mainFrame] info] _isFocused];
+    }));
+    EXPECT_FALSE(focusCalled);
+}
+
+TEST(SiteIsolation, CrossOriginSubframeCannotBlurTopWindow)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://domain2.com/subframe'></iframe>"_s } },
+        { "/subframe"_s, { ""_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+
+    __block bool unfocusCalled = false;
+    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
+    [uiDelegate setUnfocusWebView:^(WKWebView *) {
+        unfocusCalled = true;
+    }];
+    webView.get().UIDelegate = uiDelegate.get();
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://domain1.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    [webView objectByEvaluatingJavaScript:@"top.blur()" inFrame:[webView firstChildFrame]];
+    EXPECT_FALSE(unfocusCalled);
 }
 #endif
 
@@ -6735,6 +6816,81 @@ TEST(SiteIsolation, SubframeBackForwardAcrossDocumentIsolationPolicy)
     [webView goForward];
     EXPECT_WK_STREQ([webView _test_waitForAlert], "isolated");
     EXPECT_NE([webView firstChildFrame]._processIdentifier, mainProcess);
+}
+
+static void testFrameServerTrustAfterDocumentIsolationPolicyProcessSwap(ASCIILiteral frameURL)
+{
+    HTTPServer server({
+        { "/main"_s, { makeString("<iframe src='"_s, frameURL, "'></iframe>"_s) } },
+        { "/isolated"_s, documentIsolationPolicyResponse("<script>alert('isolated')</script>"_s) },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithDocumentIsolationPolicy(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/main"]]];
+    EXPECT_WK_STREQ([webView _test_waitForAlert], "isolated");
+    EXPECT_NE([webView firstChildFrame]._processIdentifier, [webView _webProcessIdentifier]);
+    EXPECT_TRUE([TestCertificates verifyCertificateAndPublicKeyOfTrust:[webView firstChildFrame]._serverTrust]);
+}
+
+TEST(SiteIsolation, SameOriginFrameServerTrustAfterDocumentIsolationPolicyProcessSwap)
+{
+    testFrameServerTrustAfterDocumentIsolationPolicyProcessSwap("https://example.com/isolated"_s);
+}
+
+TEST(SiteIsolation, CrossSiteFrameServerTrustAfterDocumentIsolationPolicyProcessSwap)
+{
+    testFrameServerTrustAfterDocumentIsolationPolicyProcessSwap("https://webkit.org/isolated"_s);
+}
+
+TEST(SiteIsolation, ServerTrustAfterDocumentIsolationPolicyProcessSwap)
+{
+    HTTPServer server({
+        { "/plain"_s, { "plain"_s } },
+        { "/isolated"_s, documentIsolationPolicyResponse("isolated"_s) },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithDocumentIsolationPolicy(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/plain"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    pid_t plainProcess = [webView _webProcessIdentifier];
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/isolated"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_NE([webView _webProcessIdentifier], plainProcess);
+    EXPECT_TRUE([TestCertificates verifyCertificateAndPublicKeyOfTrust:[webView serverTrust]]);
+}
+
+TEST(SiteIsolation, ServerTrustAfterDocumentIsolationPolicyProcessSwapOfOpener)
+{
+    HTTPServer server({
+        { "/opener"_s, { "<script>window.open('https://example.com/plain')</script>"_s } },
+        { "/plain"_s, { "plain"_s } },
+        { "/isolated"_s, documentIsolationPolicyResponse("isolated"_s) },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithDocumentIsolationPolicy(server);
+    __block RetainPtr<TestWKWebView> openedWebView;
+    RetainPtr openedNavigationDelegate = adoptNS([TestNavigationDelegate new]);
+    [openedNavigationDelegate allowAnyTLSCertificate];
+    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
+    uiDelegate.get().createWebViewWithConfiguration = ^(WKWebViewConfiguration *configuration, WKNavigationAction *, WKWindowFeatures *) {
+        openedWebView = adoptNS([[TestWKWebView alloc] initWithFrame:CGRectZero configuration:configuration]);
+        openedWebView.get().navigationDelegate = openedNavigationDelegate.get();
+        return openedWebView.get();
+    };
+    webView.get().UIDelegate = uiDelegate.get();
+    webView.get().configuration.preferences.javaScriptCanOpenWindowsAutomatically = YES;
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/opener"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    while (!openedWebView)
+        Util::spinRunLoop();
+    [openedNavigationDelegate waitForDidFinishNavigation];
+    pid_t openerProcess = [webView _webProcessIdentifier];
+
+    [webView evaluateJavaScript:@"location = 'https://example.com/isolated'" completionHandler:nil];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_NE([webView _webProcessIdentifier], openerProcess);
+    EXPECT_TRUE([TestCertificates verifyCertificateAndPublicKeyOfTrust:[webView serverTrust]]);
 }
 
 static void testNavigationToPrefetchedDocument(bool destinationHasDocumentIsolationPolicy)
@@ -10888,8 +11044,7 @@ static void enableDebuggingOnTarget(DebuggerPauseTestFixture& fixture, NSString 
 static DebuggerPauseTestFixture webViewWithAutomationSession(const HTTPServer& server, bool useSiteIsolation)
 {
     RetainPtr configuration = server.httpsProxyConfiguration();
-    if (useSiteIsolation)
-        enableSiteIsolation(configuration.get());
+    setFeatureEnabled(configuration.get(), @"SiteIsolationEnabled", useSiteIsolation);
 
     // Use a dedicated process pool: the automation session turns off process swapping, which would leak into
     // later tests through the shared default pool.
@@ -24915,6 +25070,60 @@ TEST(SiteIsolation, AcceptsFirstMouseRedispatchToFrameInAnotherPageIsRejected)
 }
 
 #endif // ENABLE(IPC_TESTING_API)
+
+#if USE(RUNNINGBOARD)
+TEST(SiteIsolation, IFrameProcessFollowsInactiveSchedulingPolicy)
+{
+    HTTPServer server({
+        { "/example"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "hi"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    configuration.get().preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyThrottle;
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+
+    [webView setHidden:YES];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    pid_t iframeProcess = [webView firstChildFrame]._processIdentifier;
+    EXPECT_NE(iframeProcess, [webView _webProcessIdentifier]);
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView _processAssertionTypeForTesting] isEqualToString:@"near-suspended"]
+            && [[webView _processAssertionTypeForTestingInProcess:iframeProcess] isEqualToString:@"near-suspended"];
+    }));
+}
+
+TEST(SiteIsolation, InactiveSchedulingPolicyChangeAfterLoadApplies)
+{
+    HTTPServer server({
+        { "/example"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "hi"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    configuration.get().preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicySuspend;
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+
+    [webView setHidden:YES];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    pid_t iframeProcess = [webView firstChildFrame]._processIdentifier;
+    EXPECT_NE(iframeProcess, [webView _webProcessIdentifier]);
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![webView _processAssertionTypeForTesting] && ![webView _processAssertionTypeForTestingInProcess:iframeProcess];
+    }));
+
+    [webView configuration].preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyThrottle;
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView _processAssertionTypeForTesting] isEqualToString:@"near-suspended"]
+            && [[webView _processAssertionTypeForTestingInProcess:iframeProcess] isEqualToString:@"near-suspended"];
+    }));
+}
+#endif
 
 } // namespace TestWebKitAPI
 

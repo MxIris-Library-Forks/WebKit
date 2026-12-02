@@ -785,6 +785,8 @@ Document::Document(LocalFrame* frame, Document* contextDocument, RefPtr<Security
 
     if (!settings.mutationEventsEnabled())
         m_shouldNotFireMutationEvents = true;
+
+    updateDeviceScaleFactor();
 }
 
 void Document::populateDocumentSyncDataForNewlyConstructedDocument(DocumentSyncDataType dataType)
@@ -1808,7 +1810,7 @@ ExceptionOr<Ref<Node>> Document::importNode(Node& nodeToImport, Variant<bool, Im
     case NodeType::ProcessingInstruction:
     case NodeType::Comment:
     case NodeType::DocumentType:
-        return nodeToImport.cloneNodeInternal(*this, subtree ? Node::CloningOperation::Everything : Node::CloningOperation::SelfOnly, registry.get());
+        return nodeToImport.cloneNodeInternal(*this, subtree ? Node::CloningOperation::Everything : Node::CloningOperation::SelfWithShadowTree, registry.get());
 
     case NodeType::Attribute: {
         auto& attribute = uncheckedDowncast<Attr>(nodeToImport);
@@ -2757,6 +2759,8 @@ void Document::resolveStyle(ResolveStyleType type)
 {
     ScriptDisallowedScope::InMainThread scriptDisallowedScope;
 
+    ASSERT(m_deviceScaleFactor == (page() ? page()->deviceScaleFactor() : 1));
+
     ASSERT_WITH_SECURITY_IMPLICATION(!view() || !view()->isPainting());
 
     // NOTE: XSL code seems to be the only client stumbling in here without a RenderView.
@@ -3356,11 +3360,28 @@ bool Document::isPageBoxVisible(int pageIndex)
     return pageStyle->visibility() != Visibility::Hidden; // display property doesn't apply to @page.
 }
 
+// Percentages use the page box left and right its width, top and bottom its height.
+// https://drafts.csswg.org/css-page-3/#page-properties
+static RectEdges<std::optional<float>> pageMarginForStyle(const Style::ComputedStyle& pageStyle, FloatSize pageBoxSize)
+{
+    const auto& zoomFactor = pageStyle.usedZoomForLength();
+    auto resolve = [&zoomFactor](const Style::MarginEdge& margin, float percentageBasis) -> std::optional<float> {
+        if (margin.isAuto())
+            return std::nullopt;
+        return Style::evaluate<float>(margin, percentageBasis, zoomFactor);
+    };
+    return {
+        resolve(pageStyle.marginTop(), pageBoxSize.height()),
+        resolve(pageStyle.marginRight(), pageBoxSize.width()),
+        resolve(pageStyle.marginBottom(), pageBoxSize.height()),
+        resolve(pageStyle.marginLeft(), pageBoxSize.width()),
+    };
+}
+
 void Document::pageSizeAndMarginsInPixels(int pageIndex, IntSize& pageSize, int& marginTop, int& marginRight, int& marginBottom, int& marginLeft)
 {
     updateStyleIfNeeded();
     auto style = protect(styleScope().resolver())->styleForPage(pageIndex);
-    const auto& zoomFactor = style->usedZoomForLength();
 
     pageSize = WTF::switchOn(style->pageSize(),
         [&](const CSS::Keyword::Auto&) {
@@ -3385,12 +3406,22 @@ void Document::pageSizeAndMarginsInPixels(int pageIndex, IntSize& pageSize, int&
         }
     );
 
-    // The percentage is calculated with respect to the width even for margin top and bottom.
-    // http://www.w3.org/TR/CSS2/box.html#margin-properties
-    marginTop = style->marginTop().isAuto() ? marginTop : Style::evaluate<int>(style->marginTop(), pageSize.width(), zoomFactor);
-    marginRight = style->marginRight().isAuto() ? marginRight : Style::evaluate<int>(style->marginRight(), pageSize.width(), zoomFactor);
-    marginBottom = style->marginBottom().isAuto() ? marginBottom : Style::evaluate<int>(style->marginBottom(), pageSize.width(), zoomFactor);
-    marginLeft = style->marginLeft().isAuto() ? marginLeft : Style::evaluate<int>(style->marginLeft(), pageSize.width(), zoomFactor);
+    auto margin = pageMarginForStyle(*style, pageSize);
+    auto toPixels = [](std::optional<float> side, int& value) {
+        if (side)
+            value = static_cast<int>(*side);
+    };
+    toPixels(margin.top(), marginTop);
+    toPixels(margin.right(), marginRight);
+    toPixels(margin.bottom(), marginBottom);
+    toPixels(margin.left(), marginLeft);
+}
+
+RectEdges<std::optional<float>> Document::pageMarginInPixels(int pageIndex, FloatSize pageBoxSizeInPixels)
+{
+    updateStyleIfNeeded();
+    auto style = protect(styleScope().resolver())->styleForPage(pageIndex);
+    return pageMarginForStyle(*style, pageBoxSizeInPixels);
 }
 
 void Document::fontsNeedUpdate(FontSelector&)
@@ -3519,6 +3550,7 @@ void Document::frameDestroyed()
 void Document::willDetachPage()
 {
     FrameDestructionObserver::willDetachPage();
+    m_deviceScaleFactor = 1;
 #if ENABLE(CONTENT_CHANGE_OBSERVER)
     contentChangeObserver().willDetachPage();
 #endif
@@ -3533,6 +3565,7 @@ void Document::attachToCachedFrame(CachedFrameBase& cachedFrame)
     ASSERT(m_backForwardCacheState == Document::InBackForwardCache);
     if (CheckedPtr localFrameView = dynamicDowncast<LocalFrameView>(cachedFrame.view()))
         observeFrame(protect(localFrameView->frame()).ptr());
+    updateDeviceScaleFactor();
 }
 
 void Document::detachFromCachedFrame(CachedFrameBase& cachedFrame)
@@ -6020,7 +6053,7 @@ Ref<Node> Document::cloneNodeInternal(Document&, CloningOperation type, CustomEl
 {
     Ref clone = createCloned(clonedDocumentType(), url(), baseURL(), m_aboutBaseURL, m_documentURI, m_compatibilityMode, m_parserContentPolicy, protect(contextDocument()), protect(securityOriginPolicy()), contentType(), protect(decoder()));
     switch (type) {
-    case CloningOperation::SelfOnly:
+    case CloningOperation::SelfWithShadowTree:
     case CloningOperation::SelfWithTemplateContent:
         break;
     case CloningOperation::Everything:
@@ -6034,7 +6067,7 @@ SerializedNode Document::serializeNode(CloningOperation type) const
 {
     Vector<SerializedNode> children;
     switch (type) {
-    case CloningOperation::SelfOnly:
+    case CloningOperation::SelfWithShadowTree:
     case CloningOperation::SelfWithTemplateContent:
         break;
     case CloningOperation::Everything:
@@ -6338,6 +6371,22 @@ void Document::noteUserInteractionWithMediaElement()
 
     m_userHasInteractedWithMediaElement = true;
     updateIsPlayingMedia();
+}
+
+void Document::noteUserDidEnableMediaElementAudio(const Document& unmutingDocument)
+{
+    RefPtr page = this->page();
+    if (!page || !page->userDidInteractWithPage())
+        return;
+
+    if (!quirks().allowsAutoplayToCarryForwardAcrossNavigation())
+        return;
+
+    auto origin = securityOrigin().data();
+    if (unmutingDocument.securityOrigin().data() != origin)
+        return;
+
+    page->noteMediaUserInteractionToCarryForwardAcrossNavigation(origin);
 }
 
 bool Document::isCapturing() const
@@ -10475,12 +10524,10 @@ EditingBehavior Document::editingBehavior() const
     return EditingBehavior { settings().editingBehaviorType() };
 }
 
-float Document::deviceScaleFactor() const
+void Document::updateDeviceScaleFactor()
 {
-    float deviceScaleFactor = 1.0;
-    if (auto* documentPage = page())
-        deviceScaleFactor = documentPage->deviceScaleFactor();
-    return deviceScaleFactor;
+    RefPtr page = this->page();
+    m_deviceScaleFactor = page ? page->deviceScaleFactor() : 1;
 }
 
 float Document::pixelSnappingScaleFactor() const
@@ -12186,6 +12233,7 @@ const FixedVector<CSSPropertyID>& Document::exposedComputedCSSPropertyIDs()
 void Document::detachFromFrame()
 {
     observeFrame(nullptr);
+    updateDeviceScaleFactor();
 }
 
 void Document::willBeDisconnectedFromFrame(Document& parentDocument)

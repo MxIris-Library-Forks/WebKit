@@ -614,9 +614,10 @@ class ResultsDBReportMixin(abc.ABC):
         flavor = self.results_db_flavor_override or self.getProperty('flavor', None)
         if flavor in ('wk1', 'wk2', 'site-isolation'):
             configuration['flavor'] = flavor
-        # GTK and WPE post-commit bots run on more than one architecture, and pooling their history
-        # can excuse a failure on this architecture with failures seen only on another one.
-        if platform and platform.lower() in ('gtk', 'wpe'):
+        # GTK, WPE and mac bots run on more than one architecture. Pooling their history can excuse a
+        # failure on this architecture with failures seen only on another one, and on mac, where most
+        # runs are arm64, it hides a failure seen only on x86_64 behind a high pooled pass rate.
+        if platform and platform.lower() in ('gtk', 'wpe', 'mac'):
             architecture = self.getProperty('machine_architecture', None) or self.getProperty('architecture', None)
             if architecture and ' ' not in architecture:
                 configuration['architecture'] = architecture
@@ -630,6 +631,16 @@ class ResultsDBReportMixin(abc.ABC):
             yield
         finally:
             self.results_db_flavor_override = previous
+
+    @defer.inlineCallbacks
+    def is_test_pre_existing_failure_in_results_db(self, test, configuration, commit=None, suite=None):
+        data = yield ResultsDatabase.is_test_pre_existing_failure(test, configuration=configuration, commit=commit, suite=suite)
+        if data.get('request_failed') and 'architecture' in configuration and (configuration.get('platform') or '').lower() == 'mac':
+            pooled_configuration = {key: value for key, value in configuration.items() if key != 'architecture'}
+            pooled_data = yield ResultsDatabase.is_test_pre_existing_failure(test, configuration=pooled_configuration, commit=commit, suite=suite)
+            pooled_data['logs'] = f"{data.get('logs', '')}No {configuration['architecture']} results, querying across architectures\n{pooled_data.get('logs', '')}"
+            data = pooled_data
+        return data
 
     def results_db_configuration(self):
         architecture = self.getProperty('machine_architecture', None) or self.getProperty('architecture', None)
@@ -799,7 +810,7 @@ class ResultsDBReportMixin(abc.ABC):
         tests = candidates[:self.MAX_FAILURES_TO_CHECK_RESULTS_DB]
         unexplained = set()
         for test in tests:
-            data = yield ResultsDatabase.is_test_pre_existing_failure(
+            data = yield self.is_test_pre_existing_failure_in_results_db(
                 test, configuration=configuration,
                 commit=identifier if has_commit else None,
             )
@@ -2515,7 +2526,7 @@ class CheckStatusOfPR(buildstep.BuildStep, GitHubMixin, AddToLogMixin):
     name = 'check-status-of-pr'
     flunkOnFailure = False
     haltOnFailure = False
-    EMBEDDED_CHECKS = ['ios', 'ios-safer-cpp', 'ios-sim-cmake', 'ios-cmake-wk2', 'ios-cmake-wk2-wpt', 'api-ios-cmake', 'vision', 'vision-sim', 'vision-wk2', 'tv', 'tv-sim', 'watch', 'watch-sim']
+    EMBEDDED_CHECKS = ['ios', 'ios-safer-cpp', 'ios-sim-cmake', 'ios-cmake-wk2', 'ios-cmake-wk2-wpt', 'api-ios-cmake', 'vision', 'vision-sim', 'vision-wk2', 'tv', 'watch', 'watch-sim']
     MACOS_CHECKS = ['mac', 'mac-cmake-debug', 'api-mac', 'api-mac-cmake-debug', 'mac-wk2', 'mac-cmake-debug-wk2', 'mac-wk2-stress', 'mac-safer-cpp', 'jsc-x86-64', 'jsc-debug-arm64']
     LINUX_CHECKS = ['gtk', 'gtk-wk2', 'api-gtk', 'wpe', 'gtk3-gcc', 'wpe-wk2', 'api-wpe', 'jsc-wpe']
     WINDOWS_CHECKS = ['win']
@@ -3011,6 +3022,20 @@ class RunSharedUnitTests(shell.ShellCommand):
         if self.results == SUCCESS:
             return {'step': 'Passed Shared unit tests'}
         return {'step': 'Failed Shared unit tests'}
+
+
+class RunBuiltProductArchiveUnitTests(shell.ShellCommand):
+    name = 'built-product-archive-unit-tests'
+    description = ['built-product-archive-unit-tests running']
+    command = ['python3', './run-tests', 'built_product_archive_unittest']
+
+    def __init__(self, **kwargs):
+        super().__init__(workdir='build/Tools/CISupport', timeout=2 * 60, logEnviron=False, **kwargs)
+
+    def getResultSummary(self):
+        if self.results == SUCCESS:
+            return {'step': 'Passed built-product-archive unit tests'}
+        return {'step': 'Failed built-product-archive unit tests'}
 
 
 class RunBuildbotCheckConfig(shell.ShellCommand):
@@ -3818,7 +3843,7 @@ class RunJavaScriptCoreTests(shell.Test, ResultsDBReportMixin, AddToLogMixin, Sh
     @defer.inlineCallbacks
     def _check_for_pre_existing_failures(self, tests, filtered_tests, configuration, identifier, has_commit):
         for test in tests[:self.MAX_FAILURES_TO_CHECK_RESULTS_DB]:
-            data = yield ResultsDatabase.is_test_pre_existing_failure(
+            data = yield self.is_test_pre_existing_failure_in_results_db(
                 test, configuration=configuration,
                 commit=identifier if has_commit else None,
                 suite='javascriptcore-tests'
@@ -6105,7 +6130,7 @@ class RunAPITests(shell.Test, ResultsDBReportMixin, AddToLogMixin, ShellMixin):
         identifier, has_commit = yield self.resolve_identifier_for_results_db(configuration, bool(failing_tests))
 
         for test in failing_tests[:self.MAX_FAILURES_TO_CHECK_RESULTS_DB]:
-            data = yield ResultsDatabase.is_test_pre_existing_failure(
+            data = yield self.is_test_pre_existing_failure_in_results_db(
                 test, configuration=configuration,
                 commit=identifier if has_commit else None,
                 suite='api-tests',
@@ -7284,6 +7309,7 @@ class PrintConfiguration(steps.ShellSequence, ShellMixin):
     command_list_generic = [['hostname']]
     command_list_apple = [['df', '-hl'], ['date'], ['sw_vers'], ['uname', '-m'], ['system_profiler', 'SPSoftwareDataType', 'SPHardwareDataType'], ['cat', '/usr/share/zoneinfo/+VERSION'], ['xcodebuild', '-sdk', '-version']]
     command_list_linux = [['df', '-hl', '--exclude-type=fuse.portal'], ['date'], ['uname', '-a'], ['uname', '-m'], ['uptime']]
+    command_list_win = [['cmd', '/c', 'ver']]
 
     def __init__(self, **kwargs):
         super().__init__(timeout=60, **kwargs)
@@ -7303,6 +7329,8 @@ class PrintConfiguration(steps.ShellSequence, ShellMixin):
             command_list.extend(self.command_list_linux)
             if platform in ('gtk', 'wpe'):
                 command_list.append(self.shell_command('if test -f /etc/build-info; then cat /etc/build-info; else cat /etc/os-release; fi'))
+        elif platform == 'win':
+            command_list.extend(self.command_list_win)
 
         for command in command_list:
             self.commands.append(util.ShellArg(command=command, logname='stdio'))
@@ -7338,6 +7366,12 @@ class PrintConfiguration(steps.ShellSequence, ShellMixin):
         if match:
             os_version = match.group(1).strip()
             os_name = self.convert_build_to_os_name(os_version)
+
+        # Windows post-commit testers report platform.win32_ver()'s major.minor.build ('10.0.26100'),
+        # which `ver` prints followed by the revision, and name it after the major version.
+        if match := re.search(r'Microsoft Windows \[Version (\d+)\.(\d+)\.(\d+)', logText):
+            os_version = '.'.join(match.groups())
+            os_name = f'Win{match.group(1)}'
 
         xcode_re = sdk_re = 'Xcode[ \t]+?([0-9.]+?)\n'
         match = re.search(xcode_re, logText)
@@ -7388,7 +7422,7 @@ class PrintConfiguration(steps.ShellSequence, ShellMixin):
         configuration = 'Printed configuration'
         os_version = self.getProperty('os_version', '')
         if os_version:
-            os_name = self.convert_build_to_os_name(os_version)
+            os_name = self.getProperty('os_name', '') or self.convert_build_to_os_name(os_version)
             configuration = 'OS: {} ({})'.format(os_name, os_version)
 
         xcode_version = self.getProperty('xcode_version', '')

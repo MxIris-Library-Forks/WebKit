@@ -869,6 +869,13 @@ class TestWebDriverTestsRelevance(RelevanceTestCase):
             'Source/WebKit/UIProcess/Automation/WebAutomationSession.cpp',
             'Source/WebKit/WebProcess/Automation/WebAutomationSessionProxy.cpp',
             'Source/WebKit/Shared/Automation/AutomationProtocolObjects.h',
+            'Source/WebKit/UIProcess/API/Cocoa/_WKAutomationSession.mm',
+            'Source/WebKit/UIProcess/Cocoa/AutomationSessionClient.mm',
+            'Source/WebKit/UIProcess/API/APIAutomationSessionClient.h',
+            'Source/WebKit/Shared/Cocoa/AutomationKeyIdentity.h',
+            'Source/WebKit/Scripts/generate-automation-atom.py',
+            'Source/JavaScriptCore/inspector/scripts/codegen/cpp_generator.py',
+            'Source/JavaScriptCore/inspector/scripts/generate-inspector-protocol-bindings.py',
             'Source/WebCore/automation/AutomationInstrumentation.cpp',
             'Source/WebCore/Modules/webdriver/NavigatorWebDriver.cpp',
             'Tools/MiniBrowser/mac/AutomationConnection.m',
@@ -883,6 +890,9 @@ class TestWebDriverTestsRelevance(RelevanceTestCase):
         for file_name in [
             'Source/WebKit/UIProcess/WebPageProxy.cpp',
             'Source/WebCore/dom/Document.cpp',
+            'Source/WebCore/Modules/webaudio/AutomationRate.h',
+            'Source/JavaScriptCore/inspector/agents/InspectorDebuggerAgent.cpp',
+            'Source/JavaScriptCore/inspector/scripts/tests/expected/events-with-nullable-parameters.json-result',
             'Tools/MiniBrowser/gtk/main.c',
             'Tools/Scripts/run-webkit-tests',
             'LayoutTests/imported/w3c/web-platform-tests/webdriver/tests/support/helpers.py',
@@ -904,12 +914,23 @@ class TestPortRelevance(unittest.TestCase):
 
     def test_apple_directories(self):
         self.assertPorts(
-            {relevance.APPLE},
+            relevance.APPLE_PORTS,
             'Source/WebCore/platform/mac/ScrollbarThemeMac.mm',
             'Source/WebKit/UIProcess/ios/WKContentView.mm',
             'Source/WebKit/UIProcess/API/Cocoa/WKWebView.mm',
             'Source/WebKitLegacy/mac/WebView/WebView.mm',
             'Tools/TestWebKitAPI/Tests/WebKitCocoa/cocoa/Foo.mm',
+            'Source/WebKit/Platform/spi/watchos/ClockKitSPI.h',
+            'Source/WebKit/Platform/spi/visionos/CoreRESPI.h',
+            'Source/WTF/wtf/darwin/DarwinExtras.h',
+            'Source/WTF/wtf/cf/CFTypeTraits.h',
+            'Source/WebCore/platform/graphics/cg/CGContextStateSaver.h',
+            'Source/WebCore/platform/graphics/ca/FrameProcessIndicators.cpp',
+            'Source/WebCore/platform/graphics/cv/CVUtilities.h',
+            'Source/WebCore/platform/graphics/coretext/ComplexTextControllerCoreText.mm',
+            'Source/WebCore/platform/graphics/coreimage/FEBlendCoreImageApplier.h',
+            'Source/WebCore/platform/graphics/avfoundation/AVTrackPrivateAVFObjCImpl.h',
+            'Source/WebCore/PAL/pal/crypto/commoncrypto/CryptoDigestCommonCrypto.cpp',
         )
 
     def test_non_apple_directories(self):
@@ -984,9 +1005,12 @@ class TestPortRelevance(unittest.TestCase):
 
     def test_layout_tests_platform(self):
         self.assertPorts(
-            {relevance.APPLE},
+            {relevance.MAC},
             'LayoutTests/platform/mac/TestExpectations',
             'LayoutTests/platform/mac-sequoia-wk2/fast/foo-expected.txt',
+        )
+        self.assertPorts(
+            {relevance.IOS},
             'LayoutTests/platform/ios-simulator/TestExpectations',
             'LayoutTests/platform/ipad/TestExpectations',
             'LayoutTests/platform/visionos-26/TestExpectations',
@@ -1008,13 +1032,25 @@ class TestPortRelevance(unittest.TestCase):
 
     def test_is_relevant(self):
         gtk = relevance.PortRelevance(relevance.GTK)
-        apple = relevance.PortRelevance(relevance.APPLE)
+        mac = relevance.PortRelevance(relevance.MAC)
         glib_change = changes('+++ Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp')
         self.assertTrue(gtk.is_relevant(glib_change))
-        self.assertFalse(apple.is_relevant(glib_change))
-        self.assertTrue(apple.is_relevant(glib_change + b'\n+++ Source/WebKit/UIProcess/ios/WKContentView.mm'))
-        self.assertTrue(apple.is_relevant('+++ Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp\n+++ Source/WebCore/dom/Node.cpp'))
-        self.assertTrue(apple.is_relevant(b''))
+        self.assertFalse(mac.is_relevant(glib_change))
+        self.assertTrue(mac.is_relevant(glib_change + b'\n+++ Source/WebKit/UIProcess/ios/WKContentView.mm'))
+        self.assertTrue(mac.is_relevant('+++ Source/WebKit/UIProcess/API/glib/WebKitWebView.cpp\n+++ Source/WebCore/dom/Node.cpp'))
+        self.assertTrue(mac.is_relevant(b''))
+
+    def test_mac_and_ios_baselines(self):
+        mac = relevance.PortRelevance(relevance.MAC)
+        ios = relevance.PortRelevance(relevance.IOS)
+        mac_baseline = '+++ LayoutTests/platform/mac-wk2/TestExpectations'
+        ios_baseline = '+++ LayoutTests/platform/ios/TestExpectations'
+        self.assertTrue(mac.is_relevant(mac_baseline))
+        self.assertFalse(ios.is_relevant(mac_baseline))
+        self.assertTrue(ios.is_relevant(ios_baseline))
+        self.assertFalse(mac.is_relevant(ios_baseline))
+        self.assertTrue(mac.is_relevant(f'{mac_baseline}\n{ios_baseline}'))
+        self.assertTrue(ios.is_relevant(f'{mac_baseline}\n{ios_baseline}'))
 
     def test_possibly_truncated_file_list_is_relevant(self):
         rule = relevance.PortRelevance(relevance.GTK)
@@ -1024,13 +1060,14 @@ class TestPortRelevance(unittest.TestCase):
         self.assertTrue(relevance.WEBKITPY_TESTS.is_relevant('\n'.join(baselines)))
 
     def test_removed_files_affect_every_port(self):
-        self.assertTrue(relevance.PortRelevance(relevance.APPLE).is_relevant(b'--- Source/WebKit/UIProcess/gtk/Removed.cpp'))
+        for port in (relevance.MAC, relevance.IOS):
+            self.assertTrue(relevance.PortRelevance(port).is_relevant(b'--- Source/WebKit/UIProcess/gtk/Removed.cpp'), port)
 
     def test_port_for_platform(self):
         for platform, port in [
-            ('mac-sequoia', relevance.APPLE), ('mac-golden-gate', relevance.APPLE), ('ios-26', relevance.APPLE),
-            ('ios-simulator-27', relevance.APPLE), ('watchos-simulator-27', relevance.APPLE), ('tvos-27', relevance.APPLE),
-            ('visionos-27', relevance.APPLE), ('gtk', relevance.GTK), ('wpe', relevance.WPE), ('win', relevance.WIN),
+            ('mac-sequoia', relevance.MAC), ('mac-golden-gate', relevance.MAC), ('ios-26', relevance.IOS),
+            ('ios-simulator-27', relevance.IOS), ('watchos-simulator-27', relevance.IOS), ('tvos-27', relevance.IOS),
+            ('visionos-27', relevance.IOS), ('gtk', relevance.GTK), ('wpe', relevance.WPE), ('win', relevance.WIN),
             ('playstation', relevance.PLAYSTATION), ('*', None), ('jsc-only', None), (None, None),
         ]:
             self.assertEqual(relevance.port_for_platform(platform), port, platform)

@@ -902,7 +902,7 @@ WebPageProxy::Internals::Internals(WebPageProxy& page, bool processInheritedFrom
     : page(page)
     , audibleActivityTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::AudibleActivityTimer"_s, &page, &WebPageProxy::clearAudibleActivity)
     , geolocationPermissionRequestManager(page)
-    , updatePlayingMediaDidChangeTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::UpdatePlayingMediaDidChangeTimer"_s, &page, &WebPageProxy::updatePlayingMediaDidChangeTimerFired)
+    , remotePageWasRemovedTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::RemotePageWasRemovedTimer"_s, &page, &WebPageProxy::remotePageWasRemovedTimerFired)
     , remoteFrameMouseEventTimeoutTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::RemoteFrameMouseEventTimeoutTimer"_s, &page, &WebPageProxy::remoteFrameMouseEventTimedOut)
     , notificationManagerMessageHandler(page)
     , pageLoadState(page)
@@ -1185,7 +1185,7 @@ WebPageProxy::~WebPageProxy()
         gpuProcess->setPresentingApplicationAuditToken(m_legacyMainFrameProcess->coreProcessIdentifier(), m_webPageID, std::nullopt);
 #endif
 
-    internals().updatePlayingMediaDidChangeTimer.stop();
+    internals().remotePageWasRemovedTimer.stop();
 
     ASSERT(webPageProxyMap().get(m_identifier) == this);
     webPageProxyMap().remove(m_identifier);
@@ -1281,7 +1281,7 @@ void WebPageProxy::addAllowedFirstPartyForCookies(WebProcessProxy& process, cons
     // Record that this process is now legitimately hosting a frame of this page, so the network process can validate
     // the WebPageProxyIdentifier the process supplies over IPC. Sent for every page (independent of the cookie-relaxation
     // opt-in), since the allow-list gates access for all pages, not just relaxed ones.
-    networkProcess->addAllowedWebPageProxyIdentifier(process, identifier());
+    networkProcess->addAllowedWebPageProxyIdentifier(process, identifier(), [] { });
     networkProcess->addAllowedFirstPartyForCookies(process, firstPartyForCookies, loadedWebArchive, WTF::move(completionHandler));
 }
 
@@ -1716,7 +1716,7 @@ void WebPageProxy::suspendIframeProcessesForBackForwardCache(WebBackForwardListI
             completionHandler(success);
         });
 
-    for (Ref process : iframeProcesses) {
+    for (Ref process : borrow(iframeProcesses)) {
         WEBPAGEPROXY_RELEASE_LOG(ProcessSwapping, "suspendIframeProcessesForBackForwardCache: dispatching SuspendWithFrameItem to pid %i", process->processID());
         process->sendWithAsyncReply(Messages::WebPage::SuspendWithFrameItem(mainFrameItemID), aggregator->chain(), webPageIDInProcess(process));
     }
@@ -2050,7 +2050,7 @@ void WebPageProxy::initializeWebPage(const Site& site, WebCore::SandboxFlags eff
         // Authorize the main-frame process to reference this page over IPC. The connection-creation seed only covers
         // pages already hosted when the process's network connection was created, so a reused process that gains this
         // page later needs the grant here, before the initial document can issue any page-scoped IPC.
-        networkProcess->addAllowedWebPageProxyIdentifier(m_legacyMainFrameProcess, identifier());
+        networkProcess->addAllowedWebPageProxyIdentifier(m_legacyMainFrameProcess, identifier(), [] { });
         if (m_configuration->shouldRelaxThirdPartyCookieBlocking() == ShouldRelaxThirdPartyCookieBlocking::Yes)
             networkProcess->send(Messages::NetworkProcess::SetShouldRelaxThirdPartyCookieBlockingForPage(identifier()), 0);
     }
@@ -2189,6 +2189,9 @@ void WebPageProxy::close()
     internals().mouseEventsForPausedProcess.clear();
     internals().processAwaitingMouseEventReply = std::nullopt;
     flushPendingMouseEventCallbacks();
+#if ENABLE(DRAG_SUPPORT)
+    flushPendingDragUpdateCallbacks();
+#endif
     internals().keyEventQueue.clear();
     flushPendingKeyEventCallbacks();
 #if ENABLE(TOUCH_EVENTS) && !ENABLE(IOS_TOUCH_EVENTS)
@@ -2244,6 +2247,7 @@ void WebPageProxy::close()
     // Make sure we don't hold a process assertion after getting closed.
     resetActivityState();
     internals().audibleActivityTimer.stop();
+    internals().remotePageWasRemovedTimer.stop();
 
     stopAllURLSchemeTasks();
 
@@ -2580,6 +2584,8 @@ void WebPageProxy::loadRequestWithNavigationShared(Ref<WebProcessProxy>&& proces
     if (auto& action = navigation.lastNavigationAction()) {
         loadParameters.hadUserGesture = action->userGestureTokenIdentifier.has_value();
         loadParameters.requester = action->requester;
+        if (m_inspectorController->hasFrontends() && shouldTreatAsContinuingLoad != ShouldTreatAsContinuingLoad::No && !existingNetworkResourceLoadIdentifierToResume)
+            loadParameters.redirectResponseForInspector = action->redirectResponse;
     }
     if (shouldTreatAsContinuingLoad == ShouldTreatAsContinuingLoad::YesAfterNavigationPolicyDecision || shouldTreatAsContinuingLoad == ShouldTreatAsContinuingLoad::YesAfterProvisionalLoadStarted) {
         loadParameters.originalRequest = navigation.originalRequest();
@@ -4698,6 +4704,7 @@ void WebPageProxy::dragEntered(DragData& dragData, const String& dragStorageName
     WebPasteboardProxy::singleton().grantAccessToCurrentTypes(protect(m_legacyMainFrameProcess), dragStorageName);
 #endif
     launchInitialProcessIfNecessary();
+    internals().isWaitingForDragUpdateReply = hasRunningProcess();
     performDragControllerAction(DragControllerAction::Entered, dragData, ++internals().lastDragEventNumber);
 }
 
@@ -4706,6 +4713,7 @@ void WebPageProxy::dragUpdated(DragData& dragData, const String& dragStorageName
 #if PLATFORM(COCOA)
     WebPasteboardProxy::singleton().grantAccessToCurrentTypes(protect(m_legacyMainFrameProcess), dragStorageName);
 #endif
+    internals().isWaitingForDragUpdateReply = hasRunningProcess();
     performDragControllerAction(DragControllerAction::Updated, dragData, ++internals().lastDragEventNumber);
 }
 
@@ -4716,6 +4724,8 @@ void WebPageProxy::dragExited(DragData& dragData)
     if (auto lastTarget = std::exchange(internals().lastDragTarget, std::nullopt))
         targets.append(*lastTarget);
     internals().lastResolvedDragEventNumber = dragEventNumber;
+    internals().lastAppliedDragEventNumber = dragEventNumber;
+    flushPendingDragUpdateCallbacks();
 
     for (auto& target : borrow(targets)) {
         if (target.frameID)
@@ -4791,6 +4801,7 @@ void WebPageProxy::performDragOperation(DragData& dragData, const String& dragSt
     // FIXME: A drop isn't resolved like Entered and Updated, so a frame that replies to an older event after it, or is still in
     // outdatedDragTargets, isn't sent Exited.
     ++internals().lastDragEventNumber;
+    flushPendingDragUpdateCallbacks();
 
     for (auto& fileName : dragData.fileNames())
         protect(legacyMainFrameProcess())->addPreviouslyApprovedFileURL(URL::fileURLWithFileSystemPath(fileName));
@@ -4849,9 +4860,13 @@ void WebPageProxy::performDragControllerAction(DragControllerAction action, Drag
 
         RefPtr targetFrame = remoteUserInputEventData ? frameForRemoteUserInputEventRedispatch(connection, frameID, remoteUserInputEventData->targetFrameID) : nullptr;
         if (!targetFrame) {
-            internals().currentDragTargetFrameID = frameID;
-            if (action == DragControllerAction::Entered || action == DragControllerAction::Updated)
+            if (action == DragControllerAction::Entered || action == DragControllerAction::Updated) {
                 dragWasHandledInFrame(dragEventNumber, frameID, dragData);
+                if (dragEventNumber < internals().lastAppliedDragEventNumber)
+                    return;
+                internals().lastAppliedDragEventNumber = dragEventNumber;
+            }
+            internals().currentDragTargetFrameID = frameID;
             didPerformDragControllerAction(dragOperation, dragHandlingMethod, mouseIsOverFileInput, numberOfItemsToBeAccepted, insertionRect, editableElementRect);
             return;
         }
@@ -4898,6 +4913,25 @@ void WebPageProxy::didPerformDragControllerAction(std::optional<WebCore::DragOpe
     setDragCaretRect(insertionRect);
     if (RefPtr pageClient = this->pageClient())
         pageClient->didPerformDragControllerAction();
+    if (internals().lastResolvedDragEventNumber == internals().lastDragEventNumber)
+        flushPendingDragUpdateCallbacks();
+}
+
+void WebPageProxy::doAfterProcessingAllPendingDragUpdates(CompletionHandler<void()>&& action)
+{
+    if (!internals().isWaitingForDragUpdateReply) {
+        action();
+        return;
+    }
+
+    internals().callbackHandlersAfterProcessingPendingDragUpdates.append(WTF::move(action));
+}
+
+void WebPageProxy::flushPendingDragUpdateCallbacks()
+{
+    internals().isWaitingForDragUpdateReply = false;
+    for (auto&& callback : std::exchange(internals().callbackHandlersAfterProcessingPendingDragUpdates, { }))
+        callback();
 }
 
 void WebPageProxy::dragWasHandledInFrame(uint64_t dragEventNumber, const std::optional<FrameIdentifier>& frameID, const DragData& dragData)
@@ -4970,6 +5004,7 @@ void WebPageProxy::dragEnded(const IntPoint& clientPosition, const IntPoint& glo
         return;
 
     auto dragSourceFrameID = std::exchange(m_dragSourceFrameID, std::nullopt);
+    m_dragSourceOperationMask = { };
     dragEndedInFrame(std::nullopt, clientPosition, globalPosition, dragOperationMask, [this, protectedThis = Ref { *this }, dragSourceFrameID, clientPosition, globalPosition, dragOperationMask](std::optional<FrameIdentifier> frameUnderDragEnd) {
         if (!dragSourceFrameID || !hasRunningProcess())
             return;
@@ -9008,7 +9043,7 @@ void WebPageProxy::replaceMatches(Vector<uint32_t>&& matchIndices, const String&
     }
 
     HashMap<Ref<WebProcessProxy>, Vector<uint32_t>> matchIndicesByProcess;
-    for (auto matchIndex : matchIndices) {
+    for (auto matchIndex : borrow(matchIndices)) {
         auto* location = findMatchLocation(matchIndex);
         if (!location)
             continue;
@@ -9512,7 +9547,7 @@ void WebPageProxy::tabCaptureWindowStateDidChange()
 
 void WebPageProxy::preferencesDidChange()
 {
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     // AX custom color mode is toggled through a preference.
     effectivePageAppearanceMightHaveChanged();
 #endif
@@ -9820,7 +9855,7 @@ void WebPageProxy::setFramePrinting(IPC::Connection& connection, WebCore::FrameI
     });
 }
 
-void WebPageProxy::resolveAccessibilityHitTestForTesting(IPC::Connection& connection, WebCore::FrameIdentifier frameID, WebCore::IntPoint point, CompletionHandler<void(String)>&& callback)
+void WebPageProxy::resolveAccessibilityHitTestForTesting(IPC::Connection& connection, WebCore::FrameIdentifier frameID, WebCore::IntPoint point, CompletionHandler<void(String&&)>&& callback)
 {
     RefPtr frame = WebFrameProxy::webFrame(frameID);
     if (!frame) {
@@ -11856,7 +11891,10 @@ void WebPageProxy::processIsNoLongerAssociatedWithPage(WebProcessProxy& process)
 
 void WebPageProxy::isNoLongerAssociatedWithRemotePage(RemotePageProxy&)
 {
-    internals().updatePlayingMediaDidChangeTimer.startOneShot(0_s);
+    if (m_isClosed)
+        return;
+    // Defer recomputing page state until the remote page is removed from the browsing context group.
+    internals().remotePageWasRemovedTimer.startOneShot(0_s);
 }
 
 bool WebPageProxy::hasAllowedToRunInTheBackgroundActivity() const
@@ -12525,7 +12563,7 @@ RefPtr<WebPageProxy> WebPageProxy::nonEphemeralWebPageProxy()
     if (processPools.isEmpty())
         return nullptr;
 
-    for (Ref webProcess : processPools[0]->processes()) {
+    for (Ref webProcess : borrow(processPools[0]->processes())) {
         for (Ref page : webProcess->pages()) {
             if (page->sessionID().isEphemeral())
                 continue;
@@ -16842,6 +16880,14 @@ void WebPageProxy::nonMainFrameProcessDidTerminate(WebProcessProxy& process)
     if (RefPtr mainFrame = m_mainFrame)
         mainFrame->remoteProcessDidTerminate(process);
     clearStateForTerminatedProcess(process);
+
+    if (protect(preferences())->siteIsolationEnabled()) {
+        Ref browsingContextGroup = this->browsingContextGroup();
+        browsingContextGroup->processDidTerminate(*this, process);
+        // A provisional page that restores a page from the back/forward cache has the group of that page.
+        if (RefPtr provisionalPage = m_provisionalPage; provisionalPage && &provisionalPage->browsingContextGroup() != browsingContextGroup.ptr())
+            protect(provisionalPage->browsingContextGroup())->processDidTerminate(*this, process);
+    }
 }
 
 bool WebPageProxy::hasCommittedFrameInProcess(const WebProcessProxy& process) const
@@ -17192,6 +17238,7 @@ void WebPageProxy::resetState(ResetStateReason resetStateReason)
     m_activePopupMenuFrameID = std::nullopt;
 
     internals().mainFrameMediaState = MediaProducer::IsNotPlaying;
+    updateMainFrameProcessMediaActivities();
     updatePlayingMediaDidChange();
 #if ENABLE(MEDIA_STREAM)
     if (RefPtr userMediaPermissionRequestManager = std::exchange(m_userMediaPermissionRequestManager, nullptr))
@@ -17331,6 +17378,9 @@ void WebPageProxy::resetStateAfterProcessExited(ProcessTerminationReason termina
     internals().remoteFrameMouseEventTimeoutTimer.stop();
     internals().lastFrameHandlingMouseMove = std::nullopt;
     flushPendingMouseEventCallbacks();
+#if ENABLE(DRAG_SUPPORT)
+    flushPendingDragUpdateCallbacks();
+#endif
     internals().keyEventQueue.clear();
     flushPendingKeyEventCallbacks();
     if (m_wheelEventCoalescer)
@@ -18839,7 +18889,7 @@ WebPageProxy::EffectivePageAppearance WebPageProxy::effectivePageAppearance() co
 
 WebPageProxy::EffectivePageAppearance WebPageProxy::computeEffectivePageAppearance() const
 {
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     // AX custom color mode knows when the page is displayed dark, including pages that paint no background color.
     if (axCustomColorModePageIsEffectivelyDark())
         return EffectivePageAppearance::Dark;
@@ -19553,7 +19603,7 @@ void WebPageProxy::substitutionsPanelIsShowing(CompletionHandler<void(bool)>&& c
     completionHandler(TextChecker::substitutionsPanelIsShowing());
 }
 
-void WebPageProxy::showCorrectionPanel(AlternativeTextType panelType, FloatRect boundingBoxOfReplacedString, String replacedString, String replacementString, Vector<String> alternativeReplacementStrings)
+void WebPageProxy::showCorrectionPanel(AlternativeTextType panelType, FloatRect boundingBoxOfReplacedString, const String& replacedString, const String& replacementString, const Vector<String>& alternativeReplacementStrings)
 {
     RefPtr pageClient = this->pageClient();
     if (!pageClient)
@@ -19568,7 +19618,7 @@ void WebPageProxy::dismissCorrectionPanel(ReasonForDismissingAlternativeText rea
         pageClient->dismissCorrectionPanel(reason);
 }
 
-void WebPageProxy::dismissCorrectionPanelSoon(ReasonForDismissingAlternativeText reason, CompletionHandler<void(String)>&& completionHandler)
+void WebPageProxy::dismissCorrectionPanelSoon(ReasonForDismissingAlternativeText reason, CompletionHandler<void(String&&)>&& completionHandler)
 {
     RefPtr pageClient = this->pageClient();
     if (!pageClient)
@@ -19858,9 +19908,22 @@ void WebPageProxy::setScrollPerformanceDataCollectionEnabled(bool enabled)
 
 void WebPageProxy::takeSnapshotLegacy(const IntRect& rect, const IntSize& bitmapSize, SnapshotOptions options, CompletionHandler<void(std::optional<ShareableBitmap::Handle>&&)>&& callback)
 {
+    takeSnapshotLegacy(std::nullopt, rect, bitmapSize, options, WTF::move(callback));
+}
+
+void WebPageProxy::takeSnapshotLegacy(std::optional<FrameIdentifier> rootFrameID, const IntRect& rect, const IntSize& bitmapSize, SnapshotOptions options, CompletionHandler<void(std::optional<ShareableBitmap::Handle>&&)>&& callback)
+{
+    if (rootFrameID) {
+        RefPtr rootFrame = WebFrameProxy::webFrame(*rootFrameID);
+        if (!rootFrame || rootFrame->page() != this) {
+            callback(std::nullopt);
+            return;
+        }
+    }
+
     options.remove(SnapshotOption::Accelerated);
     options.remove(SnapshotOption::AllowHDR);
-    sendWithAsyncReply(Messages::WebPage::TakeSnapshot(rect, bitmapSize, options), [callback = WTF::move(callback)] (std::optional<ImageBufferBackendHandle>&& imageHandle, Headroom) mutable {
+    sendWithAsyncReplyToProcessContainingFrame(rootFrameID, Messages::WebPage::TakeSnapshot(rootFrameID, rect, bitmapSize, options), [callback = WTF::move(callback)](std::optional<ImageBufferBackendHandle>&& imageHandle, Headroom) mutable {
         RELEASE_ASSERT(!imageHandle || std::holds_alternative<ShareableBitmap::Handle>(*imageHandle));
         callback(imageHandle ? std::make_optional(std::get<ShareableBitmap::Handle>(*imageHandle)) : std::nullopt);
     });
@@ -19869,8 +19932,19 @@ void WebPageProxy::takeSnapshotLegacy(const IntRect& rect, const IntSize& bitmap
 #if PLATFORM(COCOA)
 void WebPageProxy::takeSnapshot(const IntRect& rect, const IntSize& bitmapSize, SnapshotOptions options, CompletionHandler<void(CGImageRef)>&& callback)
 {
-    if (!shouldUseRemoteSnapshotting(protect(m_mainFrame).get())) {
-        sendWithAsyncReply(Messages::WebPage::TakeSnapshot(rect, bitmapSize, options), [callback = WTF::move(callback)] (std::optional<ImageBufferBackendHandle>&& imageHandle, Headroom headroom) mutable {
+    takeSnapshot(std::nullopt, rect, bitmapSize, options, WTF::move(callback));
+}
+
+void WebPageProxy::takeSnapshot(std::optional<FrameIdentifier> rootFrameID, const IntRect& rect, const IntSize& bitmapSize, SnapshotOptions options, CompletionHandler<void(CGImageRef)>&& callback)
+{
+    RefPtr rootFrame = rootFrameID ? WebFrameProxy::webFrame(*rootFrameID) : m_mainFrame.get();
+    if (rootFrameID && (!rootFrame || rootFrame->page() != this)) {
+        callback(nullptr);
+        return;
+    }
+
+    if (!shouldUseRemoteSnapshotting(rootFrame.get())) {
+        sendWithAsyncReplyToProcessContainingFrame(rootFrameID, Messages::WebPage::TakeSnapshot(rootFrameID, rect, bitmapSize, options), [callback = WTF::move(callback)](std::optional<ImageBufferBackendHandle>&& imageHandle, Headroom headroom) mutable {
             if (!imageHandle) {
                 callback(nullptr);
                 return;
@@ -19904,15 +19978,14 @@ void WebPageProxy::takeSnapshot(const IntRect& rect, const IntSize& bitmapSize, 
         return;
     }
 
-    RefPtr mainFrame = m_mainFrame;
-    if (!mainFrame) {
+    if (!rootFrame) {
         callback(nullptr);
         return;
     }
 
     auto snapshotIdentifier = generateRemoteSnapshotIdentifier();
     Ref gpuProcess = GPUProcessProxy::getOrCreate();
-    gpuProcess->sinkCompletedSnapshotToBitmap(snapshotIdentifier, mainFrame->frameID(), [callback = WTF::move(callback)] (std::optional<WebCore::ShareableBitmap::Handle>&& handle) mutable {
+    gpuProcess->sinkCompletedSnapshotToBitmap(snapshotIdentifier, rootFrame->frameID(), [callback = WTF::move(callback)](std::optional<WebCore::ShareableBitmap::Handle>&& handle) mutable {
         if (!handle) {
             callback(nullptr);
             return;
@@ -19922,7 +19995,7 @@ void WebPageProxy::takeSnapshot(const IntRect& rect, const IntSize& bitmapSize, 
             image = bitmap->createPlatformImage(DontCopyBackingStore);
         callback(image.get());
     });
-    sendWithAsyncReply(Messages::WebPage::TakeRemoteSnapshot(rect, bitmapSize, options, snapshotIdentifier), gpuProcess->releaseSnapshotIfRootFails(snapshotIdentifier));
+    sendWithAsyncReplyToProcessContainingFrame(rootFrameID, Messages::WebPage::TakeRemoteSnapshot(rootFrameID, rect, bitmapSize, options, snapshotIdentifier), gpuProcess->releaseSnapshotIfRootFails(snapshotIdentifier));
 
 }
 #endif
@@ -20044,14 +20117,27 @@ void WebPageProxy::isPlayingMediaDidChange(MediaProducerMediaStateFlags newState
     if (internals().mainFrameMediaState == newState)
         return;
     internals().mainFrameMediaState = newState;
+    updateMainFrameProcessMediaActivities();
 
     if (!m_isClosed)
         updatePlayingMediaDidChange(CanDelayNotification::Yes);
 }
 
+void WebPageProxy::updateMainFrameProcessMediaActivities()
+{
+    Ref process = m_legacyMainFrameProcess;
+    process->updateAudibleMediaAssertions();
+    process->updateMediaStreamingActivity();
+}
+
 bool WebPageProxy::isPlayingAudio() const
 {
     return internals().mediaState.contains(MediaProducerMediaState::IsPlayingAudio);
+}
+
+MediaProducerMediaStateFlags WebPageProxy::mainFrameMediaState() const
+{
+    return internals().mainFrameMediaState;
 }
 
 bool WebPageProxy::hasMediaStreaming() const
@@ -20168,17 +20254,6 @@ void WebPageProxy::updatePlayingMediaDidChange(CanDelayNotification canDelayNoti
     if ((oldState.containsAny(MediaProducerMediaState::HasAudioOrVideo)) != (internals().mediaState.containsAny(MediaProducerMediaState::HasAudioOrVideo)))
         videoControlsManagerDidChange();
 
-    forEachWebContentProcess([&] (auto& process, auto) {
-        process.updateAudibleMediaAssertions();
-    });
-
-    bool mediaStreamingChanges = oldState.contains(MediaProducerMediaState::HasStreamingActivity) != newState.contains(MediaProducerMediaState::HasStreamingActivity);
-    if (mediaStreamingChanges) {
-        forEachWebContentProcess([&] (auto& process, auto) {
-            process.updateMediaStreamingActivity();
-        });
-    }
-
 #if ENABLE(EXTENSION_CAPABILITIES)
     updateMediaCapability();
 #endif
@@ -20189,9 +20264,11 @@ void WebPageProxy::updatePlayingMediaDidChange(CanDelayNotification canDelayNoti
 #endif
 }
 
-void WebPageProxy::updatePlayingMediaDidChangeTimerFired()
+void WebPageProxy::remotePageWasRemovedTimerFired()
 {
     updatePlayingMediaDidChange(CanDelayNotification::Yes);
+    networkRequestsInProgressDidChange();
+    updateCanShortCircuitHorizontalWheelEvents();
 }
 
 void WebPageProxy::updateReportedMediaCaptureState()
@@ -21400,7 +21477,7 @@ void WebPageProxy::systemPreviewActionTriggered(WebProcessProxy& process, const 
 }
 #endif
 
-void WebPageProxy::setPrivateClickMeasurement(PrivateClickMeasurement&& measurement, String sourceDescription, String purchaser)
+void WebPageProxy::setPrivateClickMeasurement(PrivateClickMeasurement&& measurement, String&& sourceDescription, String&& purchaser)
 {
     internals().privateClickMeasurement = { WTF::move(measurement), WTF::move(sourceDescription), WTF::move(purchaser) };
 }
@@ -22397,6 +22474,11 @@ WebCore::PageIdentifier WebPageProxy::webPageIDInProcess(const WebProcessProxy& 
     return m_webPageID;
 }
 
+bool WebPageProxy::isTerminatedSubframeProcess(const WebProcessProxy& process) const
+{
+    return process.wasTerminated() && &process != &siteIsolatedProcess();
+}
+
 bool WebPageProxy::hasWebPageInProcess(const WebProcessProxy& process, WebCore::PageIdentifier pageID)
 {
     // Unlike webPageIDInProcess(), which falls back to m_webPageID, this answers whether the process
@@ -22599,18 +22681,23 @@ template<typename F>
 decltype(auto) WebPageProxy::sendToWebPage(std::optional<FrameIdentifier> frameID, NOESCAPE const F& sendFunction)
 {
     if (RefPtr frame = WebFrameProxy::webFrame(frameID)) {
-        if (RefPtr remotePage = protect(browsingContextGroup())->remotePageInProcess(*this, protect(frame->process())))
-            return sendFunction(*remotePage);
+        Ref process = frame->process();
+        if (RefPtr remotePage = protect(browsingContextGroup())->remotePageInProcess(*this, process))
+            return sendFunction(protect(remotePage->siteIsolatedProcess()), remotePage->identifierInSiteIsolatedProcess());
+        // Sending to the terminated process fails, which is better than falling back to sending to the
+        // main frame process.
+        if (isTerminatedSubframeProcess(process))
+            return sendFunction(process, m_webPageID);
     }
-    return sendFunction(*this);
+    return sendFunction(protect(siteIsolatedProcess()), identifierInSiteIsolatedProcess());
 }
 
 template<typename M, typename C>
 std::optional<IPC::AsyncReplyID> WebPageProxy::sendWithAsyncReplyToProcessContainingFrame(std::optional<FrameIdentifier> frameID, M&& message, C&& completionHandler, OptionSet<IPC::SendOption> options)
 {
     return sendToWebPage(frameID,
-        [&message, &completionHandler, options] (auto& targetPage) {
-            return protect(targetPage.siteIsolatedProcess())->sendWithAsyncReply(std::forward<M>(message), std::forward<C>(completionHandler), targetPage.identifierInSiteIsolatedProcess(), options);
+        [&message, &completionHandler, options](WebProcessProxy& process, WebCore::PageIdentifier pageID) {
+            return process.sendWithAsyncReply(std::forward<M>(message), std::forward<C>(completionHandler), pageID, options);
         }
     );
 }
@@ -22618,8 +22705,8 @@ std::optional<IPC::AsyncReplyID> WebPageProxy::sendWithAsyncReplyToProcessContai
 template<typename M, typename C> void WebPageProxy::sendWithAsyncReplyToProcessContainingFrameWithoutDestinationIdentifier(std::optional<WebCore::FrameIdentifier> frameID, M&& message, C&& completionHandler, OptionSet<IPC::SendOption> options)
 {
     sendToWebPage(frameID,
-        [&message, &completionHandler, options] (auto& targetPage) {
-        return protect(targetPage.siteIsolatedProcess())->sendWithAsyncReply(std::forward<M>(message), std::forward<C>(completionHandler), { }, options);
+        [&message, &completionHandler, options](WebProcessProxy& process, WebCore::PageIdentifier) {
+            return process.sendWithAsyncReply(std::forward<M>(message), std::forward<C>(completionHandler), { }, options);
         }
     );
 }
@@ -22628,8 +22715,8 @@ template<typename M>
 void WebPageProxy::sendToProcessContainingFrame(std::optional<FrameIdentifier> frameID, M&& message, OptionSet<IPC::SendOption> options)
 {
     sendToWebPage(frameID,
-        [&message, options] (auto& targetPage) {
-            protect(targetPage.siteIsolatedProcess())->send(std::forward<M>(message), targetPage.identifierInSiteIsolatedProcess(), options);
+        [&message, options](WebProcessProxy& process, WebCore::PageIdentifier pageID) {
+            process.send(std::forward<M>(message), pageID, options);
         }
     );
 }
@@ -22659,8 +22746,8 @@ template<typename M>
 IPC::ConnectionSendSyncResult<M> WebPageProxy::sendSyncToProcessContainingFrame(std::optional<FrameIdentifier> frameID, M&& message, const IPC::Timeout& timeout, OptionSet<IPC::SendSyncOption> options)
 {
     return sendToWebPage(frameID,
-        [&message, &timeout, options] (auto& targetPage) {
-            return protect(targetPage.siteIsolatedProcess())->sendSync(std::forward<M>(message), targetPage.identifierInSiteIsolatedProcess(), timeout, options);
+        [&message, &timeout, options](WebProcessProxy& process, WebCore::PageIdentifier pageID) {
+            return process.sendSync(std::forward<M>(message), pageID, timeout, options);
         }
     );
 }
@@ -22751,6 +22838,9 @@ INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATIO
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATION_ID(WebAutomationSessionProxy::SnapshotRectForScreenshot);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATION_ID(WebAutomationSessionProxy::ResolveChildFrameWithOrdinal);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATION_ID(WebAutomationSessionProxy::ResolveChildFrameWithNodeHandle);
+#if ENABLE(WEBDRIVER_BIDI)
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATION_ID(WebAutomationSessionProxy::RectForBidiScreenshot);
+#endif
 #undef INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATION_ID
 
 #define INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(message) \
@@ -23125,7 +23215,7 @@ void WebPageProxy::mergeContentFromRemoteFrames(Vector<WebCore::TargetedElementI
     auto contentByFrame = Box<HashMap<WebCore::FrameIdentifier, WebCore::TargetedFrameContent>>::create();
     Ref aggregator = CallbackAggregator::create([elements = WTF::move(elements), contentByFrame, completion = WTF::move(completion)] mutable {
         for (auto& element : borrow(elements)) {
-            for (auto frameID : element.remoteFrameIdentifiers) {
+            for (auto frameID : borrow(element.remoteFrameIdentifiers)) {
                 if (auto iterator = contentByFrame->find(frameID); iterator != contentByFrame->end())
                     WebCore::mergeRemoteFrameContent(element, iterator->value);
             }
@@ -23540,7 +23630,7 @@ void WebPageProxy::takeBackForwardCacheEntryForAllowedNavigation(API::Navigation
         return false;
     });
 
-    for (Ref iframeProcess : iframeProcesses)
+    for (Ref iframeProcess : borrow(iframeProcesses))
         iframeProcess->send(Messages::WebPage::PrepareToRestoreWithFrameItem(mainFrameItemID), webPageIDInProcess(iframeProcess));
 
     if (!iframeProcesses.isEmpty())
@@ -23549,7 +23639,7 @@ void WebPageProxy::takeBackForwardCacheEntryForAllowedNavigation(API::Navigation
 
 void WebPageProxy::restoreOrCancelPendingBackForwardIframes(const PendingBackForwardIframeRestore& pendingRestore, RestoredFromBackForwardCache restoredFromBackForwardCache)
 {
-    for (Ref iframeProcess : pendingRestore.iframeProcesses) {
+    for (Ref iframeProcess : borrow(pendingRestore.iframeProcesses)) {
         if (restoredFromBackForwardCache == RestoredFromBackForwardCache::No) {
             iframeProcess->send(Messages::WebPage::CancelRestoreWithFrameItem(pendingRestore.mainFrameItemID), webPageIDInProcess(iframeProcess));
             continue;

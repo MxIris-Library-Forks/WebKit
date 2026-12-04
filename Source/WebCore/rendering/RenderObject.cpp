@@ -110,7 +110,7 @@
 #include <wtf/WeakRandomNumber.h>
 #include <wtf/text/TextStream.h>
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
 #include <WebKitAdditions/AXCustomColorSVGClassifier.h>
 #endif
 
@@ -1725,7 +1725,7 @@ void RenderObject::getTransformFromContainer(const LayoutSize& offsetInContainer
 
     // Perspective on the container affects us, so we have to factor it in here.
     ASSERT(perspectiveObject->hasLayer());
-    FloatPoint perspectiveOrigin = downcast<RenderLayerModelObject>(*perspectiveObject).layer()->perspectiveOrigin();
+    FloatPoint perspectiveOrigin = protect(downcast<RenderLayerModelObject>(*perspectiveObject).layer())->perspectiveOrigin();
 
     TransformationMatrix perspectiveMatrix;
     perspectiveMatrix.applyPerspective(Style::evaluate<float>(style->perspective(), style->usedZoomForLength()));
@@ -1968,7 +1968,7 @@ void RenderObject::willBeDestroyed()
 
 void RenderObject::insertedIntoTree()
 {
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     AXCustomColorSVGClassifier::invalidateCharacteristics(*this);
 #endif
 }
@@ -1979,7 +1979,7 @@ void RenderObject::willBeRemovedFromTree()
     // Update cached boundaries in SVG renderers, if a child is removed.
     parent()->invalidateCachedBoundaries();
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     AXCustomColorSVGClassifier::invalidateCharacteristics(*this);
 #endif
 }
@@ -2519,14 +2519,14 @@ Vector<FloatRect> RenderObject::clientTextRects(const SimpleRange& range)
 ScrollAnchoringController* RenderObject::searchParentChainForScrollAnchoringController(const RenderObject& renderer)
 {
     if (renderer.hasLayer()) {
-        if (auto* scrollableArea = downcast<RenderLayerModelObject>(renderer).layer()->scrollableArea()) {
+        if (CheckedPtr scrollableArea = downcast<RenderLayerModelObject>(renderer).layer()->scrollableArea()) {
             auto* controller = scrollableArea->scrollAnchoringController();
             if (controller && controller->hasAnchorElement())
                 return controller;
         }
     }
     for (CheckedPtr enclosingLayer = renderer.enclosingLayer(); enclosingLayer; enclosingLayer = enclosingLayer->parent()) {
-        if (RenderLayerScrollableArea* scrollableArea = enclosingLayer->scrollableArea()) {
+        if (CheckedPtr scrollableArea = enclosingLayer->scrollableArea()) {
             auto* controller = scrollableArea->scrollAnchoringController();
             if (controller && controller->hasAnchorElement())
                 return controller;

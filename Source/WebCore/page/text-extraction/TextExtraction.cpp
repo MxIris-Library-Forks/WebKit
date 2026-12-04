@@ -152,6 +152,11 @@ static String normalizeText(const String& string, unsigned maxDescriptionLength 
     return makeString(result.left(maxDescriptionLength / 2 - 2), "..."_s, result.right(maxDescriptionLength / 2 - 1));
 }
 
+static String wrapWithDoubleQuotes(StringView text)
+{
+    return makeString(u"“", text, u"”");
+}
+
 static constexpr auto minimumClassOrIdLength = 6;
 static constexpr auto maximumClassOrIdLength = 24;
 
@@ -321,6 +326,7 @@ struct TraversalContext {
     HashMap<Ref<Node>, unsigned> enclosingBlockNumberMap;
     HashSet<Ref<Node>> additionalContainersToCollect;
     HashSet<Ref<Node>> visualProxiesToSkip;
+    Vector<Ref<HTMLInputElement>> transparentControlsToExtract;
     unsigned inAdditionalContainerToCollectCount { 0 };
     unsigned depth { 0 };
     Vector<bool, 1> hasOverflowItemsStack;
@@ -584,9 +590,12 @@ static inline String labelText(std::span<const Ref<HTMLLabelElement>> labels)
     return builder.toString();
 }
 
-static inline std::optional<FloatRect> visibleAssociatedLabelBounds(HTMLElement& element, TraversalContext& context)
+static inline std::optional<FloatRect> visibleAssociatedLabelBounds(HTMLElement& element, TraversalContext& context, const Element* transparentAncestor = nullptr)
 {
     for (auto& label : context.labelsForControl(element)) {
+        if (transparentAncestor && label->isDescendantOf(*transparentAncestor))
+            continue;
+
         CheckedPtr renderer = label->renderer();
         if (!renderer)
             continue;
@@ -727,14 +736,14 @@ static bool hasUncertainVisibility(const RenderText& renderer)
     return clippedRect.isEmpty() || clippedRect.area() < minimumUnclippedAreaRatio * boundingBox.area();
 }
 
-static inline RefPtr<Node> visualProxyForTransparentControl(const HTMLInputElement& input)
+static inline RefPtr<Node> visualProxyForTransparentControl(const HTMLInputElement& input, const Element& transparentRoot)
 {
     bool isCheckboxOrRadio = input.isCheckbox() || input.isRadioButton();
     if (!isCheckboxOrRadio && !input.isTextField())
         return { };
 
-    CheckedPtr inputRenderer = input.renderer();
-    if (!inputRenderer)
+    CheckedPtr transparentRenderer = transparentRoot.renderer();
+    if (!transparentRenderer || !input.renderer())
         return { };
 
     static constexpr auto minTransparentControlLength = 8;
@@ -762,8 +771,11 @@ static inline RefPtr<Node> visualProxyForTransparentControl(const HTMLInputEleme
         if (mainFrameViewBounds(*ancestor).area() > maxProxyContainerAreaRatio * inputArea)
             break;
 
+        if (ancestor->isInclusiveDescendantOf(transparentRoot))
+            continue;
+
         for (CheckedRef descendant : descendantsOfType<RenderObject>(*ancestorRenderer)) {
-            if (descendant.ptr() == inputRenderer.get() || descendant->isDescendantOf(inputRenderer.get()))
+            if (descendant.ptr() == transparentRenderer.get() || descendant->isDescendantOf(transparentRenderer.get()))
                 continue;
 
             if (!paintsVisibleContent(descendant))
@@ -786,6 +798,31 @@ static inline RefPtr<Node> visualProxyForTransparentControl(const HTMLInputEleme
     }
 
     return { };
+}
+
+static bool shouldExtractTransparentControl(HTMLInputElement& input, const Element& transparentRoot, TraversalContext& context)
+{
+    if (visibleAssociatedLabelBounds(input, context, &transparentRoot))
+        return true;
+
+    RefPtr proxy = visualProxyForTransparentControl(input, transparentRoot);
+    if (!proxy)
+        return false;
+
+    if (!input.isTextField())
+        context.visualProxiesToSkip.add(proxy.releaseNonNull());
+
+    return true;
+}
+
+static Vector<Ref<HTMLInputElement>> collectTransparentControlsToExtract(Element& transparentContainer, TraversalContext& context)
+{
+    Vector<Ref<HTMLInputElement>> controls;
+    for (Ref input : descendantsOfType<HTMLInputElement>(transparentContainer)) {
+        if (input->renderer() && shouldExtractTransparentControl(input, transparentContainer, context))
+            controls.append(WTF::move(input));
+    }
+    return controls;
 }
 
 template<typename T>
@@ -921,19 +958,18 @@ static inline Variant<SkipExtraction, ItemData, URL, Editable> extractItemData(N
     if (renderer->isRenderOrLegacyRenderSVGHiddenContainer())
         return { SkipExtraction::SelfAndSubtree };
 
-    if ((context.skipNearlyTransparentContent && renderer->style().opacity() < minOpacityToConsiderVisible) || (!context.originalRequest.includeClippedContent && isClippedOutOfView(*renderer))) {
+    bool isNearlyTransparent = context.skipNearlyTransparentContent && renderer->style().opacity() < minOpacityToConsiderVisible;
+    bool isClipped = !context.originalRequest.includeClippedContent && isClippedOutOfView(*renderer);
+    if (isNearlyTransparent || isClipped) {
         RefPtr input = dynamicDowncast<HTMLInputElement>(node);
-        if (!input)
+        if (!input) {
+            if (element && isNearlyTransparent && !isClipped)
+                context.transparentControlsToExtract = collectTransparentControlsToExtract(*element, context);
             return { SkipExtraction::SelfAndSubtree };
-
-        if (!visibleAssociatedLabelBounds(*input, context)) {
-            RefPtr proxy = visualProxyForTransparentControl(*input);
-            if (!proxy)
-                return { SkipExtraction::SelfAndSubtree };
-
-            if (!input->isTextField())
-                context.visualProxiesToSkip.add(proxy.releaseNonNull());
         }
+
+        if (!shouldExtractTransparentControl(*input, *input, context))
+            return { SkipExtraction::SelfAndSubtree };
     }
 
     if (renderer->usedStyle().visibility() == UsedVisibility::Hidden)
@@ -1757,8 +1793,11 @@ static inline void extractRecursive(Node& node, Item& parentItem, TraversalConte
             } };
         });
 
-    if (shouldSkipSubtree)
+    if (shouldSkipSubtree) {
+        for (Ref control : std::exchange(context.transparentControlsToExtract, { }))
+            extractRecursive(control.get(), parentItem, context);
         return;
+    }
 
     bool onlyCollectTextAndLinks = linkURL || editable;
     if (onlyCollectTextAndLinks) {
@@ -2206,6 +2245,7 @@ Result extractItem(Request&& request, LocalFrame& frame)
             .enclosingBlockNumberMap = { },
             .additionalContainersToCollect = WTF::move(additionalContainersToCollect),
             .visualProxiesToSkip = { },
+            .transparentControlsToExtract = { },
             .inAdditionalContainerToCollectCount = 0,
             .depth = 0,
             .hasOverflowItemsStack = { false },
@@ -2914,7 +2954,60 @@ struct SelectOptionResult {
     String failureReason;
 };
 
-static SelectOptionResult selectOptionByValue(NodeIdentifier identifier, const String& optionText)
+static RefPtr<HTMLOptionElement> findOptionMatchingText(const HTMLSelectElement& select, const String& optionText)
+{
+    Vector<Ref<HTMLOptionElement>> options;
+    for (WeakPtr weakItem : select.listItems()) {
+        if (RefPtr option = dynamicDowncast<HTMLOptionElement>(weakItem))
+            options.append(option.releaseNonNull());
+    }
+
+    auto firstOptionWhere = [&](const auto& predicate) -> RefPtr<HTMLOptionElement> {
+        for (auto& option : borrow(options)) {
+            if (predicate(option))
+                return option.ptr();
+        }
+        return nullptr;
+    };
+
+    auto collapseWhitespace = [](const String& text) {
+        return text.simplifyWhiteSpace(isASCIIWhitespace);
+    };
+
+    auto collapsedText = collapseWhitespace(optionText);
+    auto labelOrTextMatchesExactly = [&](HTMLOptionElement& option) {
+        return collapseWhitespace(option.label()) == collapsedText
+            || collapseWhitespace(option.text()) == collapsedText;
+    };
+
+    auto foldedCollapsedText = collapsedText.foldCase();
+    auto labelOrTextMatchesIgnoringCase = [&](HTMLOptionElement& option) {
+        return collapseWhitespace(option.label()).foldCase() == foldedCollapsedText
+            || collapseWhitespace(option.text()).foldCase() == foldedCollapsedText;
+    };
+
+    auto valueMatchesExactly = [&](HTMLOptionElement& option) {
+        return option.value() == optionText;
+    };
+
+    auto foldedText = optionText.foldCase();
+    auto valueMatchesIgnoringCase = [&](HTMLOptionElement& option) {
+        return option.value().foldCase() == foldedText;
+    };
+
+    if (RefPtr option = firstOptionWhere(labelOrTextMatchesExactly))
+        return option;
+
+    if (RefPtr option = firstOptionWhere(labelOrTextMatchesIgnoringCase))
+        return option;
+
+    if (RefPtr option = firstOptionWhere(valueMatchesExactly))
+        return option;
+
+    return firstOptionWhere(valueMatchesIgnoringCase);
+}
+
+static SelectOptionResult selectOptionMatchingText(NodeIdentifier identifier, const String& optionText)
 {
     RefPtr foundNode = Node::fromIdentifier(identifier);
     if (!foundNode)
@@ -2927,9 +3020,18 @@ static SelectOptionResult selectOptionByValue(NodeIdentifier identifier, const S
         if (optionText.isEmpty())
             return { };
 
+        RefPtr option = findOptionMatchingText(*select, optionText);
+        if (!option)
+            return { true, makeString("No option matching "_s, wrapWithDoubleQuotes(normalizeText(optionText)), " in select (selection is unchanged)"_s) };
+
+        if (option->isDisabledFormControl())
+            return { true, "Option is disabled"_s };
+
         addBoxShadowIfNeeded(*select, "#34c759"_s);
-        select->setValue(optionText);
-        return { select->selectedIndex() != -1, { } };
+
+        UserGestureIndicator indicator { IsProcessingUserGesture::Yes, protect(select->document()).ptr() };
+        select->optionSelectedByUser(option->index(), true);
+        return { true, { } };
     }
 
     return { };
@@ -3011,11 +3113,6 @@ static void highlightText(LocalFrame& frame, std::optional<NodeIdentifier>&& ide
         view->revealRangeWithTemporarySelection(*range);
 
     return completion(true, { });
-}
-
-static String wrapWithDoubleQuotes(StringView text)
-{
-    return makeString(u"“", text, u"”");
 }
 
 static String shortenedHREFAttributeForDescription(const String& hrefAttribute)
@@ -3768,6 +3865,9 @@ static void focusAndInsertText(NodeIdentifier identifier, String&& text, bool re
     if (!foundNode)
         return completion(false, invalidNodeIdentifierDescription(identifier));
 
+    if (is<HTMLSelectElement>(*foundNode))
+        return completion(false, "Target is a select element, which cannot be typed into (use SelectMenuItem with the option's text instead)"_s);
+
     if (!canBeEdited(*foundNode))
         return completion(false, "Target is readonly"_s);
 
@@ -3826,7 +3926,7 @@ static void dispatchInteraction(Interaction&& interaction, LocalFrame& frame, Ve
     }
     case Action::SelectMenuItem: {
         if (auto identifier = interaction.nodeIdentifier) {
-            if (auto [handled, failureReason] = selectOptionByValue(*identifier, interaction.text); handled) {
+            if (auto [handled, failureReason] = selectOptionMatchingText(*identifier, interaction.text); handled) {
                 if (failureReason.isEmpty())
                     return completion(true, interactedWithSelectElementDescription);
 
@@ -3840,7 +3940,7 @@ static void dispatchInteraction(Interaction&& interaction, LocalFrame& frame, Ve
     }
     case Action::SelectText: {
         if (auto identifier = interaction.nodeIdentifier) {
-            if (auto [handled, failureReason] = selectOptionByValue(WTF::move(*identifier), interaction.text); handled) {
+            if (auto [handled, failureReason] = selectOptionMatchingText(WTF::move(*identifier), interaction.text); handled) {
                 if (failureReason.isEmpty())
                     return completion(true, interactedWithSelectElementDescription);
 

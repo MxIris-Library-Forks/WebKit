@@ -258,7 +258,6 @@ fast/events/drag-and-drop-fire-drag-dragover.html [ Skip ]
 fast/events/drag-and-drop-link-containing-block.html [ Skip ]
 fast/events/drag-and-drop-link-fast-multiple-times-does-not-crash.html [ Skip ]
 fast/events/drag-and-drop-link.html [ Skip ]
-fast/events/drag-and-drop.html [ Skip ]
 fast/events/drag-image-with-border-image.html [ Skip ]
 fast/events/drag-in-frames.html [ Skip ]
 fast/events/drag-parent-node.html [ Skip ]
@@ -344,10 +343,7 @@ fast/events/drag-selects-image.html [ Skip ]
 fast/events/remove-target-with-shadow-in-drag.html [ Skip ]
 
 fast/events/before-input-events-prevent-drag-and-drop.html [ Failure ]
-fast/events/input-events-drag-and-drop.html [ Failure ]
 fast/events/input-events-insert-by-drop.html [ Failure ]
-
-webkit.org/b/81833 fast/events/drag-and-drop-link-into-focused-contenteditable.html [ Failure ]
 
 fast/forms/file/file-input-reset-validation.html [ Failure ]
 fast/forms/file/file-input-empty-validation.html [ Failure ]
@@ -1232,10 +1228,6 @@ webkit.org/b/325612 [ x86_64 ] http/wpt/webcodecs/webgl-texImage2D-videoFrame-I4
 
 # Corner-shape box-shadow exceeds its fuzzy pixel count on Intel Mac Pro.
 webkit.org/b/332403 [ x86_64 ] compositing/corner-shape-box-shadow-composited.html [ ImageOnlyFailure ]
-
-# WebGPU render bundle replay with dynamic offsets and frag_depth produces wrong results on Intel GPUs.
-webkit.org/b/332407 [ x86_64 ] fast/webgpu/render-bundle-dynamic-offsets-persist-across-draws.html [ Failure ]
-webkit.org/b/332407 [ x86_64 ] fast/webgpu/render-bundle-fragment-depth-after-dynamic-offsets.html [ Failure ]
 
 # Takes about 30 seconds on Intel Macs.
 webkit.org/b/332404 [ x86_64 ] http/wpt/webcodecs/configure-encoder-big-frame-size.html [ Slow ]
@@ -2672,7 +2664,6 @@ webkit.org/b/293973 [ Debug ] http/tests/ipc/cocoa/gpu-load-error-empty-user-inf
 [ Debug ] ipc/cocoa/media-containment-bypass-create-player.html [ Crash ]
 
 # These IPC tests only send their messages in Debug builds, where the IPC testing API exists.
-webkit.org/b/332769 [ Debug ] http/tests/ipc/provisional-page-forged-provisional-url-message-check.html [ Failure ]
 webkit.org/b/332768 [ Debug ] ipc/back-forward-list-item-for-id-cross-page.html [ Failure Timeout ]
 
 webkit.org/b/327426 [ Debug arm64 ] http/wpt/webauthn/public-key-credential-get-success-hid.https.html [ Pass Failure ]
@@ -2709,8 +2700,3 @@ webkit.org/b/331276 [ Debug arm64 ] http/tests/security/contentSecurityPolicy/bl
 webkit.org/b/331277 [ Sequoia+ arm64 ] fast/forms/datetimelocal/datetimelocal-editable-components/datetimelocal-editable-components-focus-and-blur-events.html [ Pass Failure ]
 
 webkit.org/b/298476 [ GoldenGate Debug arm64 ] http/tests/canvas/color-fonts/ctm-sbix-2.html [ Pass Crash ]
-
-# webkit.org/b/334021 [macOS] imported/w3c/web-platform-tests/ are flaky in merge-queue
-imported/w3c/web-platform-tests/css/css-cascade/all-prop-initial-xml.html [ Pass Failure ]
-imported/w3c/web-platform-tests/css/css-viewport/zoom/explicit-inherit/all-length-properties.html [ Pass Failure ]
-imported/w3c/web-platform-tests/html/rendering/widgets/shadow-dom.html [ Pass Failure ]

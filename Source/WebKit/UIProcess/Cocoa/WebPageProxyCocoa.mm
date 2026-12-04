@@ -614,7 +614,7 @@ bool WebPageProxy::scrollingUpdatesDisabledForTesting()
 
 #if ENABLE(DRAG_SUPPORT)
 
-void WebPageProxy::startDrag(IPC::Connection& connection, const DragItem& dragItem, ShareableBitmap::Handle&& dragImageHandle, const std::optional<NodeIdentifier>& nodeID, const std::optional<FrameIdentifier>& frameID)
+void WebPageProxy::startDrag(IPC::Connection& connection, const DragItem& dragItem, OptionSet<DragOperation> dragSourceOperationMask, ShareableBitmap::Handle&& dragImageHandle, const std::optional<NodeIdentifier>& nodeID, const std::optional<FrameIdentifier>& frameID)
 {
     auto& promisedAttachmentInfo = dragItem.promisedAttachmentInfo;
 #if ENABLE(ATTACHMENT_ELEMENT)
@@ -633,6 +633,7 @@ void WebPageProxy::startDrag(IPC::Connection& connection, const DragItem& dragIt
     }
 
     m_dragSourceFrameID = frameID;
+    m_dragSourceOperationMask = dragSourceOperationMask;
     if (RefPtr pageClient = this->pageClient())
         pageClient->startDrag(dragItem, WTF::move(dragImageHandle), nodeID, frameID);
 }
@@ -2224,7 +2225,7 @@ static bool validateFrameIdentifiersForAttributedStringCollection(FrameIdentifie
         return false;
     };
 
-    for (auto identifier : frameIdentifiers) {
+    for (auto identifier : borrow(frameIdentifiers)) {
         if (identifier == rootFrameIdentifier)
             continue;
 
@@ -2256,7 +2257,7 @@ void WebPageProxy::getAttributedStringsForRemoteFrames(IPC::Connection& connecti
     HashMap<Ref<WebProcessProxy>, Vector<FrameIdentifier>> processFrames;
     HashSet<FrameIdentifier> expandedSubframes;
     HashSet<FrameIdentifier> collectedFrames;
-    for (auto frameIdentifier : frameIdentifiers) {
+    for (auto frameIdentifier : borrow(frameIdentifiers)) {
         RefPtr selectedSubframe = WebFrameProxy::webFrame(frameIdentifier);
         if (!selectedSubframe || selectedSubframe->page() != this)
             continue;

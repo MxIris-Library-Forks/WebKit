@@ -744,7 +744,6 @@ elseif (APPLE)
         darwin/XPCObjectPtr.h
 
         spi/cf/CFBundleSPI.h
-        spi/cf/CFPrivSPI.h
         spi/cf/CFRunLoopSPI.h
         spi/cf/CFStringSPI.h
 
@@ -836,6 +835,13 @@ WEBKIT_INCLUDE_CONFIG_FILES_IF_EXISTS()
 WEBKIT_ADD_TARGET_UNSAFE_BUFFER_WARNINGS(WTF)
 
 WEBKIT_COPY_FILES(WTF_CopyHeaders
+    DESTINATION ${WTF_HEADERS_DIR}
+    FILES ${WTF_PUBLIC_HEADERS}
+)
+
+# module.modulemap's Core submodule has `umbrella "."`, and Swift imports the module on every
+# platform that builds Swift.
+WEBKIT_ADD_UMBRELLA_INVALIDATION_HEADER(WTF_CopyHeaders
     DESTINATION ${WTF_HEADERS_DIR}
     FILES ${WTF_PUBLIC_HEADERS}
 )

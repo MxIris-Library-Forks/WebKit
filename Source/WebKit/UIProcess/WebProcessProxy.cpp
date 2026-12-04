@@ -678,6 +678,8 @@ void WebProcessProxy::setIsInProcessCache(bool value, WillShutDown willShutDown)
         RELEASE_ASSERT(m_provisionalPages.computeIsEmpty());
         m_previouslyApprovedFilePaths.clear();
         m_isCOOPCacheOriginUnconfirmed = false;
+        m_audibleMediaActivity = std::nullopt;
+        m_mediaStreamingActivity = std::nullopt;
     }
 
     ASSERT(m_isInProcessCache != value);
@@ -834,6 +836,8 @@ void WebProcessProxy::removeRemotePageProxy(RemotePageProxy& remotePage)
         page->processDidBecomeResponsive(*this);
     WEBPROCESSPROXY_RELEASE_LOG(Loading, "removeRemotePageProxy: remotePage=%p", &remotePage);
     m_remotePages.remove(remotePage);
+    updateAudibleMediaAssertions();
+    updateMediaStreamingActivity();
     updateRegistrationWithDataStore();
     updateNearSuspendedAssertionPolicy();
     if (m_remotePages.computeIsEmpty())
@@ -1991,17 +1995,19 @@ void WebProcessProxy::processDidTerminateOrFailedToLaunch(ProcessTerminationReas
     for (auto& provisionalPage : provisionalPages)
         provisionalPage->processDidTerminate();
 
-    for (const auto& termination : borrow(affectedPages)) {
+    for (auto& termination : borrow(affectedPages)) {
         Ref page = termination.page;
         if (termination.scope == ProcessTerminationScope::MainFrame) {
             page->mainFrameProcessDidTerminate(*this);
             continue;
         }
-        for (Ref remotePage : termination.remotePages) {
+        page->nonMainFrameProcessDidTerminate(*this);
+        // Clear termination.remotePages now so disconnected RemotePageProxy objects are destroyed
+        // before client callbacks run.
+        for (Ref remotePage : std::exchange(termination.remotePages, { })) {
             if (!remotePage->isDisconnected())
                 remotePage->processDidTerminate();
         }
-        page->nonMainFrameProcessDidTerminate(*this);
     }
 
     // Notify clients only after updating every affected page, because a callback can reload or
@@ -2690,12 +2696,12 @@ void WebProcessProxy::prepareToDropLastAssertion(CompletionHandler<void()>&& com
 
 void WebProcessProxy::updateAudibleMediaAssertions()
 {
-    bool hasAudibleMainPage = std::ranges::any_of(pages(), [](auto& page) {
+    bool hasAudibleMainPage = std::ranges::any_of(mainPages(), [](auto& page) {
 #if ENABLE(EXTENSION_CAPABILITIES)
         if (page->preferences().mediaCapabilityGrantsEnabled())
             return false;
 #endif
-        return page->isPlayingAudio();
+        return page->mainFrameMediaState().contains(MediaProducerMediaState::IsPlayingAudio);
     });
     bool hasAudibleRemotePage = std::ranges::any_of(remotePages(), [](auto& remotePage) {
 #if ENABLE(EXTENSION_CAPABILITIES)
@@ -2706,7 +2712,7 @@ void WebProcessProxy::updateAudibleMediaAssertions()
 #endif
         return remotePage ? remotePage->mediaState().contains(MediaProducerMediaState::IsPlayingAudio) : false;
     });
-    bool hasAudibleWebPage = hasAudibleMainPage || hasAudibleRemotePage;
+    bool hasAudibleWebPage = canSendMessage() && (hasAudibleMainPage || hasAudibleRemotePage);
 
     if (!!m_audibleMediaActivity == hasAudibleWebPage)
         return;
@@ -2725,13 +2731,13 @@ void WebProcessProxy::updateAudibleMediaAssertions()
 
 void WebProcessProxy::updateMediaStreamingActivity()
 {
-    bool hasMediaStreamingMainPage = std::ranges::any_of(pages(), [](auto& page) {
-        return page->hasMediaStreaming();
+    bool hasMediaStreamingMainPage = std::ranges::any_of(mainPages(), [](auto& page) {
+        return page->mainFrameMediaState().contains(MediaProducerMediaState::HasStreamingActivity);
     });
     bool hasMediaStreamingRemotePage = std::ranges::any_of(remotePages(), [](auto& remotePage) {
         return remotePage ? remotePage->mediaState().contains(MediaProducerMediaState::HasStreamingActivity) : false;
     });
-    bool hasMediaStreamingWebPage = hasMediaStreamingMainPage || hasMediaStreamingRemotePage;
+    bool hasMediaStreamingWebPage = canSendMessage() && (hasMediaStreamingMainPage || hasMediaStreamingRemotePage);
 
     if (isSuspended())
         hasMediaStreamingWebPage = false;
@@ -3419,6 +3425,7 @@ void WebProcessProxy::establishRemoteWorkerContext(RemoteWorkerType workerType, 
     updateSharedPreferences(store);
     WEBPROCESSPROXY_RELEASE_LOG(Loading, "establishRemoteWorkerContext: Started (workerType=%" PUBLIC_LOG_STRING ")", workerType == RemoteWorkerType::ServiceWorker ? "service" : "shared");
     auto& remoteWorkerInformation = workerType == RemoteWorkerType::ServiceWorker ? m_serviceWorkerInformation : m_sharedWorkerInformation;
+    remoteWorkerInformation->didRequestContext = true;
     sendWithAsyncReply(Messages::WebProcess::EstablishRemoteWorkerContextConnectionToNetworkProcess { workerType, processPool().defaultPageGroup().pageGroupID(), remoteWorkerInformation->remoteWorkerPageProxyID, remoteWorkerInformation->remoteWorkerPageID, store, site, serviceWorkerPageIdentifier, remoteWorkerInformation->initializationData, workerCrossOriginEmbedderPolicy }, [weakThis = WeakPtr { *this }, workerType, completionHandler = WTF::move(completionHandler)]() mutable {
 #if RELEASE_LOG_DISABLED
         UNUSED_PARAM(workerType);
@@ -3431,9 +3438,9 @@ void WebProcessProxy::establishRemoteWorkerContext(RemoteWorkerType workerType, 
 
 void WebProcessProxy::setRemoteWorkerUserAgent(const String& userAgent)
 {
-    if (m_serviceWorkerInformation)
+    if (m_serviceWorkerInformation && m_serviceWorkerInformation->didRequestContext)
         send(Messages::WebSWContextManagerConnection::SetUserAgent { userAgent }, 0);
-    if (m_sharedWorkerInformation)
+    if (m_sharedWorkerInformation && m_sharedWorkerInformation->didRequestContext)
         send(Messages::WebSharedWorkerContextManagerConnection::SetUserAgent { userAgent }, 0);
 }
 
@@ -3441,9 +3448,9 @@ void WebProcessProxy::updateRemoteWorkerPreferencesStore(const WebPreferencesSto
 {
     updateSharedPreferences(store);
 
-    if (m_serviceWorkerInformation)
+    if (m_serviceWorkerInformation && m_serviceWorkerInformation->didRequestContext)
         send(Messages::WebSWContextManagerConnection::UpdatePreferencesStore { store }, 0);
-    if (m_sharedWorkerInformation)
+    if (m_sharedWorkerInformation && m_sharedWorkerInformation->didRequestContext)
         send(Messages::WebSharedWorkerContextManagerConnection::UpdatePreferencesStore { store }, 0);
 }
 

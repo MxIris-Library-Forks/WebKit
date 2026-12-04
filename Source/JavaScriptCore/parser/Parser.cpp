@@ -2569,8 +2569,6 @@ template <class TreeBuilder> typename TreeBuilder::FormalParameterList Parser<Le
     addParameter(m_vm.propertyNames->generatorValuePrivateName.impl());
     // @generatorResumeMode
     addParameter(m_vm.propertyNames->generatorResumeModePrivateName.impl());
-    // @generatorFrame
-    addParameter(m_vm.propertyNames->generatorFramePrivateName.impl());
 
     return parameters;
 }
@@ -5781,6 +5779,7 @@ template <class TreeBuilder> TreeExpression Parser<LexerType>::parseMemberExpres
             case BACKQUOTE: {
                 semanticFailIfTrue(optionalChainBase, "Cannot use tagged templates in an optional chain");
                 semanticFailIfTrue(baseIsSuper, "Cannot use super as tag for tagged templates");
+                m_parserState.nonTrivialExpressionCount++;
                 JSTextPosition expressionDivot = tokenStartPosition();
                 SetForScope nonLHSCountScope(m_parserState.nonLHSCount);
                 typename TreeBuilder::TemplateLiteral templateLiteral = parseTemplateLiteral(context, LexerType::RawStringsBuildMode::BuildRawStrings);

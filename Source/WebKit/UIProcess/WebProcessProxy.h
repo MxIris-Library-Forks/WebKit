@@ -547,6 +547,7 @@ public:
     void updateAudibleMediaAssertions();
     void updateNearSuspendedAssertionPolicy();
     void updateMediaStreamingActivity();
+    bool hasAudibleMediaActivityForTesting() const { return !!m_audibleMediaActivity; }
 
     void setRemoteWorkerUserAgent(const String&);
     void updateRemoteWorkerPreferencesStore(const WebPreferencesStore&);
@@ -983,6 +984,7 @@ private:
         RemoteWorkerInitializationData initializationData;
         RefPtr<ProcessThrottler::Activity> activity;
         WeakHashSet<WebProcessProxy> clientProcesses;
+        bool didRequestContext { false };
     };
     std::optional<RemoteWorkerInformation> m_serviceWorkerInformation;
     std::optional<RemoteWorkerInformation> m_sharedWorkerInformation;

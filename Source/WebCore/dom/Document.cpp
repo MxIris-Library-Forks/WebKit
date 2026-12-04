@@ -1364,34 +1364,20 @@ void Document::invalidateAccessKeyCacheSlowCase()
     m_accessKeyCache = std::nullopt;
 }
 
-struct QuerySelectorResults {
-    WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(QuerySelectorResults);
-public:
-    static constexpr unsigned maxSize = 8;
+inline auto QuerySelectorResults::find(const String& selector) -> Entry*
+{
+    auto index = entries.findIf([&](auto& entry) {
+        return entry.selector == selector;
+    });
+    return index == notFound ? nullptr : &entries[index];
+}
 
-    struct Entry {
-        String selector;
-        Variant<Ref<NodeList>, RefPtr<Element>> result;
-        AtomString classNameToMatch;
-    };
-
-    Entry* find(const String& selector)
-    {
-        auto index = entries.findIf([&](auto& entry) {
-            return entry.selector == selector;
-        });
-        return index == notFound ? nullptr : &entries[index];
-    }
-
-    void add(Entry&& entry)
-    {
-        if (entries.size() >= maxSize)
-            entries.removeAt(weakRandomNumber<uint32_t>() % entries.size());
-        entries.append(WTF::move(entry));
-    }
-
-    Vector<Entry, maxSize> entries;
-};
+inline void QuerySelectorResults::add(Entry&& entry)
+{
+    if (entries.size() >= maxSize)
+        entries.removeAt(weakRandomNumber<uint32_t>() % entries.size());
+    entries.append(WTF::move(entry));
+}
 
 QuerySelectorResults* Document::querySelectorResults(ContainerNode& context)
 {
@@ -6784,7 +6770,7 @@ void Document::elementInActiveChainDidDetach(Element& element)
         m_activeElement = m_activeElement->parentElementInComposedTree();
 }
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
 
 void Document::updateAXCustomColorModeTextBackdrops()
 {
@@ -6795,7 +6781,7 @@ void Document::updateAXCustomColorModeTextBackdrops()
         axCustomColorModeController().updateTextBackdrops(view->frameView());
 }
 
-#endif // ENABLE(AX_CUSTOM_COLOR_MODE)
+#endif // ENABLE(ADAPTIVE_DARK_MODE)
 
 void Document::updateEventRegions()
 {
@@ -10603,13 +10589,13 @@ bool Document::useElevatedUserInterfaceLevel() const
     return false;
 }
 
-#if !ENABLE(AX_CUSTOM_COLOR_MODE)
+#if !ENABLE(ADAPTIVE_DARK_MODE)
 void Document::adjustStyleColorOptionsIfNeeded(OptionSet<StyleColorOptions>&) const
 {
 }
 #endif
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
 
 bool Document::isAXCustomColorModeActive() const
 {
@@ -10628,7 +10614,7 @@ bool Document::isAXCustomColorModeActive() const
     return true;
 }
 
-#endif // ENABLE(AX_CUSTOM_COLOR_MODE)
+#endif // ENABLE(ADAPTIVE_DARK_MODE)
 
 OptionSet<StyleColorOptions> Document::styleColorOptions(const Style::ComputedStyle* style, StyleColorOptionsPurpose purpose) const
 {

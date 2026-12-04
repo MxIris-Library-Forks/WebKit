@@ -444,7 +444,11 @@ bool CodeBlock::finishCreation(VM& vm, ScriptExecutable* ownerExecutable, Unlink
         UnlinkedFunctionExecutable* unlinkedExecutable = unlinkedCodeBlock->functionExpr(i);
         if (shouldUpdateFunctionHasExecutedCache)
             vm.functionHasExecutedCache()->insertUnexecutedRange(ownerExecutable->sourceID(), unlinkedExecutable->unlinkedFunctionStart(), unlinkedExecutable->unlinkedFunctionEnd());
-        m_functionExprs[i].set(vm, this, unlinkedExecutable->link(vm, topLevelExecutable, ownerExecutable->source(), std::nullopt, NoIntrinsic, ownerExecutable->isInsideOrdinaryFunction()));
+        FunctionExecutable* executable = unlinkedExecutable->link(vm, topLevelExecutable, ownerExecutable->source(), std::nullopt, NoIntrinsic, ownerExecutable->isInsideOrdinaryFunction());
+        // This wrapper sizes its generator objects for the body generated in the wrapper's mode.
+        if (isGeneratorOrAsyncFunctionBodyParseMode(unlinkedExecutable->parseMode()))
+            executable->pinCodeGenerationModeForGeneratorBody(unlinkedCodeBlock->codeGenerationMode());
+        m_functionExprs[i].set(vm, this, executable);
     }
 
     if (unlinkedCodeBlock->numberOfExceptionHandlers()) {
@@ -1182,10 +1186,6 @@ inline void CodeBlock::forEachPropertyInlineCache(Func func)
 #if ENABLE(JIT)
     if (JSC::JITCode::isOptimizingJIT(jitType())) {
 #if ENABLE(DFG_JIT)
-        for (auto* propertyCache : jitCode()->dfgCommon()->m_handlerPropertyInlineCaches) {
-            if (func(*propertyCache) == IterationStatus::Done)
-                return;
-        }
         for (auto* propertyCache : jitCode()->dfgCommon()->m_repatchingPropertyInlineCaches) {
             if (func(*propertyCache) == IterationStatus::Done)
                 return;
@@ -2408,27 +2408,39 @@ void CodeBlock::jettison(Profiler::JettisonReason reason, ReoptimizationMode mod
         CodeBlock* baseline = baselineAlternative();
 
         // An InadequateCoverage exit usually means the function reached code that had not run when it
-        // was compiled, not that a speculation failed. Some of these exits come back on every compile,
-        // so the budget is what keeps such a function from thrashing.
-        // Functions this large are the ones optimized once their profiles stop filling up, before
-        // all of their code has run (see shouldOptimizeNowFromBaseline), so they share the threshold.
-        auto isLargeNonGeneratorFunction = [&] {
-            return static_cast<int32_t>(baseline->bytecodeCost()) >= Options::valueProfileFillingRateMonitoringBytecodeCost()
-                && !isGeneratorOrAsyncFunctionBodyParseMode(baseline->unlinkedCodeBlock()->parseMode());
+        // was compiled, not that a speculation failed, and a reoptimization triggered from a Baseline
+        // loop after exits in the function's own code recompiles it with those exits and the loop's
+        // fresh Baseline profiles. Some of these exits come back on every compile, so the budget is
+        // what keeps such a function from thrashing.
+        bool isGeneratorBody = isGeneratorOrAsyncFunctionBodyParseMode(baseline->unlinkedCodeBlock()->parseMode());
+        auto isUncountableAfterExits = [&] {
+            // A generator body's loop runs only between resumptions, so its profiles at the loop
+            // trigger can still be missing cases that the back-off gives time to appear.
+            if (reason == Profiler::JettisonDueToBaselineLoopReoptimizationTrigger)
+                return hasOnlyExitedInOwnCode(isGeneratorBody ? OnlyCoverageExits::Yes : OnlyCoverageExits::No);
+            // Functions this large are the ones optimized once their profiles stop filling up, before
+            // all of their code has run (see shouldOptimizeNowFromBaseline).
+            if (reason == Profiler::JettisonDueToOSRExit && !isGeneratorBody
+                && static_cast<int32_t>(baseline->bytecodeCost()) >= Options::valueProfileFillingRateMonitoringBytecodeCost())
+                return hasOnlyExitedInOwnCode(OnlyCoverageExits::Yes);
+            return false;
         };
 
-        if ((reason == Profiler::JettisonDueToBaselineLoopReoptimizationTrigger || (reason == Profiler::JettisonDueToOSRExit && isLargeNonGeneratorFunction()))
-            && baseline->m_uncountedCoverageReoptimizations < maxUncountedReoptimizations
-            && hasOnlyExitedForInadequateCoverage()) {
-            baseline->m_uncountedCoverageReoptimizations++;
-            dataLogLnIf(Options::verboseOSR(), "Not counting reoptimization of ", *this, " because it only exited into code that had never run.");
+        if (baseline->m_uncountedExitReoptimizations < maxUncountedReoptimizations && isUncountableAfterExits()) {
+            baseline->m_uncountedExitReoptimizations++;
+            baseline->noteUncountedReoptimization();
+            dataLogLnIf(Options::verboseOSR(), "Not counting reoptimization of ", *this, " because its exits were all in its own code.");
         } else if (reason == Profiler::JettisonDueToUnprofiledWatchpoint && baseline->m_uncountedWatchpointReoptimizations < maxUncountedReoptimizations) {
             baseline->m_uncountedWatchpointReoptimizations++;
+            baseline->noteUncountedReoptimization();
             dataLogLnIf(Options::verboseOSR(), "Not counting reoptimization of ", *this, " because a watchpoint it relied on fired.");
         } else {
             baseline->countReoptimization();
             dataLogLnIf(DFG::shouldDumpDisassembly(), "    Did count reoptimization for ", *this);
         }
+    } else if (reason == Profiler::JettisonDueToSingletonInvalidation) {
+        baselineAlternative()->noteUncountedReoptimization();
+        dataLogLnIf(Options::verboseOSR(), "Not counting reoptimization of ", *this, " because a singleton it relied on was invalidated.");
     }
 #endif // ENABLE(DFG_JIT)
 
@@ -2510,7 +2522,7 @@ void CodeBlock::countReoptimization()
 unsigned CodeBlock::numberOfDFGCompiles()
 {
     ASSERT(JITCode::isBaselineCode(jitType()));
-    unsigned reoptimizations = m_reoptimizationRetryCounter + m_uncountedCoverageReoptimizations + m_uncountedWatchpointReoptimizations;
+    unsigned reoptimizations = m_reoptimizationRetryCounter + m_uncountedReoptimizations;
     if (Options::testTheFTL()) {
         if (m_didFailFTLCompilation)
             return 1000000;
@@ -2712,7 +2724,7 @@ void CodeBlock::forceOptimizationSlowPathConcurrently()
 }
 
 #if ENABLE(DFG_JIT)
-void CodeBlock::setOptimizationThresholdBasedOnCompilationResult(CompilationResult result)
+void CodeBlock::setOptimizationThresholdBasedOnCompilationResult(CompilationResult result, ReoptimizationMode mode)
 {
     JITType type = jitType();
     if (type != JITType::BaselineJIT) {
@@ -2750,7 +2762,10 @@ void CodeBlock::setOptimizationThresholdBasedOnCompilationResult(CompilationResu
         return;
     case CompilationResult::CompilationInvalidated:
         // Retry with exponential backoff.
-        countReoptimization();
+        if (mode == CountReoptimization)
+            countReoptimization();
+        else
+            noteUncountedReoptimization();
         optimizeAfterWarmUp();
         return;
     }
@@ -3149,7 +3164,7 @@ void CodeBlock::tallyFrequentExitSites()
     }
 }
 
-bool CodeBlock::hasOnlyExitedForInadequateCoverage()
+bool CodeBlock::hasOnlyExitedInOwnCode(OnlyCoverageExits onlyCoverageExits)
 {
     // Exiting into an inlined callee does not necessarily refresh the predictions the next
     // compile reads from that callee, so such an exit keeps the reoptimization counted.
@@ -3158,7 +3173,9 @@ bool CodeBlock::hasOnlyExitedForInadequateCoverage()
         if (!exitKindMayJettison(exit.m_kind))
             return true;
         sawExit = true;
-        return exit.m_kind == InadequateCoverage && !exit.m_codeOriginForExitProfile.inlineCallFrame();
+        if (onlyCoverageExits == OnlyCoverageExits::Yes && exit.m_kind != InadequateCoverage)
+            return false;
+        return !exit.m_codeOriginForExitProfile.inlineCallFrame();
     };
     switch (jitType()) {
     case JITType::DFGJIT: {

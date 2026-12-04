@@ -147,7 +147,7 @@
 #include "SpatialPortalController.h"
 #endif
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
 #include <WebKitAdditions/AXCustomColorModeController.h>
 #endif
 
@@ -2427,7 +2427,7 @@ void RenderLayerBacking::updateDirectlyCompositedBoxDecorations(PaintedContentsI
 
 GraphicsLayer* RenderLayerBacking::layerForContents() const
 {
-    if (!RenderLayerCompositor::isCompositedPlugin(renderer()))
+    if (!RenderLayerCompositor::isCompositedPlugin(protect(renderer())))
         return nullptr;
 
     RefPtr pluginViewBase = dynamicDowncast<PluginViewBase>(downcast<RenderEmbeddedObject>(renderer()).widget());
@@ -3987,12 +3987,12 @@ void RenderLayerBacking::updatePaintingPhases()
         if (m_scrolledContentsLayer)
             foregroundLayerPhases.add(GraphicsLayerPaintingPhase::OverflowContents);
 
-        m_foregroundLayer->setPaintingPhase(foregroundLayerPhases);
+        protect(m_foregroundLayer)->setPaintingPhase(foregroundLayerPhases);
         primaryLayerPhases.remove(GraphicsLayerPaintingPhase::Foreground);
     }
 
     if (m_backgroundLayer) {
-        m_backgroundLayer->setPaintingPhase(GraphicsLayerPaintingPhase::Background);
+        protect(m_backgroundLayer)->setPaintingPhase(GraphicsLayerPaintingPhase::Background);
         primaryLayerPhases.remove(GraphicsLayerPaintingPhase::Background);
     }
 
@@ -4000,13 +4000,13 @@ void RenderLayerBacking::updatePaintingPhases()
         OptionSet<GraphicsLayerPaintingPhase> scrolledContentLayerPhases = { GraphicsLayerPaintingPhase::OverflowContents, GraphicsLayerPaintingPhase::CompositedScroll };
         if (!m_foregroundLayer)
             scrolledContentLayerPhases.add(GraphicsLayerPaintingPhase::Foreground);
-        m_scrolledContentsLayer->setPaintingPhase(scrolledContentLayerPhases);
+        protect(m_scrolledContentsLayer)->setPaintingPhase(scrolledContentLayerPhases);
 
         primaryLayerPhases.remove(GraphicsLayerPaintingPhase::Foreground);
         primaryLayerPhases.add(GraphicsLayerPaintingPhase::CompositedScroll);
     }
 
-    m_graphicsLayer->setPaintingPhase(primaryLayerPhases);
+    protect(m_graphicsLayer)->setPaintingPhase(primaryLayerPhases);
 
     // Overlay segment layers paint the foreground of their flat-list range. The primary graphics layer
     // keeps the Foreground phase (it paints the primary segment). Each layer's content is scoped by limiting its range,
@@ -4110,7 +4110,7 @@ bool RenderLayerBacking::isSimpleContainerCompositingLayer(PaintedContentsInfo& 
     if (hasBackingSharingLayers())
         return false;
 
-    if (auto* replaced = dynamicDowncast<RenderReplaced>(renderer())) {
+    if (CheckedPtr replaced = dynamicDowncast<RenderReplaced>(renderer())) {
         if (replaced->paintsContent())
             return false;
     }
@@ -4322,7 +4322,7 @@ bool RenderLayerBacking::isDirectlyCompositedImage() const
         return false;
 #endif
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     // A directly composited image is never painted, so it could not be inverted.
     if (RefPtr styleImage = imageRenderer->imageResource().styleImage(); styleImage && AXCustomColorModeController::shouldForceInvertBitmapImage(*imageRenderer, *styleImage))
         return false;
@@ -4511,7 +4511,7 @@ LayoutRect RenderLayerBacking::contentsBox() const
 
     LayoutRect contentsRect;
 #if ENABLE(VIDEO)
-    if (auto* renderVideo = dynamicDowncast<RenderVideo>(*renderBox))
+    if (CheckedPtr renderVideo = dynamicDowncast<RenderVideo>(*renderBox))
         contentsRect = renderVideo->videoBox();
     else
 #endif
@@ -4687,7 +4687,7 @@ void RenderLayerBacking::setContentsNeedDisplay(GraphicsLayer::ShouldClipToLayer
 
     m_owningLayer.invalidateEventRegion(RenderLayer::EventRegionInvalidationReason::Paint);
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     // Without a controller no pass has run yet, and the first one will cover this repaint anyway.
     if (CheckedPtr controller = renderer().document().axCustomColorModeControllerIfExists())
         controller->setNeedsTextBackdropUpdate();
@@ -4737,7 +4737,7 @@ void RenderLayerBacking::setContentsNeedDisplayInRect(const LayoutRect& r, Graph
 
     m_owningLayer.invalidateEventRegion(RenderLayer::EventRegionInvalidationReason::Paint);
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     // Without a controller no pass has run yet, and the first one will cover this repaint anyway.
     if (CheckedPtr controller = renderer().document().axCustomColorModeControllerIfExists())
         controller->setNeedsTextBackdropUpdate();
@@ -5746,7 +5746,7 @@ void RenderLayerBacking::animationFinished(const String& animationName)
 
 void RenderLayerBacking::transformRelatedPropertyDidChange()
 {
-    m_graphicsLayer->transformRelatedPropertyDidChange();
+    protect(m_graphicsLayer)->transformRelatedPropertyDidChange();
 }
 
 void RenderLayerBacking::notifyAnimationStarted(const GraphicsLayer*, const String&, MonotonicTime)
@@ -5782,7 +5782,7 @@ bool RenderLayerBacking::setCompositedBounds(const LayoutRect& bounds)
 
 LayoutRect RenderLayerBacking::compositedBoundsIncludingMargin() const
 {
-    auto* tiledBacking = this->tiledBacking();
+    CheckedPtr tiledBacking = this->tiledBacking();
     if (!tiledBacking || !tiledBacking->hasMargins())
         return compositedBounds();
 
@@ -5859,11 +5859,12 @@ AnimatedProperty RenderLayerBacking::cssToGraphicsLayerProperty(CSSPropertyID cs
 
 CompositingLayerType RenderLayerBacking::compositingLayerType() const
 {
-    if (m_graphicsLayer->usesContentsLayer())
+    RefPtr graphicsLayer = m_graphicsLayer;
+    if (graphicsLayer->usesContentsLayer())
         return MediaCompositingLayer;
 
-    if (m_graphicsLayer->drawsContent())
-        return m_graphicsLayer->tiledBacking() ? TiledCompositingLayer : NormalCompositingLayer;
+    if (graphicsLayer->drawsContent())
+        return graphicsLayer->tiledBacking() ? TiledCompositingLayer : NormalCompositingLayer;
     
     return ContainerCompositingLayer;
 }

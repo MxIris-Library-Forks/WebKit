@@ -3621,7 +3621,7 @@ header: <WebCore/ImageTypes.h>
     float headroom;
 };
 
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
 [AdditionalEncoder=StreamConnectionEncoder] enum class WebCore::InvertContent : uint8_t {
     FromResource,
     No,
@@ -3635,7 +3635,7 @@ header: <WebCore/ImageTypes.h>
     WebCore::BlendMode blendMode();
     WebCore::ImageOrientation::Orientation orientation().orientation();
     WebCore::InterpolationQuality interpolationQuality();
-#if ENABLE(AX_CUSTOM_COLOR_MODE)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     WebCore::InvertContent invertContent();
 #endif
     WebCore::DrawsHDRContent drawsHDRContent();
@@ -7311,6 +7311,7 @@ header: <WebCore/TrackInfo.h>
     std::optional<uint8_t> reorderQueueMaxSize;
     std::optional<WebCore::VideoPixelFormat> pixelFormat;
     bool hasSeparateAlphaStream;
+    std::optional<WebCore::AlphaPremultiplication> alphaChannelMode;
 
 #if PLATFORM(VISION)
     std::optional<WebCore::ImmersiveVideoMetadata> immersiveVideoMetadata;

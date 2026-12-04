@@ -142,8 +142,6 @@ public:
     WTF_EXPORT_PRIVATE SWIFT_UNSAFE RetainPtr<NSString> createNSStringWithoutCopying() const;
 #endif
 
-    WTF_EXPORT_PRIVATE ASCIICString ascii() const;
-
     template<size_t N>
     class UpconvertedCharactersWithSize;
     using UpconvertedCharacters = UpconvertedCharactersWithSize<32>;
@@ -325,6 +323,8 @@ WTF_EXPORT_PRIVATE UTF8CString makeUTF8CString(StringView, ConversionMode = Conv
 WTF_EXPORT_PRIVATE UTF8CString makeUTF8CString(std::span<const Latin1Character>);
 WTF_EXPORT_PRIVATE UTF8CString makeUTF8CString(std::span<const char16_t>, ConversionMode = ConversionMode::Lenient);
 
+WTF_EXPORT_PRIVATE ASCIICString makeLossyASCIICString(StringView);
+
 template<typename Func>
 std::expected<std::invoke_result_t<Func, std::span<const char8_t>>, UTF8ConversionError> tryGetUTF8(NOESCAPE const Func&, StringView, ConversionMode = ConversionMode::Lenient);
 template<typename Func>
@@ -345,8 +345,8 @@ struct StringViewWithUnderlyingString {
     WTF_DEPRECATED_MAKE_STRUCT_FAST_ALLOCATED(StringViewWithUnderlyingString);
     StringViewWithUnderlyingString() = default;
 
-    StringViewWithUnderlyingString(StringView passedView, String passedUnderlyingString)
-        : underlyingString(WTF::move(passedUnderlyingString))
+    StringViewWithUnderlyingString(StringView passedView, const String& passedUnderlyingString)
+        : underlyingString(passedUnderlyingString)
         , view(WTF::move(passedView))
     { }
 
@@ -1688,6 +1688,7 @@ using WTF::convertToUTF8;
 using WTF::tryGetUTF8;
 using WTF::makeUTF8CString;
 using WTF::tryMakeUTF8CString;
+using WTF::makeLossyASCIICString;
 using WTF::nullStringView;
 using WTF::emptyStringView;
 using WTF::codePointCompare;

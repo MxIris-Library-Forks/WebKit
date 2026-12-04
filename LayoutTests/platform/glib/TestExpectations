@@ -3112,6 +3112,8 @@ webkit.org/b/214029 imported/w3c/web-platform-tests/html/semantics/embedded-cont
 
 webkit.org/b/214125 imported/w3c/web-platform-tests/html/rendering/widgets/select-wrap-no-spill.optional.html [ Failure ]
 imported/w3c/web-platform-tests/html/rendering/widgets/button-layout/propagate-text-decoration.html [ ImageOnlyFailure ]
+webkit.org/b/317093 imported/w3c/web-platform-tests/html/rendering/widgets/appearance/appearance-animation-002.html [ ImageOnlyFailure ]
+webkit.org/b/317093 imported/w3c/web-platform-tests/html/rendering/widgets/appearance/appearance-transition-003.html [ ImageOnlyFailure ]
 
 # GTK/WPE fail newly added WPT `meter` element test cases.
 imported/w3c/web-platform-tests/html/semantics/forms/the-meter-element/meter-appearance-none-even-less-good-value-rendering.html [ ImageOnlyFailure ]
@@ -4652,6 +4654,7 @@ webkit.org/b/144864 fast/events/clear-drag-state.html [ Failure ]
 webkit.org/b/157179 fast/events/before-input-events-prevent-drag-and-drop.html [ Failure ]
 webkit.org/b/157179 fast/events/bogus-dropEffect-effectAllowed.html [ Failure ]
 webkit.org/b/157179 fast/events/drag-and-drop-autoscroll.html [ Failure ]
+webkit.org/b/157179 fast/events/drag-and-drop-effectAllowed-dropEffect.html [ Failure ]
 webkit.org/b/157179 fast/events/drag-and-drop-fire-drag-dragover.html [ Failure ]
 webkit.org/b/157179 fast/events/drag-and-drop.html [ Failure ]
 webkit.org/b/157179 fast/events/draggable-div-customdata.html [ Failure ]
@@ -5301,10 +5304,19 @@ webkit.org/b/297001 http/tests/local/blob/navigate-blob.html [ Crash Failure Pas
 webkit.org/b/332135 [ Debug ] inspector/layers/layerTreeDidChange.html [ Failure Pass ]
 
 webkit.org/b/332823 ipc/serialized-type-info.html [ Failure ]
+webkit.org/b/333698 http/wpt/webcodecs/videoDecoder-hevc-alpha.html [ Failure ]
 webkit.org/b/332824 http/wpt/webcodecs/videoEncoder-high-bit-depth.html [ Failure ]
 webkit.org/b/332825 imported/w3c/web-platform-tests/scroll-animations/crashtests/viewport-100vh.html [ Crash Pass ]
 
 webkit.org/b/329970 [ Debug ] media/video-orientation.html [ Failure Pass ]
+
+webkit.org/b/329532 imported/w3c/web-platform-tests/html/canvas/element/manual/draw-element-image/moved-nested-content-drawable-canvas.tentative.html [ Crash Pass ]
+webkit.org/b/329532 imported/w3c/web-platform-tests/html/canvas/element/manual/draw-element-image/moved-webgl-canvas.tentative.html [ Crash Pass ]
+webkit.org/b/333729 webaudio/audioworklet-bad-array-type.html [ Pass Crash ]
+webkit.org/b/334135 [ x86_64 ] webaudio/crashtest/audioworklet-register-processor-after-gc-crash.html [ Crash Pass ]
+webkit.org/b/334136 webrtc/h264-baseline.html [ Failure Pass Slow ]
+webkit.org/b/334136 webrtc/h264-high.html [ Failure Pass Slow ]
+webkit.org/b/334137 webrtc/disable-encryption.html [ Pass Timeout ]
 
 # End: Common failures between GTK and WPE.
 

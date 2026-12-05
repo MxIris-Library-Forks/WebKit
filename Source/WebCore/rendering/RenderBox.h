@@ -42,6 +42,7 @@ class LocalFrameView;
 class RenderBlockFlow;
 class RenderBoxFragmentInfo;
 class RenderFragmentContainer;
+class RenderHTMLCanvas;
 class PositionedLayoutConstraints;
 struct PaintInfo;
 struct RenderBoxOverridingSizes;
@@ -498,9 +499,6 @@ public:
     inline bool backgroundIsKnownToBeObscured(const LayoutPoint& paintOffset);
     NODELETE void invalidateAncestorBackgroundObscurationStatus();
 
-    bool hitTestVisualOverflow(const HitTestLocation&, const LayoutPoint& accumulatedOffset) const;
-    bool hitTestClipPath(const HitTestLocation&, const LayoutPoint& accumulatedOffset) const;
-    bool hitTestBorderRadius(const HitTestLocation&, const LayoutPoint& accumulatedOffset) const;
     PositionWithAffinity positionForPoint(const LayoutPoint&, HitTestSource, const RenderFragmentContainer*) override;
 
     Vector<FloatRect> localBorderBoxRects() const override;
@@ -602,6 +600,11 @@ public:
 
     inline bool isColumnSpanner() const;
 
+    inline bool isCanvasDrawable() const; // Defined in RenderBoxInlines.h.
+    inline bool isInsideDrawableCanvas() const; // Defined in RenderBoxInlines.h.
+    inline bool isCanvasDrawableIntoCanvas(const RenderHTMLCanvas&) const; // Defined in RenderBoxInlines.h.
+    RenderHTMLCanvas* drawableCanvas() const;
+
     void applyTransform(TransformationMatrix&, const Style::ComputedStyle&, const FloatRect& boundingBox, OptionSet<Style::TransformResolverOption>) const override;
     NODELETE static bool computeHasTransformRelatedProperty(const RenderBox&, const Style::ComputedStyle&);
     static bool computeHasNonVisibleOverflow(const RenderBox&, const Style::ComputedStyle&);
@@ -628,8 +631,6 @@ protected:
     bool getBackgroundPaintedExtent(const LayoutPoint& paintOffset, LayoutRect&) const;
     virtual bool foregroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect, unsigned maxDepthToTest) const;
     virtual bool computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset);
-
-    void clipToContentBoxShape(GraphicsContext&, const LayoutPoint&, float deviceScaleFactor) const;
 
     void computeOutOfFlowPositionedLogicalWidth(LogicalExtentComputedValues&) const;
 

@@ -81,6 +81,7 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
 #include "LLIntThunks.h"
 #include "MaxFrameExtentForSlowPathCall.h"
 #include "MicrotaskCall.h"
+#include "ParseInt.h"
 #include "ProbeContext.h"
 #include "ProxyObject.h"
 #include "RegExpObject.h"
@@ -3762,6 +3763,53 @@ void SpeculativeJIT::compileCheckTypeInfoFlags(Node* node)
     speculationCheck(BadTypeInfoFlags, JSValueSource(), nullptr, branchTest8(Zero, Address(baseGPR, JSCell::typeInfoFlagsOffset()), TrustedImm32(node->typeInfoOperand())));
 
     noResult(node);
+}
+
+void SpeculativeJIT::compileToNumberString(Node* node)
+{
+    SpeculateCellOperand argument(this, node->child1());
+    GPRTemporary result(this);
+    GPRTemporary data(this);
+    GPRTemporary length(this);
+    GPRTemporary index(this);
+    GPRTemporary character(this);
+
+    GPRReg argumentGPR = argument.gpr();
+    GPRReg resultGPR = result.gpr();
+    GPRReg dataGPR = data.gpr();
+    GPRReg lengthGPR = length.gpr();
+    GPRReg indexGPR = index.gpr();
+    GPRReg characterGPR = character.gpr();
+
+    speculateString(node->child1(), argumentGPR);
+
+    JumpList slowCases;
+
+    loadPtr(Address(argumentGPR, JSString::offsetOfValue()), dataGPR);
+    if (canBeRope(node->child1()))
+        slowCases.append(branchIfRopeStringImpl(dataGPR));
+    load32(Address(dataGPR, StringImpl::lengthMemoryOffset()), lengthGPR);
+    sub32(lengthGPR, TrustedImm32(1), characterGPR);
+    slowCases.append(branch32(AboveOrEqual, characterGPR, TrustedImm32(numberOfDigitsForSafeInt32)));
+    slowCases.append(branchTest32(Zero, Address(dataGPR, StringImpl::flagsOffset()), TrustedImm32(StringImpl::flagIs8Bit())));
+    loadPtr(Address(dataGPR, StringImpl::dataOffset()), dataGPR);
+    move(TrustedImm32(0), indexGPR);
+    move(TrustedImm32(0), resultGPR);
+
+    Label loop = label();
+    load8(BaseIndex(dataGPR, indexGPR, TimesOne), characterGPR);
+    sub32(TrustedImm32('0'), characterGPR);
+    Jump notDigit = branch32(Above, characterGPR, TrustedImm32(9));
+    mul32(TrustedImm32(10), resultGPR, resultGPR);
+    add32(characterGPR, resultGPR);
+    add32(TrustedImm32(1), indexGPR);
+    branch32(NotEqual, indexGPR, lengthGPR).linkTo(loop, this);
+    boxInt32(resultGPR, resultGPR);
+
+    addSlowPathGenerator(slowPathCall(notDigit, this, operationToNumberStringAfterInteger, resultGPR, LinkableConstant::globalObject(*this, node), argumentGPR, indexGPR, resultGPR));
+    addSlowPathGenerator(slowPathCall(slowCases, this, operationToNumberString, resultGPR, LinkableConstant::globalObject(*this, node), argumentGPR));
+
+    jsValueResult(resultGPR, node);
 }
 
 void SpeculativeJIT::compileParseInt(Node* node)
@@ -13374,19 +13422,12 @@ void SpeculativeJIT::compilePutGlobalVariable(Node* node)
 {
     if (node->child2().useKind() == DoubleRepUse) {
         SpeculateDoubleOperand value(this, node->child2());
-        FPRTemporary scratch1(this);
         FPRTemporary result(this);
 
         FPRReg valueFPR = value.fpr();
-        FPRReg scratch1FPR = scratch1.fpr();
         FPRReg resultFPR = result.fpr();
 
-        if (m_state.forNode(node->child2()).couldBeType(SpecDoubleImpureNaN))
-            purifyNaN(valueFPR, scratch1FPR);
-        else
-            moveDouble(valueFPR, scratch1FPR);
-
-        boxDoubleAsDouble(scratch1FPR, resultFPR);
+        boxDoubleAsDouble(node->child2(), valueFPR, resultFPR);
         storeDouble(resultFPR, TrustedImmPtr(node->variablePointer()));
         noResult(node);
         return;
@@ -13456,20 +13497,13 @@ void SpeculativeJIT::compilePutClosureVar(Node* node)
     if (node->child2().useKind() == DoubleRepUse) {
         SpeculateCellOperand base(this, node->child1());
         SpeculateDoubleOperand value(this, node->child2());
-        FPRTemporary scratch1(this);
         FPRTemporary result(this);
 
         GPRReg baseGPR = base.gpr();
         FPRReg valueFPR = value.fpr();
-        FPRReg scratch1FPR = scratch1.fpr();
         FPRReg resultFPR = result.fpr();
 
-        if (m_state.forNode(node->child2()).couldBeType(SpecDoubleImpureNaN))
-            purifyNaN(valueFPR, scratch1FPR);
-        else
-            moveDouble(valueFPR, scratch1FPR);
-
-        boxDoubleAsDouble(scratch1FPR, resultFPR);
+        boxDoubleAsDouble(node->child2(), valueFPR, resultFPR);
         storeDouble(resultFPR, Address(baseGPR, JSLexicalEnvironment::offsetOfVariable(node->scopeOffset())));
         noResult(node);
         return;
@@ -13525,20 +13559,13 @@ void SpeculativeJIT::compilePutInternalField(Node* node)
     if (node->child2().useKind() == DoubleRepUse) {
         SpeculateCellOperand base(this, node->child1());
         SpeculateDoubleOperand value(this, node->child2());
-        FPRTemporary scratch1(this);
         FPRTemporary result(this);
 
         GPRReg baseGPR = base.gpr();
         FPRReg valueFPR = value.fpr();
-        FPRReg scratch1FPR = scratch1.fpr();
         FPRReg resultFPR = result.fpr();
 
-        if (m_state.forNode(node->child2()).couldBeType(SpecDoubleImpureNaN))
-            purifyNaN(valueFPR, scratch1FPR);
-        else
-            moveDouble(valueFPR, scratch1FPR);
-
-        boxDoubleAsDouble(scratch1FPR, resultFPR);
+        boxDoubleAsDouble(node->child2(), valueFPR, resultFPR);
         jitAssertGeneratorFrameSlotInBounds(baseGPR, node->internalFieldIndex());
         storeDouble(resultFPR, Address(baseGPR, fieldOffset));
         noResult(node);
@@ -15285,22 +15312,15 @@ void SpeculativeJIT::compilePutByOffset(Node* node)
     if (node->child3().useKind() == DoubleRepUse) {
         StorageOperand storage(this, node->child1());
         SpeculateDoubleOperand value(this, node->child3());
-        FPRTemporary scratch1(this);
         FPRTemporary result(this);
 
         GPRReg storageGPR = storage.gpr();
         FPRReg valueFPR = value.fpr();
-        FPRReg scratch1FPR = scratch1.fpr();
         FPRReg resultFPR = result.fpr();
 
         speculate(node, node->child2());
 
-        if (m_state.forNode(node->child3()).couldBeType(SpecDoubleImpureNaN))
-            purifyNaN(valueFPR, scratch1FPR);
-        else
-            moveDouble(valueFPR, scratch1FPR);
-
-        boxDoubleAsDouble(scratch1FPR, resultFPR);
+        boxDoubleAsDouble(node->child3(), valueFPR, resultFPR);
         storeDouble(resultFPR, Address(storageGPR, offsetRelativeToBase(storageAccessData.offset)));
         noResult(node);
         return;

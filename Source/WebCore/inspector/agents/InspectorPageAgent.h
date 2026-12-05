@@ -106,6 +106,7 @@ public:
     void domContentEventFired(LocalFrame&);
     void loadEventFired(LocalFrame&);
     void frameNavigated(LocalFrame&);
+    void frameAttached(LocalFrame&);
     void frameDetached(LocalFrame&);
     void loaderDetachedFromFrame(DocumentLoader&);
     void accessibilitySettingsDidChange();
@@ -120,8 +121,6 @@ public:
     void didLayout();
     void didScroll();
     void didRecalculateStyle();
-
-    const String& bootstrapScript() const LIFETIME_BOUND { return m_bootstrapScript; }
 
     Frame* frameForId(const Inspector::Protocol::Network::FrameId&);
     WEBCORE_EXPORT String frameId(Frame*);

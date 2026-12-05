@@ -8824,6 +8824,118 @@ TEST(SiteIsolation, GoBackWithCrossSiteRedirect)
     EXPECT_WK_STREQ("back_forward", [webView objectByEvaluatingJavaScript:@"performance.getEntriesByType('navigation')[0].type"]);
 }
 
+TEST(SiteIsolation, IframeGoBackWithCrossSiteRedirect)
+{
+    unsigned redirectPathLoadCount = 0;
+    HTTPServer server(HTTPServer::UseCoroutines::Yes, [&](Connection connection) -> ConnectionTask {
+        while (true) {
+            auto request = co_await connection.awaitableReceiveHTTPRequest();
+            auto path = HTTPServer::parsePath(request);
+            if (path == "/main"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<iframe src='https://example.com/redirect'></iframe><iframe src='https://example.com/sibling'></iframe>"_s).serialize());
+                continue;
+            }
+            if (path == "/redirect"_s && !redirectPathLoadCount++) {
+                co_await connection.awaitableSend(HTTPResponse({ { "Content-Type"_s, "text/html"_s }, { "Cache-Control"_s, "no-store"_s } }, "<script>alert('ready')</script>"_s).serialize());
+                continue;
+            }
+            if (path == "/redirect"_s) {
+                co_await connection.awaitableSend(HTTPResponse(302, { { "Location"_s, "https://webkit.org/final"_s } }, "redirecting..."_s).serialize());
+                continue;
+            }
+            if (path == "/sibling"_s) {
+                co_await connection.awaitableSend(HTTPResponse("sibling"_s).serialize());
+                continue;
+            }
+            if (path == "/other"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<script>alert('other')</script>"_s).serialize());
+                continue;
+            }
+            if (path == "/final"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<script>alert(location.href + ' ' + origin)</script>"_s).serialize());
+                continue;
+            }
+            EXPECT_FALSE(true);
+        }
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithoutSharedProcess(server);
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://a.com/main"]]];
+    EXPECT_WK_STREQ("ready", [webView _test_waitForAlert]);
+    [navigationDelegate waitForDidFinishNavigation];
+    checkFrameTreesInProcesses(webView.get(), {
+        { "https://a.com"_s, { { RemoteFrame }, { RemoteFrame } } },
+        { RemoteFrame, { { "https://example.com"_s }, { "https://example.com"_s } } }
+    });
+
+    [webView evaluateJavaScript:@"location.href = '/other'" inFrame:[webView firstChildFrame] completionHandler:nil];
+    EXPECT_WK_STREQ("other", [webView _test_waitForAlert]);
+    [webView goBack];
+    EXPECT_WK_STREQ("https://webkit.org/final https://webkit.org", [webView _test_waitForAlert]);
+
+    checkFrameTreesInProcesses(webView.get(), {
+        { "https://a.com"_s, { { RemoteFrame }, { RemoteFrame } } },
+        { RemoteFrame, { { "https://webkit.org"_s }, { RemoteFrame } } },
+        { RemoteFrame, { { RemoteFrame }, { "https://example.com"_s } } }
+    });
+    EXPECT_NE([webView firstChildFrame]._processIdentifier, [webView secondChildFrame]._processIdentifier);
+    EXPECT_EQ(redirectPathLoadCount, 2u);
+}
+
+TEST(SiteIsolation, IframeSameSiteRedirectToDocumentIsolationPolicyAfterSessionRestoreToNewWebView)
+{
+    unsigned redirectPathLoadCount = 0;
+    HTTPServer server(HTTPServer::UseCoroutines::Yes, [&](Connection connection) -> ConnectionTask {
+        while (true) {
+            auto request = co_await connection.awaitableReceiveHTTPRequest();
+            auto path = HTTPServer::parsePath(request);
+            if (path == "/main"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<iframe src='https://example.com/redirect'></iframe><iframe src='https://example.com/sibling'></iframe>"_s).serialize());
+                continue;
+            }
+            if (path == "/redirect"_s && !redirectPathLoadCount++) {
+                co_await connection.awaitableSend(HTTPResponse({ { "Content-Type"_s, "text/html"_s }, { "Cache-Control"_s, "no-store"_s } }, "<script>alert('ready')</script>"_s).serialize());
+                continue;
+            }
+            if (path == "/redirect"_s) {
+                co_await connection.awaitableSend(HTTPResponse(302, { { "Location"_s, "https://www.example.com/final"_s } }, "redirecting..."_s).serialize());
+                continue;
+            }
+            if (path == "/sibling"_s) {
+                co_await connection.awaitableSend(HTTPResponse("sibling"_s).serialize());
+                continue;
+            }
+            if (path == "/final"_s) {
+                co_await connection.awaitableSend(documentIsolationPolicyResponse("<script>alert(location.href + ' ' + origin)</script>"_s).serialize());
+                continue;
+            }
+            EXPECT_FALSE(true);
+        }
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto createWebView = [&] {
+        RetainPtr configuration = server.httpsProxyConfiguration();
+        setFeatureEnabled(configuration.get(), @"DocumentIsolationPolicyEnabled", true);
+        disableSharedProcess(configuration.get());
+        return siteIsolatedViewAndDelegate(configuration);
+    };
+    auto [webView, navigationDelegate] = createWebView();
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://a.com/main"]]];
+    EXPECT_WK_STREQ("ready", [webView _test_waitForAlert]);
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr sessionState = [webView _sessionState];
+    auto [newWebView, newNavigationDelegate] = createWebView();
+    [newWebView _restoreSessionState:sessionState.get() andNavigate:YES];
+    EXPECT_WK_STREQ("https://www.example.com/final https://www.example.com", [newWebView _test_waitForAlert]);
+    [newNavigationDelegate waitForDidFinishNavigation];
+
+    EXPECT_WK_STREQ("https://www.example.com/final", [newWebView objectByEvaluatingJavaScript:@"location.href" inFrame:[newWebView firstChildFrame]]);
+    EXPECT_NE([newWebView firstChildFrame]._processIdentifier, [newWebView secondChildFrame]._processIdentifier);
+    EXPECT_NE([newWebView firstChildFrame]._processIdentifier, [newWebView mainFrame].info._processIdentifier);
+    EXPECT_EQ(redirectPathLoadCount, 2u);
+}
+
 TEST(SiteIsolation, AdvancedPrivacyProtectionsHideScreenMetricsFromBindings)
 {
     auto frameHTML = [NSString stringWithContentsOfFile:[NSBundle.test_resourcesBundle pathForResource:@"simple" ofType:@"html"] encoding:NSUTF8StringEncoding error:NULL];
@@ -20365,6 +20477,31 @@ TEST(SiteIsolation, ProcessActivityGroup)
     Util::run(&finishedLoading);
 }
 
+#if PLATFORM(MAC) && USE(RUNNINGBOARD)
+TEST(SiteIsolation, ProcessActivityGroupFollowsMainFrameProcessSwap)
+{
+    HTTPServer server({
+        { "/example"_s, { "example"_s } },
+        { "/webkit"_s, { "webkit"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView setHidden:YES];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    pid_t firstProcess = [webView _webProcessIdentifier];
+
+    bool finishedLoading { false };
+    navigationDelegate.get().didFinishNavigation = makeBlockPtr([&](WKWebView *, WKNavigation *) {
+        EXPECT_NE([webView _webProcessIdentifier], firstProcess);
+        EXPECT_WK_STREQ("foreground", [webView _processAssertionTypeForTesting]);
+        finishedLoading = true;
+    }).get();
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://webkit.org/webkit"]]];
+    Util::run(&finishedLoading);
+}
+#endif
+
 TEST(SiteIsolation, OpenAboutBlankFromAboutBlank)
 {
     HTTPServer server({
@@ -25497,6 +25634,104 @@ TEST(SiteIsolation, InactiveSchedulingPolicyChangeAfterLoadApplies)
     }));
 }
 #endif
+
+#if PLATFORM(MAC) && USE(RUNNINGBOARD)
+TEST(SiteIsolation, TitleChangeActivityCoversIFrameProcess)
+{
+    HTTPServer server({
+        { "/example"_s, { "<title>first</title><iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "hi"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegateWithoutSharedProcess(server, CGRectMake(0, 0, 800, 600));
+
+    [webView setHidden:YES];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    pid_t iframeProcess = [webView firstChildFrame]._processIdentifier;
+    EXPECT_NE(iframeProcess, [webView _webProcessIdentifier]);
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![webView _processAssertionTypeForTestingInProcess:iframeProcess];
+    }));
+
+    unsigned titleCount = 0;
+    EXPECT_TRUE(Util::waitFor([&] {
+        if ([[webView _processAssertionTypeForTestingInProcess:iframeProcess] isEqualToString:@"background"])
+            return true;
+        [webView _evaluateJavaScriptWithoutUserGesture:[NSString stringWithFormat:@"document.title = 'title-%u'", ++titleCount] completionHandler:nil];
+        return false;
+    }));
+    EXPECT_WK_STREQ("background", [webView _processAssertionTypeForTesting]);
+
+    [webView evaluateJavaScript:@"let iframe = document.createElement('iframe'); iframe.src = 'https://apple.com/iframe'; document.body.appendChild(iframe);" completionHandler:nil];
+    pid_t secondIFrameProcess = 0;
+    EXPECT_TRUE(Util::waitFor([&] {
+        RetainPtr<NSArray<_WKFrameTreeNode *>> childFrames = [webView mainFrame].childFrames;
+        if (childFrames.get().count < 2)
+            return false;
+        secondIFrameProcess = childFrames.get()[1].info._processIdentifier;
+        return secondIFrameProcess && secondIFrameProcess != iframeProcess && secondIFrameProcess != [webView _webProcessIdentifier];
+    }));
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView _processAssertionTypeForTestingInProcess:secondIFrameProcess] isEqualToString:@"background"];
+    }));
+
+    // Wait for a separate hidden view to finish suspending so any transient load activities have expired.
+    auto [controlWebView, controlNavigationDelegate] = siteIsolatedViewAndDelegateWithoutSharedProcess(server, CGRectMake(0, 0, 800, 600));
+    [controlWebView setHidden:YES];
+    [controlWebView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://apple.com/iframe"]]];
+    [controlNavigationDelegate waitForDidFinishNavigation];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![controlWebView _processAssertionTypeForTesting];
+    }));
+    EXPECT_WK_STREQ("background", [webView _processAssertionTypeForTestingInProcess:secondIFrameProcess]);
+}
+#endif
+
+TEST(SiteIsolation, ActivityGroupLeavesProcessesOfBackForwardCachedPage)
+{
+    HTTPServer server({
+        { "/example"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "hi"_s } },
+        { "/apple"_s, { "apple"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    // The multi-process back/forward cache keeps the cached page's iframe process and its RemotePageProxy.
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    setFeatureEnabled(configuration.get(), @"MultiProcessBackForwardCacheEnabled", true);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    // The client navigation activity is taken only while the view is hidden.
+    [webView.get().configuration _setClientNavigationsRunAtForegroundPriority:YES];
+    [webView setHidden:YES];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    pid_t iframeProcess = [webView firstChildFrame]._processIdentifier;
+    EXPECT_NE(iframeProcess, [webView _webProcessIdentifier]);
+
+    // The client navigation's activity group starts on the first page's processes. When the page goes
+    // into the back/forward cache, its processes stop being targets of the group.
+    __block bool finishedLoading = false;
+    __block unsigned activityGroupSize = 0;
+    navigationDelegate.get().didFinishNavigation = ^(WKWebView *, WKNavigation *navigation) {
+        activityGroupSize = [navigation _processActivityGroupSizeForTesting];
+        finishedLoading = true;
+    };
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://apple.com/apple"]]];
+    Util::run(&finishedLoading);
+    EXPECT_NE(iframeProcess, [webView _webProcessIdentifier]);
+    EXPECT_EQ(activityGroupSize, 1u);
+
+    __block bool gotCachedURLs = false;
+    __block RetainPtr<NSArray<NSURL *>> cachedURLs;
+    [webView _topDocumentURLsInBackForwardCacheAtIndexForTesting:-1 completionHandler:^(NSArray<NSURL *> *urls) {
+        cachedURLs = urls;
+        gotCachedURLs = true;
+    }];
+    Util::run(&gotCachedURLs);
+    EXPECT_GT(cachedURLs.get().count, 0u);
+}
 
 } // namespace TestWebKitAPI
 

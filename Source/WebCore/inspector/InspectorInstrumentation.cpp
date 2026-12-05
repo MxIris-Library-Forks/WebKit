@@ -1045,6 +1045,12 @@ void InspectorInstrumentation::didFailLoadingImpl(InstrumentingAgents& instrumen
         consoleAgent->didFailLoading(requestId, error); // This should come AFTER resource notification, front-end relies on this.
 }
 
+void InspectorInstrumentation::didReceiveMainResourceErrorImpl(InstrumentingAgents& instrumentingAgents, LocalFrame& frame)
+{
+    if (CheckedPtr pageRuntimeAgent = instrumentingAgents.enabledPageRuntimeAgent())
+        pageRuntimeAgent->didReceiveMainResourceError(frame);
+}
+
 void InspectorInstrumentation::willLoadXHRSynchronouslyImpl(InstrumentingAgents& instrumentingAgents)
 {
     if (CheckedPtr networkAgent = instrumentingAgents.enabledNetworkAgent())
@@ -1094,6 +1100,12 @@ void InspectorInstrumentation::loadEventFiredImpl(InstrumentingAgents& instrumen
         pageProxy->loadEventFired(*frame);
     else if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
         pageAgent->loadEventFired(*frame);
+}
+
+void InspectorInstrumentation::frameAttachedImpl(InstrumentingAgents& instrumentingAgents, LocalFrame& frame)
+{
+    if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
+        pageAgent->frameAttached(frame);
 }
 
 void InspectorInstrumentation::frameDetachedFromParentImpl(InstrumentingAgents& instrumentingAgents, LocalFrame& frame)
@@ -1514,12 +1526,8 @@ void InspectorInstrumentation::didDispatchDOMStorageEventImpl(InstrumentingAgent
         domStorageAgent->didDispatchDOMStorageEvent(key, oldValue, newValue, storageType, securityOrigin);
 }
 
-String InspectorInstrumentation::bootstrapScriptImpl(InstrumentingAgents& instrumentingAgents)
+String InspectorInstrumentation::workerBootstrapScriptImpl(InstrumentingAgents& instrumentingAgents)
 {
-    if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
-        return pageAgent->bootstrapScript();
-    if (CheckedPtr pageProxy = instrumentingAgents.enabledPageProxy())
-        return pageProxy->bootstrapScriptToEvaluate(mainThreadNormalWorldSingleton());
     if (CheckedPtr workerAgent = instrumentingAgents.persistentWorkerAgent())
         return workerAgent->bootstrapScript();
     return { };

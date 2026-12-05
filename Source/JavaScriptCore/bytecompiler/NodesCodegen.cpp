@@ -1567,7 +1567,7 @@ RegisterID* BytecodeIntrinsicNode::emit_intrinsic_getByIdDirectPrivate(BytecodeG
     RefPtr<RegisterID> base = generator.emitNode(node);
     node = node->m_next;
     ASSERT(node->m_expr->isString());
-    SymbolImpl* symbol = generator.vm().propertyNames->builtinNames().lookUpPrivateName(String(static_cast<StringNode*>(node->m_expr)->value()));
+    SymbolImpl* symbol = generator.vm().lookUpPrivateName(String(static_cast<StringNode*>(node->m_expr)->value()));
     ASSERT(symbol);
     ASSERT(!node->m_next);
     return generator.emitDirectGetById(generator.finalDestination(dst), base.get(), generator.parserArena().identifierArena().makeIdentifier(generator.vm(), symbol));
@@ -1852,7 +1852,7 @@ RegisterID* BytecodeIntrinsicNode::emit_intrinsic_putByIdDirectPrivate(BytecodeG
     RefPtr<RegisterID> base = generator.emitNode(node);
     node = node->m_next;
     ASSERT(node->m_expr->isString());
-    SymbolImpl* symbol = generator.vm().propertyNames->builtinNames().lookUpPrivateName(String(static_cast<StringNode*>(node->m_expr)->value()));
+    SymbolImpl* symbol = generator.vm().lookUpPrivateName(String(static_cast<StringNode*>(node->m_expr)->value()));
     ASSERT(symbol);
     node = node->m_next;
     RefPtr<RegisterID> value = generator.emitNode(node);
@@ -5985,7 +5985,7 @@ void ArrayPatternNode::bindValue(BytecodeGenerator& generator, RegisterID* rhs) 
         RefPtr<RegisterID> iteratorSymbol = generator.emitGetById(generator.newTemporary(), iterable.get(), generator.propertyNames().iteratorSymbol.impl());
         CallArguments args(generator, nullptr, 0);
         generator.move(args.thisRegister(), iterable.get());
-        generator.emitIteratorOpen(iterator.get(), nextOrIndex.get(), iteratorSymbol.get(), args, this);
+        generator.emitIteratorOpen(iterator.get(), nextOrIndex.get(), iteratorSymbol.get(), args, this, /* isImmediatelyStepped */ false);
     }
 
     if (m_targetPatterns.isEmpty()) {

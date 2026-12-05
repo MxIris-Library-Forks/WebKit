@@ -346,6 +346,7 @@ public:
     bool isStandaloneServiceWorkerProcess() const { return isRunningServiceWorkers() && !pageCount(); }
     bool isRunningSharedWorkers() const { return !!m_sharedWorkerInformation; }
     bool isStandaloneSharedWorkerProcess() const { return isRunningSharedWorkers() && !pageCount(); }
+    bool hasSharedWorkerClientProcessWithPages() const;
     bool isRunningWorkers() const { return m_sharedWorkerInformation || m_serviceWorkerInformation; }
     std::optional<WebPageProxyIdentifier> remoteWorkerPageProxyID(RemoteWorkerType) const;
 
@@ -470,6 +471,7 @@ public:
 
     void setTaskNamePort(MachSendRight&&);
     const MachSendRight& taskNamePort() const LIFETIME_BOUND { return m_taskNamePort; }
+    void processIsReadyToExit();
 #endif
 
 #if PLATFORM(IOS_FAMILY) && ENABLE(UIPROCESS_PERIODIC_MEMORY_MONITOR)
@@ -822,7 +824,7 @@ private:
 
     void updateBackgroundResponsivenessTimer();
 
-    void processDidTerminateOrFailedToLaunch(ProcessTerminationReason);
+    void processDidTerminateOrFailedToLaunch(ProcessTerminationReason, ProcessID);
     Vector<PageProcessTermination> classifyAffectedPagesUponTermination() const;
 
     void didStartRunningProcess();
@@ -832,6 +834,7 @@ private:
     void didReceiveMessage(IPC::Connection&, IPC::Decoder&) override;
     void didReceiveSyncMessage(IPC::Connection&, IPC::Decoder&, UniqueRef<IPC::Encoder>&) override;
     void didClose(IPC::Connection&) final;
+    void didClose(IPC::Connection&, ProcessID);
     void didReceiveInvalidMessage(IPC::Connection&, IPC::MessageName, const Vector<uint32_t>& indicesOfObjectsFailingDecoding) override;
     bool dispatchMessage(IPC::Connection&, IPC::Decoder&);
     bool dispatchSyncMessage(IPC::Connection&, IPC::Decoder&, UniqueRef<IPC::Encoder>&);

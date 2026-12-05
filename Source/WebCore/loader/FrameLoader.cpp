@@ -4109,6 +4109,9 @@ void FrameLoader::receivedMainResourceError(const ResourceError& error, LoadWill
     }
     if (frame->page())
         checkLoadComplete(loadWillContinueInAnotherProcess);
+
+    if (loadWillContinueInAnotherProcess == LoadWillContinueInAnotherProcess::No)
+        InspectorInstrumentation::didReceiveMainResourceError(frame);
 }
 
 void FrameLoader::continueFragmentScrollAfterNavigationPolicy(const ResourceRequest& request, const SecurityOrigin* requesterOrigin, bool shouldContinue, NavigationHistoryBehavior historyHandling)
@@ -5286,9 +5289,6 @@ String FrameLoader::referrer() const
 
 void FrameLoader::dispatchDidClearWindowObjectsInAllWorlds()
 {
-    if (!protect(m_frame->script())->canExecuteScripts(ReasonForCallingCanExecuteScripts::NotAboutToExecuteScript))
-        return;
-
     Vector<Ref<DOMWrapperWorld>> worlds;
     ScriptController::getAllWorlds(worlds);
     for (auto& world : borrow(worlds))
@@ -5298,10 +5298,11 @@ void FrameLoader::dispatchDidClearWindowObjectsInAllWorlds()
 void FrameLoader::dispatchDidClearWindowObjectInWorld(DOMWrapperWorld& world)
 {
     Ref frame = m_frame.get();
-    if (!protect(frame->script())->canExecuteScripts(ReasonForCallingCanExecuteScripts::NotAboutToExecuteScript) || !protect(frame->windowProxy())->existingJSWindowProxy(world))
+    if (!protect(frame->windowProxy())->existingJSWindowProxy(world))
         return;
 
-    m_client->dispatchDidClearWindowObjectInWorld(world);
+    if (protect(frame->script())->canExecuteScripts(ReasonForCallingCanExecuteScripts::NotAboutToExecuteScript))
+        m_client->dispatchDidClearWindowObjectInWorld(world);
 
     if (RefPtr page = frame->page())
         page->inspectorController().didClearWindowObjectInWorld(frame, world);

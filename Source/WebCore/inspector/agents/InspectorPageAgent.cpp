@@ -557,7 +557,7 @@ Inspector::Protocol::ErrorStringOr<void> InspectorPageAgent::setCookie(Ref<JSON:
             continue;
         if (!RegistrableDomain(document->cookieURL()).matches(document->firstPartyForCookies()))
             continue;
-        page->cookieJar().setRawCookie(*document, cookie.value(), shouldPartitionCookie);
+        page->cookieJar().setRawCookie(*document, document->cookieURL(), cookie.value(), shouldPartitionCookie);
     }
 
     return { };
@@ -750,6 +750,15 @@ void InspectorPageAgent::loadEventFired(LocalFrame& frame)
 void InspectorPageAgent::frameNavigated(LocalFrame& frame)
 {
     m_frontendDispatcher->frameNavigated(buildObjectForFrame(&frame));
+}
+
+void InspectorPageAgent::frameAttached(LocalFrame& frame)
+{
+    if (m_inspectedPage->settings().siteIsolationEnabled())
+        return;
+
+    RefPtr parentFrame = frame.tree().parent();
+    m_frontendDispatcher->frameAttached(frameId(&frame), parentFrame ? frameId(parentFrame.get()) : String());
 }
 
 void InspectorPageAgent::frameDetached(LocalFrame& frame)

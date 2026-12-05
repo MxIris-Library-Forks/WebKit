@@ -299,6 +299,7 @@ enum class TextCheckingType : uint8_t;
 enum class TextGranularity : uint8_t;
 enum class TextIndicatorDismissalAnimation : uint8_t;
 enum class TextIndicatorLifetime : uint8_t;
+enum class TouchAction : uint8_t;
 enum class TrackingType : uint8_t;
 enum class UserInterfaceLayoutDirection : bool;
 enum class VideoFrameRotation : uint16_t;
@@ -1152,6 +1153,7 @@ public:
     String currentURL() const;
 
     NODELETE const WebCore::FloatBoxExtent& obscuredContentInsets() const LIFETIME_BOUND;
+    NODELETE WebCore::FloatBoxExtent obscuredContentInsetsCopy() const;
     void setObscuredContentInsets(const WebCore::FloatBoxExtent&);
 
 #if HAVE(NSREFRESHCONTROLLER)
@@ -1675,6 +1677,9 @@ public:
 
 #elif ENABLE(TOUCH_EVENTS)
     void handleTouchEvent(IPC::Connection*, Ref<NativeWebTouchEvent>&&);
+#endif
+#if ENABLE(COORDINATED_TOUCH_EVENTS)
+    OptionSet<WebCore::TouchAction> touchActionsForCurrentTouches() const;
 #endif
 
 #if PLATFORM(MAC)
@@ -2248,7 +2253,7 @@ public:
     void didHandleTapAsHover();
 #if HAVE(APPKIT_GESTURES_SUPPORT)
     void setHoverActivatedByClickBounds(std::optional<WebCore::IntRect>&&);
-    const std::optional<WebCore::IntRect>& hoverActivatedByClickBounds() const LIFETIME_BOUND { return m_hoverActivatedByClickBounds; }
+    std::optional<WebCore::IntRect> hoverActivatedByClickBounds() const { return m_hoverActivatedByClickBounds; }
 #endif
     void didCompleteSyntheticClick();
     void disableDoubleTapGesturesDuringTapIfNecessary(TapIdentifier);
@@ -3339,6 +3344,7 @@ public:
     void takeActivitiesOnRemotePage(RemotePageProxy&);
 
     void didCreateRemotePage(RemotePageProxy&);
+    void browsingContextGroupDidAddRemotePage();
     void willDestroyRemotePage(RemotePageProxy&);
 
     void stopAllURLSchemeTasks(WebProcessProxy* = nullptr);

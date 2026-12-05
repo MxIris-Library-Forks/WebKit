@@ -452,6 +452,28 @@ template<> struct TestArgumentCoder<WebCore::NotificationOptionsPayload> {
     }
 };
 
+template<> struct TestArgumentCoder<WebCore::NotificationData> {
+    static void encode(TestEncoder& encoder, const WebCore::NotificationData& data)
+    {
+        ASSERT(!data.contextIdentifier);
+        encoder << data.navigateURL;
+        encoder << data.title;
+        encoder << data.body;
+        encoder << data.iconURL;
+        encoder << data.tag;
+        encoder << data.language;
+        encoder << data.direction;
+        encoder << data.originString;
+        encoder << data.serviceWorkerRegistrationURL;
+        encoder << data.notificationID;
+        encoder << false; // contextIdentifier (std::nullopt)
+        encoder << data.sourceSession.toUInt64();
+        encoder << data.creationTime.secondsSinceEpoch().seconds();
+        encoder << data.data;
+        encoder << data.silent;
+    }
+};
+
 class WebPushXPCConnectionMessageSender {
 public:
     WebPushXPCConnectionMessageSender(xpc_connection_t connection)
@@ -1372,6 +1394,79 @@ public:
         TestWebKitAPI::Util::run(&gotNotificationClick);
     }
 
+    WebCore::NotificationData persistentNotificationData() const
+    {
+        WebCore::NotificationData notificationData;
+        notificationData.title = "Injected notification"_s;
+        notificationData.originString = m_origin;
+        notificationData.serviceWorkerRegistrationURL = URL { m_url.get() };
+        return notificationData;
+    }
+
+    void injectNotificationClick()
+    {
+        injectNotificationClick(persistentNotificationData());
+    }
+
+    void injectNotificationClick(const WebCore::NotificationData& notificationData)
+    {
+        // This process connects directly and has the inject entitlement, so webpushd identifies it by
+        // bundleIdentifierOverride rather than by the host app audit token.
+        auto configuration = defaultWebPushDaemonConfiguration();
+        configuration.bundleIdentifierOverride = "com.apple.WebKit.TestWebKitAPI"_s;
+        configuration.pushPartitionString = m_pushPartition;
+        configuration.dataStoreIdentifier = dataStoreIdentifier();
+        auto utilityConnection = createAndConfigureConnectionToService("org.webkit.webpushtestdaemon.service", WTF::move(configuration));
+        auto sender = WebPushXPCConnectionMessageSender { utilityConnection.get() };
+
+        __block bool webPushDaemonDone = false;
+        __block bool injected = false;
+        sender.sendWithAsyncReplyWithoutUsingIPCConnection(Messages::PushClientConnection::InjectNotificationClickForTesting(notificationData), ^(bool result) {
+            injected = result;
+            webPushDaemonDone = true;
+        });
+        TestWebKitAPI::Util::run(&webPushDaemonDone);
+        EXPECT_TRUE(injected);
+    }
+
+    NSUInteger receivedMessageCount(NSString *message)
+    {
+        NSUInteger count = 0;
+        for (NSString *receivedMessage in [m_testMessageHandler receivedMessages]) {
+            if ([receivedMessage isEqualToString:message])
+                ++count;
+        }
+        return count;
+    }
+
+    void processPendingWebPushWork()
+    {
+        __block bool done = false;
+        [m_dataStore _processPendingWebPushWorkWithCompletionHandler:^{
+            done = true;
+        }];
+        TestWebKitAPI::Util::run(&done);
+    }
+
+    // Registers for the given service worker messages, runs processPendingWebPushWork(), and returns whether all of them arrived.
+    bool processPendingWebPushWorkExpectingMessages(NSArray<NSString *> *messages)
+    {
+        RetainPtr<NSMutableSet<NSString *>> remaining = adoptNS([[NSMutableSet alloc] initWithArray:messages]);
+        for (NSString *message in messages) {
+            [m_testMessageHandler addMessage:message withHandler:^{
+                [remaining removeObject:message];
+            }];
+        }
+
+        processPendingWebPushWork();
+
+        bool gotAllMessages = TestWebKitAPI::Util::waitFor([&] {
+            return ![remaining count];
+        });
+        EXPECT_TRUE(gotAllMessages) << "Missing service worker messages: " << [[remaining description] UTF8String];
+        return gotAllMessages;
+    }
+
     void setITPTimeAdvance(unsigned daysToAdvance)
     {
         static constexpr Seconds days { 3600.0 * 24 };
@@ -2215,6 +2310,17 @@ public:
         TestWebKitAPI::Util::run(&webPushDaemonDone);
         return result;
     }
+
+    void setWebCenterNotificationsDisabled(const String& centerIdentifier, bool disabled)
+    {
+        auto connection = createAndConfigureConnectionToService("org.webkit.webpushtestdaemon.service");
+        auto sender = WebPushXPCConnectionMessageSender { connection.get() };
+        bool webPushDaemonDone = false;
+        sender.sendWithAsyncReplyWithoutUsingIPCConnection(Messages::PushClientConnection::SetWebCenterNotificationsDisabledForTesting(centerIdentifier, disabled), [&] {
+            webPushDaemonDone = true;
+        });
+        TestWebKitAPI::Util::run(&webPushDaemonDone);
+    }
 };
 
 TEST_F(WebPushDBuiltInWebCentersTest, ShowNotificationPostsToSiteWebCenter)
@@ -2228,7 +2334,7 @@ TEST_F(WebPushDBuiltInWebCentersTest, ShowNotificationPostsToSiteWebCenter)
 
     auto notifications = webCenterNotifications();
     ASSERT_EQ(notifications.size(), 1u);
-    EXPECT_WK_STREQ(notifications[0], "web.com.apple.WebKit.TestWebKitAPI.example.com|notification|example.com||headTruncateSubtitle|notificationData");
+    EXPECT_WK_STREQ(notifications[0], "web.com.apple.WebKit.TestWebKitAPI@example.com|notification|example.com||headTruncateSubtitle|notificationData");
 
     // A partitioned (Dock web app style) connection keeps today's behavior even when the data store opts in.
     auto& partitionedView = webViews().last();
@@ -2253,7 +2359,33 @@ TEST_F(WebPushDBuiltInWebCentersTest, ShowNotificationDropsOversizedNotification
 
     auto notifications = webCenterNotifications();
     ASSERT_EQ(notifications.size(), 1u);
-    EXPECT_WK_STREQ(notifications[0], "web.com.apple.WebKit.TestWebKitAPI.example.com|notification|example.com||headTruncateSubtitle|");
+    EXPECT_WK_STREQ(notifications[0], "web.com.apple.WebKit.TestWebKitAPI@example.com|notification|example.com||headTruncateSubtitle|");
+}
+
+TEST_F(WebPushDBuiltInWebCentersTest, ShowNotificationSkipsTurnedOffWebCenter)
+{
+    static constexpr auto centerIdentifier = "web.com.apple.WebKit.TestWebKitAPI@example.com"_s;
+    setWebCenterNotificationsDisabled(centerIdentifier, true);
+
+    auto& webView = webViews().first();
+    webView->subscribe();
+    webView->injectPushMessage(@{ });
+    RetainPtr message = webView->fetchPushMessage();
+    ASSERT_TRUE(message);
+    ASSERT_TRUE(webView->expectDecryptedMessage(@"null data", message.get()));
+
+    EXPECT_TRUE(webCenterNotifications().isEmpty());
+
+    setWebCenterNotificationsDisabled(centerIdentifier, false);
+
+    webView->injectPushMessage(@{ });
+    message = webView->fetchPushMessage();
+    ASSERT_TRUE(message);
+    ASSERT_TRUE(webView->expectDecryptedMessage(@"null data", message.get()));
+
+    auto notifications = webCenterNotifications();
+    ASSERT_EQ(notifications.size(), 1u);
+    EXPECT_WK_STREQ(notifications[0], "web.com.apple.WebKit.TestWebKitAPI@example.com|notification|example.com||headTruncateSubtitle|notificationData");
 }
 
 #endif // HAVE(FULL_FEATURED_USER_NOTIFICATIONS)
@@ -3264,6 +3396,26 @@ public:
     }
 };
 
+#if HAVE(FULL_FEATURED_USER_NOTIFICATIONS)
+TEST_F(WebPushDBuiltInWebCentersTest, DeclarativePushNotificationIsShownOnSiteWebCenter)
+{
+    auto& view = webViews().first();
+    view->subscribe();
+
+    // json40 is mutable; the service worker retitles the proposed notification "Gotcha!".
+    view->injectDeclarativePushMessage(json40);
+    RetainPtr message = view->fetchPushMessage();
+    ASSERT_TRUE(message);
+    view->processPushMessage(message.get());
+
+    // An opted-in browser data store shows the resulting notification on the site's web center, through webpushd.
+    // The app's delegate isn't asked to show it (the test delegate RELEASE_ASSERTs if it is).
+    auto notifications = webCenterNotifications();
+    ASSERT_EQ(notifications.size(), 1u);
+    EXPECT_TRUE(notifications[0].startsWith("web.com.apple.WebKit.TestWebKitAPI@example.com|Gotcha!|"_s));
+}
+#endif // HAVE(FULL_FEATURED_USER_NOTIFICATIONS)
+
 TEST_F(WebPushDPushNotificationEventTest, Basic)
 {
     prep();
@@ -3320,6 +3472,58 @@ TEST_F(WebPushDPushNotificationEventTest, Basic)
 }
 
 #endif // ENABLE(DECLARATIVE_WEB_PUSH)
+
+TEST_F(WebPushDTest, PendingNotificationClickIsProcessedByMatchingDataStore)
+{
+    for (auto& view : webViews()) {
+        view->subscribe();
+        EXPECT_TRUE(view->hasPushSubscription());
+    }
+
+    // Each view has its own (push partition, data store identifier) pair, so a click queued for one
+    // view's subscription set must only be delivered to that view's data store.
+    for (auto& target : webViews()) {
+        target->injectNotificationClick();
+
+        for (auto& other : webViews()) {
+            if (other.ptr() != target.ptr())
+                other->processPendingWebPushWork();
+        }
+
+        EXPECT_TRUE(target->processPendingWebPushWorkExpectingMessages(@[ @"Received: notificationclick" ]));
+    }
+
+    // Each view was the target once, so each service worker got exactly one click.
+    for (auto& view : webViews())
+        EXPECT_EQ(view->receivedMessageCount(@"Received: notificationclick"), 1u);
+}
+
+static WebCore::NotificationData roundTripThroughDictionary(const WebCore::NotificationData& notificationData)
+{
+    RetainPtr dictionary = retainPtr(notificationData.dictionaryRepresentation());
+    auto result = WebCore::NotificationData::fromDictionary(dictionary.get());
+    EXPECT_TRUE(result);
+    return result ? *result : WebCore::NotificationData { };
+}
+
+TEST_F(WebPushDTest, NotificationClicksRoundTrippedThroughUserInfoKeepPersistence)
+{
+    auto& view = webViews().first();
+    view->subscribe();
+
+    // webpushd rebuilds a clicked notification's NotificationData from the userInfo it posted it with
+    // (dictionaryRepresentation()), so persistence has to survive that round trip.
+    auto pageNotification = view->persistentNotificationData();
+    pageNotification.serviceWorkerRegistrationURL = { };
+    auto roundTrippedPageNotification = roundTripThroughDictionary(pageNotification);
+    EXPECT_FALSE(roundTrippedPageNotification.isPersistent());
+
+    // A click on a persistent notification still reaches the service worker.
+    auto roundTrippedPersistentNotification = roundTripThroughDictionary(view->persistentNotificationData());
+    EXPECT_TRUE(roundTrippedPersistentNotification.isPersistent());
+    view->injectNotificationClick(roundTrippedPersistentNotification);
+    EXPECT_TRUE(view->processPendingWebPushWorkExpectingMessages(@[ @"Received: notificationclick" ]));
+}
 
 } // namespace TestWebKitAPI
 

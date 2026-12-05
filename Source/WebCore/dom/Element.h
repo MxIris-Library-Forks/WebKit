@@ -784,6 +784,7 @@ public:
 
     inline bool hasID() const;
     inline bool hasClass() const;
+    NODELETE bool idOrClassMayNeedCaseFoldingUpdate() const;
     inline bool hasName() const;
     inline const SpaceSplitString& classNames() const;
     inline bool hasClassName(const AtomString& className) const;
@@ -904,6 +905,9 @@ public:
     NODELETE void clearLastRememberedLogicalWidth();
     void setLastRememberedLogicalHeight(LayoutUnit);
     NODELETE void clearLastRememberedLogicalHeight();
+
+    NODELETE std::optional<TransformationMatrix> canvasTransform() const;
+    void setCanvasTransform(const std::optional<TransformationMatrix>&);
 
     RefPtr<Element> findAnchorElementForLink(String& outAnchorName);
 

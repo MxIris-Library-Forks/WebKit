@@ -223,6 +223,7 @@ public:
     static void didReceiveData(LocalFrame*, ResourceLoaderIdentifier, const SharedBuffer*, int encodedDataLength);
     static void didFinishLoading(LocalFrame*, DocumentLoader*, ResourceLoaderIdentifier, const NetworkLoadMetrics&, ResourceLoader*);
     static void didFailLoading(LocalFrame*, DocumentLoader*, ResourceLoaderIdentifier, const ResourceError&, LoadWillContinueInAnotherProcess = LoadWillContinueInAnotherProcess::No);
+    static void didReceiveMainResourceError(LocalFrame&);
 
     static void willSendRequest(ServiceWorkerGlobalScope&, ResourceLoaderIdentifier, ResourceRequest&);
     static void didReceiveResourceResponse(ServiceWorkerGlobalScope&, ResourceLoaderIdentifier, const ResourceResponse&);
@@ -245,6 +246,7 @@ public:
     static void didReceiveScriptResponse(ScriptExecutionContext&, ResourceLoaderIdentifier);
     static void domContentLoadedEventFired(LocalFrame&);
     static void loadEventFired(LocalFrame*);
+    static void frameAttached(LocalFrame&);
     static void frameDetachedFromParent(LocalFrame&);
     static void didCommitLoad(LocalFrame&, DocumentLoader*);
     static void frameOwnerContentFrameChanged(Document&, HTMLFrameOwnerElement&);
@@ -308,7 +310,7 @@ public:
 
     static void didDispatchDOMStorageEvent(Page&, const String& key, const String& oldValue, const String& newValue, StorageType, const SecurityOrigin&);
 
-    static String bootstrapScript(ScriptExecutionContext&);
+    static String workerBootstrapScript(ScriptExecutionContext&);
     static bool shouldWaitForDebuggerOnStart(ScriptExecutionContext&);
     static void workerStarted(WorkerInspectorProxy&);
     static void workerTerminated(WorkerInspectorProxy&);
@@ -475,6 +477,7 @@ private:
     static void didReceiveDataImpl(InstrumentingAgents&, ResourceLoaderIdentifier, const SharedBuffer*, int encodedDataLength);
     static void didFinishLoadingImpl(InstrumentingAgents&, ResourceLoaderIdentifier, DocumentLoader*, const NetworkLoadMetrics&, ResourceLoader*);
     static void didFailLoadingImpl(InstrumentingAgents&, ResourceLoaderIdentifier, DocumentLoader*, const ResourceError&, LoadWillContinueInAnotherProcess);
+    static void didReceiveMainResourceErrorImpl(InstrumentingAgents&, LocalFrame&);
     static void willLoadXHRSynchronouslyImpl(InstrumentingAgents&);
     static void didLoadXHRSynchronouslyImpl(InstrumentingAgents&);
     static void scriptImportedImpl(InstrumentingAgents&, ResourceLoaderIdentifier, const String& sourceString);
@@ -482,6 +485,7 @@ private:
     static void didReceiveScriptResponseImpl(InstrumentingAgents&, ResourceLoaderIdentifier);
     static void domContentLoadedEventFiredImpl(InstrumentingAgents&, LocalFrame&);
     static void loadEventFiredImpl(InstrumentingAgents&, LocalFrame*);
+    static void frameAttachedImpl(InstrumentingAgents&, LocalFrame&);
     static void frameDetachedFromParentImpl(InstrumentingAgents&, LocalFrame&);
     static void didCommitLoadImpl(InstrumentingAgents&, LocalFrame&, DocumentLoader*);
     static void frameOwnerContentFrameChangedImpl(InstrumentingAgents&, HTMLFrameOwnerElement&);
@@ -533,7 +537,7 @@ private:
 
     static void didDispatchDOMStorageEventImpl(InstrumentingAgents&, Page&, const String& key, const String& oldValue, const String& newValue, StorageType, const SecurityOrigin&);
 
-    static String bootstrapScriptImpl(InstrumentingAgents&);
+    static String workerBootstrapScriptImpl(InstrumentingAgents&);
     static bool shouldWaitForDebuggerOnStartImpl(InstrumentingAgents&);
     static void workerStartedImpl(InstrumentingAgents&, WorkerInspectorProxy&);
     static void workerTerminatedImpl(InstrumentingAgents&, WorkerInspectorProxy&);
@@ -1211,6 +1215,12 @@ inline void InspectorInstrumentation::didFailLoading(LocalFrame* frame, Document
         didFailLoadingImpl(*agents, identifier, loader, error, loadWillContinueInAnotherProcess);
 }
 
+inline void InspectorInstrumentation::didReceiveMainResourceError(LocalFrame& frame)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(void());
+    didReceiveMainResourceErrorImpl(protect(instrumentingAgents(frame)), frame);
+}
+
 inline void InspectorInstrumentation::didFailLoading(ServiceWorkerGlobalScope& globalScope, ResourceLoaderIdentifier identifier, const ResourceError& error)
 {
     didFailLoadingImpl(protect(instrumentingAgents(globalScope)), identifier, nullptr, error, LoadWillContinueInAnotherProcess::No);
@@ -1280,6 +1290,12 @@ inline void InspectorInstrumentation::loadEventFired(LocalFrame* frame)
     FAST_RETURN_IF_NO_FRONTENDS(void());
     if (RefPtr agents = instrumentingAgents(frame))
         loadEventFiredImpl(*agents, frame);
+}
+
+inline void InspectorInstrumentation::frameAttached(LocalFrame& frame)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(void());
+    frameAttachedImpl(protect(instrumentingAgents(frame)), frame);
 }
 
 inline void InspectorInstrumentation::frameDetachedFromParent(LocalFrame& frame)
@@ -1391,11 +1407,11 @@ inline void InspectorInstrumentation::didDispatchDOMStorageEvent(Page& page, con
     didDispatchDOMStorageEventImpl(protect(instrumentingAgents(page)), page, key, oldValue, newValue, storageType, securityOrigin);
 }
 
-inline String InspectorInstrumentation::bootstrapScript(ScriptExecutionContext& context)
+inline String InspectorInstrumentation::workerBootstrapScript(ScriptExecutionContext& context)
 {
     FAST_RETURN_IF_NO_FRONTENDS(String());
     if (RefPtr agents = instrumentingAgents(context))
-        return bootstrapScriptImpl(*agents);
+        return workerBootstrapScriptImpl(*agents);
     return { };
 }
 

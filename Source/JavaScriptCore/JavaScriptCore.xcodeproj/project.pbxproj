@@ -1040,8 +1040,6 @@
 		52CD0F5E2242F569004A18A5 /* JavaScriptCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 932F5BD90822A1C700736975 /* JavaScriptCore.framework */; };
 		52CD0F682242F71C004A18A5 /* testdfg.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 52CD0F672242F71C004A18A5 /* testdfg.cpp */; };
 		52DD000826E039B90054E408 /* BaselineJITCode.h in Headers */ = {isa = PBXBuildFile; fileRef = 52DD000626E039B30054E408 /* BaselineJITCode.h */; };
-		52E65A1C27682760002B4C0A /* B3EstimateStaticExecutionCounts.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 52E65A1A27682760002B4C0A /* B3EstimateStaticExecutionCounts.cpp */; };
-		52E65A1E27682771002B4C0A /* B3EstimateStaticExecutionCounts.h in Headers */ = {isa = PBXBuildFile; fileRef = 52E65A1B27682760002B4C0A /* B3EstimateStaticExecutionCounts.h */; };
 		52EED7942492B870008F4C93 /* FunctionAllowlist.h in Headers */ = {isa = PBXBuildFile; fileRef = 52EED7932492B868008F4C93 /* FunctionAllowlist.h */; };
 		52F6C35E1E71EB080081F4CC /* WebAssemblyWrapperFunction.h in Headers */ = {isa = PBXBuildFile; fileRef = 52F6C35C1E71EB080081F4CC /* WebAssemblyWrapperFunction.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		52FDABC32788076B00C15B59 /* WasmIRGeneratorHelpers.h in Headers */ = {isa = PBXBuildFile; fileRef = 52FDABC22788076900C15B59 /* WasmIRGeneratorHelpers.h */; };
@@ -1533,10 +1531,14 @@
 		28284EA76865170F0026B8F3 /* MyaCommandModules.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6D6D716BFB8A947C9CE39D5F /* MyaCommandModules.cpp */; };
 		D8D6730BFD9EC310B7B0B811 /* MyaHistoryCommands.cpp in Sources */ = {isa = PBXBuildFile; fileRef = BDCC10B1BDB06AD2C6F025AD /* MyaHistoryCommands.cpp */; };
 		FCDFE2B7E8911FC917A656F9 /* MyaPrintCommands.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 820BCC355208B823748B3A38 /* MyaPrintCommands.cpp */; };
+		95CC5E15B7DF10E90ADEB5B7 /* MyaProcessCommands.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 034DF255D3FAC613359C3C73 /* MyaProcessCommands.cpp */; };
+		CD036C18905A0A436F585DA7 /* MyaShellCommands.cpp in Sources */ = {isa = PBXBuildFile; fileRef = AFEE981792A1FB60FDB92363 /* MyaShellCommands.cpp */; };
+		E0B0B6AEEACBC8510103DA43 /* MyaSnapshotCommands.cpp in Sources */ = {isa = PBXBuildFile; fileRef = EF1B7CEE5306FD27E7A7A042 /* MyaSnapshotCommands.cpp */; };
 		08197AD34E33DF805EFFBF90 /* MyaThreadCommands.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2E49AACA93F6B31FFAC8EF30 /* MyaThreadCommands.cpp */; };
 		31571CDC7E84838AA20C7AE8 /* MyaCommandRegistry.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E3EFACD1F2DF95E5A43C4A70 /* MyaCommandRegistry.cpp */; };
 		EE80DC6B311D958C68506306 /* MyaHistory.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 247B3A77EA235E1838E3F491 /* MyaHistory.cpp */; };
 		E3211AFE9902307E074F2943 /* MyaSession.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 211E32BFF4C752883A766F43 /* MyaSession.cpp */; };
+		41769CB82CBB5CBF52EAFD2C /* MyaShell.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6C2D90C87685652B269E0FD2 /* MyaShell.cpp */; };
 		ACB50B356C9AA8E90AA3DF50 /* JavaScriptCore.framework in Product Dependencies */ = {isa = PBXBuildFile; fileRef = 932F5BD90822A1C700736975 /* JavaScriptCore.framework */; };
 		D9BBE216687E30084BD44207 /* libedit.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D5D8AD00E0D0EBE00F9C692 /* libedit.dylib */; };
 		933040040E6A749400786E6A /* SmallStrings.h in Headers */ = {isa = PBXBuildFile; fileRef = 93303FEA0E6A72C000786E6A /* SmallStrings.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -4570,6 +4572,12 @@
 		BDCC10B1BDB06AD2C6F025AD /* MyaHistoryCommands.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaHistoryCommands.cpp; sourceTree = "<group>"; };
 		AEF9160BCD2C09DC431E7E1E /* MyaHistoryCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaHistoryCommands.h; sourceTree = "<group>"; };
 		820BCC355208B823748B3A38 /* MyaPrintCommands.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaPrintCommands.cpp; sourceTree = "<group>"; };
+		034DF255D3FAC613359C3C73 /* MyaProcessCommands.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaProcessCommands.cpp; sourceTree = "<group>"; };
+		B74163546849DBFA97E8BF2D /* MyaProcessCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaProcessCommands.h; sourceTree = "<group>"; };
+		AFEE981792A1FB60FDB92363 /* MyaShellCommands.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaShellCommands.cpp; sourceTree = "<group>"; };
+		3CFB372324C1A625AD74AC21 /* MyaShellCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaShellCommands.h; sourceTree = "<group>"; };
+		EF1B7CEE5306FD27E7A7A042 /* MyaSnapshotCommands.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaSnapshotCommands.cpp; sourceTree = "<group>"; };
+		66B7B6FB4D637E6EE67ECFB0 /* MyaSnapshotCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaSnapshotCommands.h; sourceTree = "<group>"; };
 		F36F0E3C736156E6D6BF8655 /* MyaPrintCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaPrintCommands.h; sourceTree = "<group>"; };
 		2E49AACA93F6B31FFAC8EF30 /* MyaThreadCommands.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaThreadCommands.cpp; sourceTree = "<group>"; };
 		C092B4CF8DA99D86C803FF5C /* MyaThreadCommands.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaThreadCommands.h; sourceTree = "<group>"; };
@@ -4578,6 +4586,8 @@
 		D4014B31D9D6062918BAFFE6 /* MyaFormat.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaFormat.h; sourceTree = "<group>"; };
 		211E32BFF4C752883A766F43 /* MyaSession.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaSession.cpp; sourceTree = "<group>"; };
 		70FA31FF82A2424CCFEFD280 /* MyaSession.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaSession.h; sourceTree = "<group>"; };
+		6C2D90C87685652B269E0FD2 /* MyaShell.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MyaShell.cpp; sourceTree = "<group>"; };
+		C6AB23FC7EDAE2FC1896F67A /* MyaShell.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MyaShell.h; sourceTree = "<group>"; };
 		4615E4662B5833FB001D4D53 /* WasmBBQJIT64.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WasmBBQJIT64.h; sourceTree = "<group>"; };
 		4615E4682B5833FB001D4D53 /* WasmBBQJIT64.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WasmBBQJIT64.cpp; sourceTree = "<group>"; };
 		4B78E098294427D2003C6682 /* B3SIMDValue.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = B3SIMDValue.cpp; path = b3/B3SIMDValue.cpp; sourceTree = "<group>"; };
@@ -4637,8 +4647,6 @@
 		52D1308F221CE03A009C836C /* foo.js */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.javascript; path = foo.js; sourceTree = "<group>"; };
 		52DD000626E039B30054E408 /* BaselineJITCode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BaselineJITCode.h; sourceTree = "<group>"; };
 		52DD000726E039B40054E408 /* BaselineJITCode.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = BaselineJITCode.cpp; sourceTree = "<group>"; };
-		52E65A1A27682760002B4C0A /* B3EstimateStaticExecutionCounts.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = B3EstimateStaticExecutionCounts.cpp; path = b3/B3EstimateStaticExecutionCounts.cpp; sourceTree = "<group>"; };
-		52E65A1B27682760002B4C0A /* B3EstimateStaticExecutionCounts.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = B3EstimateStaticExecutionCounts.h; path = b3/B3EstimateStaticExecutionCounts.h; sourceTree = "<group>"; };
 		52EED7922492B868008F4C93 /* FunctionAllowlist.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = FunctionAllowlist.cpp; sourceTree = "<group>"; };
 		52EED7932492B868008F4C93 /* FunctionAllowlist.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FunctionAllowlist.h; sourceTree = "<group>"; };
 		52F6C35B1E71EB080081F4CC /* WebAssemblyWrapperFunction.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = WebAssemblyWrapperFunction.cpp; path = js/WebAssemblyWrapperFunction.cpp; sourceTree = "<group>"; };
@@ -7038,6 +7046,8 @@
 				69532552F7D30BA9FE55AE5C /* MyaReadline.h */,
 				211E32BFF4C752883A766F43 /* MyaSession.cpp */,
 				70FA31FF82A2424CCFEFD280 /* MyaSession.h */,
+				6C2D90C87685652B269E0FD2 /* MyaShell.cpp */,
+				C6AB23FC7EDAE2FC1896F67A /* MyaShell.h */,
 			);
 			path = shell;
 			sourceTree = "<group>";
@@ -7051,6 +7061,12 @@
 				AEF9160BCD2C09DC431E7E1E /* MyaHistoryCommands.h */,
 				820BCC355208B823748B3A38 /* MyaPrintCommands.cpp */,
 				F36F0E3C736156E6D6BF8655 /* MyaPrintCommands.h */,
+				034DF255D3FAC613359C3C73 /* MyaProcessCommands.cpp */,
+				B74163546849DBFA97E8BF2D /* MyaProcessCommands.h */,
+				AFEE981792A1FB60FDB92363 /* MyaShellCommands.cpp */,
+				3CFB372324C1A625AD74AC21 /* MyaShellCommands.h */,
+				EF1B7CEE5306FD27E7A7A042 /* MyaSnapshotCommands.cpp */,
+				66B7B6FB4D637E6EE67ECFB0 /* MyaSnapshotCommands.h */,
 				2E49AACA93F6B31FFAC8EF30 /* MyaThreadCommands.cpp */,
 				C092B4CF8DA99D86C803FF5C /* MyaThreadCommands.h */,
 			);
@@ -7398,8 +7414,6 @@
 				BE117353BAB446559D01F3D2 /* B3EliminateWasmGCAllocations.h */,
 				0F5BF16E1F23A5A10029D91D /* B3EnsureLoopPreHeaders.cpp */,
 				0F5BF16F1F23A5A10029D91D /* B3EnsureLoopPreHeaders.h */,
-				52E65A1A27682760002B4C0A /* B3EstimateStaticExecutionCounts.cpp */,
-				52E65A1B27682760002B4C0A /* B3EstimateStaticExecutionCounts.h */,
 				5318045D22EAAF0F004A7342 /* B3ExtractValue.cpp */,
 				5318045B22EAAC4B004A7342 /* B3ExtractValue.h */,
 				0F6971E81D92F42100BA02A5 /* B3FenceValue.cpp */,
@@ -11568,7 +11582,6 @@
 				3395C70722555F6D00BDBFAD /* B3EliminateDeadCode.h in Headers */,
 				0378445DC7A9472E81DD9A6A /* B3EliminateWasmGCAllocations.h in Headers */,
 				0F5BF1711F23A5A10029D91D /* B3EnsureLoopPreHeaders.h in Headers */,
-				52E65A1E27682771002B4C0A /* B3EstimateStaticExecutionCounts.h in Headers */,
 				5318045C22EAAC4B004A7342 /* B3ExtractValue.h in Headers */,
 				0F6971EA1D92F42400BA02A5 /* B3FenceValue.h in Headers */,
 				0F6B8AE51C4EFE1700969052 /* B3FixSSA.h in Headers */,
@@ -14538,7 +14551,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				E392E6F824D25FA600B20767 /* B3BottomTupleValue.cpp in Sources */,
-				52E65A1C27682760002B4C0A /* B3EstimateStaticExecutionCounts.cpp in Sources */,
 				0FEC85AF1BDB5D5E0080FF74 /* testb3_1.cpp in Sources */,
 				5C3A77BA22F2480F003827FF /* testb3_2.cpp in Sources */,
 				5C3A77B922F2480B003827FF /* testb3_3.cpp in Sources */,
@@ -14875,7 +14887,11 @@
 				EE80DC6B311D958C68506306 /* MyaHistory.cpp in Sources */,
 				D8D6730BFD9EC310B7B0B811 /* MyaHistoryCommands.cpp in Sources */,
 				FCDFE2B7E8911FC917A656F9 /* MyaPrintCommands.cpp in Sources */,
+				95CC5E15B7DF10E90ADEB5B7 /* MyaProcessCommands.cpp in Sources */,
 				E3211AFE9902307E074F2943 /* MyaSession.cpp in Sources */,
+				41769CB82CBB5CBF52EAFD2C /* MyaShell.cpp in Sources */,
+				CD036C18905A0A436F585DA7 /* MyaShellCommands.cpp in Sources */,
+				E0B0B6AEEACBC8510103DA43 /* MyaSnapshotCommands.cpp in Sources */,
 				08197AD34E33DF805EFFBF90 /* MyaThreadCommands.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

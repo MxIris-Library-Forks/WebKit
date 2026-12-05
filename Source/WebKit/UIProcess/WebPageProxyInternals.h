@@ -103,6 +103,10 @@
 #include <WebCore/EventTrackingRegions.h>
 #endif
 
+#if ENABLE(COORDINATED_TOUCH_EVENTS)
+#include <WebCore/TouchAction.h>
+#endif
+
 #if ENABLE(UI_SIDE_COMPOSITING)
 #include "VisibleContentRectUpdateInfo.h"
 #endif
@@ -351,8 +355,8 @@ public:
     VisibleWebPageToken visiblePageToken;
     WebCore::IntRect visibleScrollerThumbRect;
     WindowKind windowKind { WindowKind::Unparented };
-    RefPtr<ProcessThrottlerActivity> pageAllowedToRunInTheBackgroundActivityDueToTitleChanges;
-    RefPtr<ProcessThrottlerActivity> pageAllowedToRunInTheBackgroundActivityDueToNotifications;
+    RefPtr<ProcessActivityGroup> pageAllowedToRunInTheBackgroundActivityDueToTitleChanges;
+    RefPtr<ProcessActivityGroup> pageAllowedToRunInTheBackgroundActivityDueToNotifications;
 
     WebPageProxyMessageReceiverRegistration messageReceiverRegistration;
 
@@ -470,6 +474,9 @@ public:
 
 #if ENABLE(TOUCH_EVENTS) && !ENABLE(IOS_TOUCH_EVENTS)
     Deque<QueuedTouchEvents> touchEventQueue;
+#endif
+#if ENABLE(COORDINATED_TOUCH_EVENTS)
+    OptionSet<WebCore::TouchAction> touchActions { WebCore::TouchAction::Auto };
 #endif
 
 #if ENABLE(WRITING_TOOLS)

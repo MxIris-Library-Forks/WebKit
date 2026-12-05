@@ -247,7 +247,6 @@ public:
     virtual std::pair<LayoutUnit, LayoutUnit> computeIntrinsicLogicalWidthsForFieldsetLegend() const;
 
     void adjustBorderBoxRectForPainting(LayoutRect&) override;
-    LayoutRect paintRectToClipOutFromBorder(const LayoutRect&) override;
 
     Node* nodeForHitTest() const override;
 
@@ -299,8 +298,6 @@ protected:
     bool childBoxIsUnsplittableForFragmentation(const RenderBox& child) const;
 
     static LayoutUnit layoutOverflowLogicalBottom(const RenderBlock&);
-
-    virtual bool isPointInOverflowControl(HitTestResult&, const LayoutPoint& locationInContainer, const LayoutPoint& accumulatedOffset);
 
     virtual void computeInFlowOverflow(LayoutRect contentArea, OptionSet<ComputeOverflowOptions> = { });
     void addOverflowFromOutOfFlowBoxes();

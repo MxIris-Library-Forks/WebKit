@@ -65,6 +65,7 @@
 #include "Page.h"
 #include "PaintInfo.h"
 #include "PositionedLayoutConstraints.h"
+#include "RenderAncestorIterator.h"
 #include "RenderBlockFlowInlines.h"
 #include "RenderBlockInlines.h"
 #include "RenderBoxFragmentInfo.h"
@@ -77,6 +78,7 @@
 #include "RenderFragmentContainer.h"
 #include "RenderGeometryMap.h"
 #include "RenderGrid.h"
+#include "RenderHTMLCanvas.h"
 #include "RenderImage.h"
 #include "RenderIterator.h"
 #include "RenderLayerCompositor.h"
@@ -657,8 +659,12 @@ bool RenderBox::computeHasTransformRelatedProperty(const RenderBox& box, const S
     if (styleToUse.hasTransformRelatedProperty())
         return true;
 
+
     if (!box.settings().css3DTransformBackfaceVisibilityInteroperabilityEnabled())
         return false;
+
+    if (box.hasCanvasTransform())
+        return true;
 
     if (styleToUse.backfaceVisibility() != BackfaceVisibility::Hidden)
         return false;
@@ -827,6 +833,12 @@ void RenderBox::absoluteQuads(Vector<FloatQuad>& quads, bool* wasFixed) const
         return;
 
     RenderBoxModelObject::absoluteQuads(quads, wasFixed);
+}
+
+RenderHTMLCanvas* RenderBox::drawableCanvas() const
+{
+    auto* canvasRenderer = ancestorsOfType<RenderHTMLCanvas>(*this).first();
+    return canvasRenderer && canvasRenderer->hasDrawableContent() ? const_cast<RenderHTMLCanvas*>(canvasRenderer) : nullptr;
 }
 
 void RenderBox::applyTransform(TransformationMatrix& t, const Style::ComputedStyle& style, const FloatRect& boundingBox, OptionSet<Style::TransformResolverOption> options) const
@@ -1827,63 +1839,6 @@ template LayoutUnit RenderBox::adjustContentBoxLogicalHeightForBoxSizing<Style::
 template LayoutUnit RenderBox::adjustContentBoxLogicalHeightForBoxSizing<Style::MinimumSize>(const Style::MinimumSize&, LayoutUnit, std::optional<LayoutUnit>) const;
 template LayoutUnit RenderBox::adjustContentBoxLogicalHeightForBoxSizing<Style::MaximumSize>(const Style::MaximumSize&, LayoutUnit, std::optional<LayoutUnit>) const;
 
-// Hit Testing
-bool RenderBox::hitTestVisualOverflow(const HitTestLocation& hitTestLocation, const LayoutPoint& accumulatedOffset) const
-{
-    if (isRenderView())
-        return true;
-
-    LayoutPoint adjustedLocation = accumulatedOffset + location();
-    LayoutRect overflowBox = visualOverflowRect();
-    blockStartRelativeToPhysical(overflowBox);
-    overflowBox.moveBy(adjustedLocation);
-    return hitTestLocation.intersects(overflowBox);
-}
-
-bool RenderBox::hitTestClipPath(const HitTestLocation& hitTestLocation, const LayoutPoint& accumulatedOffset) const
-{
-    auto offsetFromHitTestRoot = toLayoutSize(accumulatedOffset + location());
-    auto hitTestLocationInLocalCoordinates = hitTestLocation.point() - offsetFromHitTestRoot;
-
-    auto hitsClipContent = [&](Element& element) -> bool {
-        if (CheckedPtr clipper = dynamicDowncast<RenderSVGResourceClipper>(element.renderer()))
-            return clipper->hitTestClipContent( FloatRect { borderBoxRect() }, hitTestLocationInLocalCoordinates);
-        CheckedRef clipper = downcast<LegacyRenderSVGResourceClipper>(*element.renderer());
-        return clipper->hitTestClipContent( FloatRect { borderBoxRect() }, FloatPoint { hitTestLocationInLocalCoordinates });
-    };
-
-    return WTF::switchOn(style().clipPath(),
-        [&](const Style::BasicShapePath& clipPath) {
-            return Style::path(clipPath.shape(), referenceBoxRect(clipPath.referenceBox()), style().usedZoomForLength()).contains(hitTestLocationInLocalCoordinates, Style::windRule(clipPath.shape()));
-        },
-        [&](const Style::ReferencePath& clipPath) {
-            RefPtr element = protect(document())->getElementById(clipPath.fragment());
-            return !is<SVGClipPathElement>(element) || !element->renderer() || hitsClipContent(*element);
-        },
-        [&](const Style::BoxPath&) {
-            return true;
-        },
-        [&](const CSS::Keyword::None&) {
-            return true;
-        }
-    );
-}
-
-bool RenderBox::hitTestBorderRadius(const HitTestLocation& hitTestLocation, const LayoutPoint& accumulatedOffset) const
-{
-    if (isRenderView() || !usedStyle().hasBorderRadius())
-        return true;
-
-    LayoutPoint adjustedLocation = accumulatedOffset + location();
-    LayoutRect borderRect = borderBoxRect();
-    borderRect.moveBy(adjustedLocation);
-
-    auto borderShape = Paint::BorderShapePainter::shapeForBorderRect(usedStyle(), borderRect);
-    return borderShape.shapeIntersectsHitTestLocation(hitTestLocation, document().deviceScaleFactor());
-}
-
-// --------------------- painting stuff -------------------------------
-
 ControlPart* RenderBox::ensureControlPart()
 {
     auto& rareData = ensureRareData();
@@ -2224,12 +2179,6 @@ bool RenderBox::repaintLayerRectsForImage(const Style::Image& image, const Layer
     return false;
 }
 
-void RenderBox::clipToContentBoxShape(GraphicsContext& context, const LayoutPoint& accumulatedOffset, float deviceScaleFactor) const
-{
-    auto borderShape = borderShapeForContentClipping(LayoutRect { accumulatedOffset, borderBoxSize() });
-    borderShape.clipToInnerShape(context, deviceScaleFactor);
-}
-
 LayoutRect RenderBox::overflowClipRect(const LayoutPoint& location, OverlayScrollbarSizeRelevancy relevancy, PaintPhase) const
 {
     LayoutRect clipRect = borderBoxRect();
@@ -2567,8 +2516,8 @@ void RenderBox::computeLogicalWidth(LogicalExtentComputedValues& computedValues)
     auto containerLogicalWidth = std::max(0_lu, containingBlockLogicalWidthForContent());
     if (isInline() && is<RenderReplaced>(*this)) {
         // just calculate margins
-        computedValues.margins.start = usedStyle().marginStart(containerLogicalWidth).value_or(0_lu);
-        computedValues.margins.end = usedStyle().marginEnd(containerLogicalWidth).value_or(0_lu);
+        computedValues.margins.start = usedStyle().marginStart(containerLogicalWidth).valueOrZero();
+        computedValues.margins.end = usedStyle().marginEnd(containerLogicalWidth).valueOrZero();
         if (treatAsReplaced) {
             auto evaluatedWidth = downcast<RenderReplaced>(*this).computeReplacedLogicalWidth();
             auto totalWidth = evaluatedWidth + borderAndPaddingLogicalWidth();
@@ -2605,8 +2554,8 @@ void RenderBox::computeLogicalWidth(LogicalExtentComputedValues& computedValues)
 
     // Margin calculations.
     if (hasPerpendicularContainingBlock || isFloating() || isInline()) {
-        computedValues.margins.start = usedStyle().marginStart(containerLogicalWidth).value_or(0_lu);
-        computedValues.margins.end = usedStyle().marginEnd(containerLogicalWidth).value_or(0_lu);
+        computedValues.margins.start = usedStyle().marginStart(containerLogicalWidth).valueOrZero();
+        computedValues.margins.end = usedStyle().marginEnd(containerLogicalWidth).valueOrZero();
         if (auto* blockFlow = dynamicDowncast<RenderBlockFlow>(containingBlock); hasPerpendicularContainingBlock && blockFlow) {
             if (blockFlow->shouldTrimChildMargin(Style::MarginTrimSide::BlockStart, *this))
                 computedValues.margins.start = 0_lu;
@@ -3490,8 +3439,8 @@ LayoutUnit RenderBox::blockAxisMarginForStretch() const
     ASSERT(containingBlock());
     CheckedRef containingBlock = *this->containingBlock();
 
-    auto marginLogicalBefore = usedStyle().marginBefore(ReferenceSize::ContainingBlockLogicalWidth).value_or(0_lu);
-    auto marginLogicalAfter = usedStyle().marginAfter(ReferenceSize::ContainingBlockLogicalWidth).value_or(0_lu);
+    auto marginLogicalBefore = usedStyle().marginBefore(ReferenceSize::ContainingBlockLogicalWidth).valueOrZero();
+    auto marginLogicalAfter = usedStyle().marginAfter(ReferenceSize::ContainingBlockLogicalWidth).valueOrZero();
 
     // When the child is non-orthogonal, its block axis maps to the parent's block axis.
     // Adjust margins per CSS Sizing 4 §6.1.
@@ -4095,8 +4044,8 @@ void RenderBox::computeBlockDirectionMargins(const RenderBoxModelObject& contain
 
     // Margins are calculated with respect to the logical width of the containing block (8.3)
     auto availableSpace = containingBlockLogicalWidthForContent();
-    marginBefore = usedStyle().marginBefore(containingBlock.writingMode(), availableSpace).value_or(0_lu);
-    marginAfter = usedStyle().marginAfter(containingBlock.writingMode(), availableSpace).value_or(0_lu);
+    marginBefore = usedStyle().marginBefore(containingBlock.writingMode(), availableSpace).valueOrZero();
+    marginAfter = usedStyle().marginAfter(containingBlock.writingMode(), availableSpace).valueOrZero();
 }
 
 void RenderBox::computeAndSetBlockDirectionMargins(const RenderBlock& containingBlock)

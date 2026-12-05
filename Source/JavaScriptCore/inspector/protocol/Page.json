@@ -229,7 +229,7 @@
             "name": "setBootstrapScript",
             "targetTypes": ["page", "web-page"],
             "parameters": [
-                { "name": "source", "type": "string", "optional": true, "description": "If `source` is provided (and not empty), it will be injected into all future page, sub-frame, and dedicated worker global objects before their scripts run. Omitting `source` will stop this from happening." }
+                { "name": "source", "type": "string", "optional": true, "description": "If `source` is provided (and not empty), it will be injected into all future page and sub-frame global objects before their scripts run. Omitting `source` will stop this from happening." }
             ]
         },
         {
@@ -364,6 +364,14 @@
             "description": "Fired once navigation of the frame has completed. Frame is now associated with the new loader.",
             "parameters": [
                 { "name": "frame", "$ref": "Frame", "description": "Frame object." }
+            ]
+        },
+        {
+            "name": "frameAttached",
+            "description": "Fired when a frame has been created and attached to its parent, before a load commits in it.",
+            "parameters": [
+                { "name": "frameId", "$ref": "Network.FrameId", "description": "Id of the frame that has been attached." },
+                { "name": "parentFrameId", "$ref": "Network.FrameId", "optional": true, "description": "Id of the parent frame. The main frame has none." }
             ]
         },
         {

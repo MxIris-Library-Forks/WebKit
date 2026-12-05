@@ -850,6 +850,7 @@
 		07C913DA2F820CCA003A09D8 /* Exceptions for "Tests" folder in "TestWebKitAPILibrary" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				JavaScriptCore/CommonIdentifiers.cpp,
 				JavaScriptCore/DisallowVMEntry.cpp,
 				JavaScriptCore/InspectorConsoleMessage.cpp,
 				JavaScriptCore/JSRunLoopTimer.mm,
@@ -977,6 +978,7 @@
 				WebCore/MediaReorderQueue.cpp,
 				WebCore/MeshGradientRendererTests.cpp,
 				WebCore/MIMESniffer.cpp,
+				WebCore/MIMEType.cpp,
 				WebCore/MIMETypeRegistry.cpp,
 				WebCore/MixedContentChecker.cpp,
 				WebCore/MonospaceFontTests.cpp,
@@ -984,7 +986,6 @@
 				WebCore/NowPlayingInfoTests.cpp,
 				WebCore/ObjectSizeNegotiationTests.cpp,
 				WebCore/ParsedContentRange.cpp,
-				WebCore/ParsedContentType.cpp,
 				WebCore/PathTests.cpp,
 				WebCore/PixelBufferConversionTests.cpp,
 				WebCore/PlanarImageConverterTests.cpp,

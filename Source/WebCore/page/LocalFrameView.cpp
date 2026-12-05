@@ -83,6 +83,7 @@
 #include "LocalFrame.h"
 #include "LocalFrameLoaderClient.h"
 #include "Logging.h"
+#include "MIMEType.h"
 #include "MemoryCache.h"
 #include "NodeRenderStyle.h"
 #include "NullGraphicsContext.h"
@@ -90,7 +91,6 @@
 #include "PageColorSampler.h"
 #include "PageInspectorController.h"
 #include "PageOverlayController.h"
-#include "ParsedContentType.h"
 #include "PerformanceLoggingClient.h"
 #include "PlatformRenderTheme.h"
 #include "ProgressTracker.h"
@@ -3337,11 +3337,11 @@ bool LocalFrameView::scrollToTextFragment(IsRetry isRetry)
 
     // Text directives are only processed in text/html and text/plain documents. Parse the
     // content type so that a MIME parameter (e.g. "text/html; charset=UTF-8") is ignored.
-    auto parsedContentType = ParsedContentType::create(document->contentType());
-    if (!parsedContentType)
+    auto mimeType = MIMEType::parse(document->contentType());
+    if (!mimeType)
         return false;
-    auto mimeType = parsedContentType->mimeType();
-    if (mimeType != "text/html"_s && mimeType != "text/plain"_s)
+    auto essence = mimeType->essence();
+    if (essence != "text/html"_s && essence != "text/plain"_s)
         return false;
 
     // Block text fragments in cross-origin window.open() popups
@@ -7240,12 +7240,12 @@ void LocalFrameView::notifyWidgets(WidgetNotification notification)
         widget->notifyWidget(notification);
 }
 
-void LocalFrameView::setViewExposedRect(std::optional<FloatRect> viewExposedRect)
+void LocalFrameView::setViewExposedRect(std::optional<ViewFloatRect> viewExposedRect)
 {
     if (m_viewExposedRect == viewExposedRect)
         return;
 
-    LOG_WITH_STREAM(Scrolling, stream << "LocalFrameView " << this << " setViewExposedRect " << (viewExposedRect ? viewExposedRect.value() : FloatRect()));
+    LOG_WITH_STREAM(Scrolling, stream << "LocalFrameView " << this << " setViewExposedRect " << (viewExposedRect ? viewExposedRect->raw() : FloatRect()));
 
     bool hasRectExistenceChanged = !m_viewExposedRect != !viewExposedRect;
     m_viewExposedRect = viewExposedRect;
@@ -7258,7 +7258,7 @@ void LocalFrameView::setViewExposedRect(std::optional<FloatRect> viewExposedRect
         if (hasRectExistenceChanged)
             updateTiledBackingAdaptiveSizing();
         adjustTiledBackingCoverage();
-        tiledBacking->setTiledScrollingIndicatorPosition(m_viewExposedRect ? m_viewExposedRect.value().location() : FloatPoint());
+        tiledBacking->setTiledScrollingIndicatorPosition(m_viewExposedRect ? m_viewExposedRect->raw().location() : FloatPoint());
     }
 
     if (RefPtr page = m_frame->page()) {

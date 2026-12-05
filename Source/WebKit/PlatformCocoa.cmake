@@ -60,20 +60,12 @@ list(APPEND WebKit_COMPILE_OPTIONS
 
 set(MACOSX_FRAMEWORK_IDENTIFIER com.apple.WebKit)
 
-# Used to substitute placeholders in Info.plist, which CMake writes into the
-# bundle. Xcode's $(PLATFORM_NAME) is the lowercase SDK name, and its
-# $(IOS_DEPLOYMENT_TARGET) is only set for the embedded SDKs.
+# Used to substitute placeholders in Info.plist.
 set(BUNDLE_VERSION "${MACOSX_FRAMEWORK_BUNDLE_VERSION}")
 set(SHORT_VERSION_STRING "${MACOSX_FRAMEWORK_SHORT_VERSION_STRING}")
 set(PRODUCT_NAME "WebKit")
 set(PRODUCT_BUNDLE_IDENTIFIER "com.apple.WebKit")
-set(PLATFORM_NAME "${WEBKIT_SDK_NAME}")
-# Xcode only fills this in for iOS (hence the platform-specific variable).
-if (WEBKIT_SDK_IS_IOS_FAMILY)
-    set(IOS_DEPLOYMENT_TARGET "${CMAKE_OSX_DEPLOYMENT_TARGET}")
-endif ()
-set_target_properties(WebKit PROPERTIES
-    MACOSX_FRAMEWORK_INFO_PLIST ${WEBKIT_DIR}/Info.plist)
+WEBKIT_PROCESS_INFO_PLIST(${WEBKIT_DIR}/Info.plist ${CMAKE_CURRENT_BINARY_DIR}/WebKit-Info.plist TARGET WebKit)
 
 include(Headers.cmake)
 
@@ -134,6 +126,8 @@ list(APPEND WebKit_SOURCES
     Platform/IPC/cocoa/SharedFileHandleCocoa.cpp
 
     Platform/cocoa/FloatRectCG.swift
+    Platform/cocoa/FloatSizeCG.swift
+    Platform/cocoa/IntPointCG.swift
     Platform/cocoa/IntRectCG.swift
     Platform/cocoa/WKMaterialHostingSupport.swift
 
@@ -598,7 +592,17 @@ list(APPEND WebKit_SOURCES
 
     ${WEBKIT_DIR}/UIProcess/mac/_WKCaptionStyleMenuControllerAVKitMac.mm
     ${WEBKIT_DIR}/UIProcess/mac/_WKCaptionStyleMenuControllerMac.mm
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/PositionInformationManager.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+Arbitration.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+Clicks.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+Drag.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+ImageAnalysis.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+PositionInformation.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+Scrolling.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+Tracking.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController+Transform.swift
     ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureController.swift
+    ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKAppKitGestureControllerSupport.swift
     ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKDOMDoubleClickGestureRecognizer.swift
     ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKDirectionalScrollLockTracker.swift
     ${WEBKIT_DIR}/UIProcess/mac/AppKitGestures/WKFastScrollTracker.swift
@@ -915,6 +919,13 @@ if (USE_APPLE_INTERNAL_SDK)
         list(APPEND _additions_swift_sources PhoneNumberPossessionExtras)
     endif ()
 
+    foreach (_panorama_swift_source WKPanoramaEnvironment WKPanoramaEnvironmentView)
+        if (EXISTS "${CMAKE_SOURCE_DIR}/../Internal/WebKit/WebKitAdditions/Additions/${_panorama_swift_source}.swift.in")
+            list(APPEND _additions_swift_sources ${_panorama_swift_source})
+            list(APPEND WebKit_SOURCES ${WebKit_DERIVED_SOURCES_DIR}/${_panorama_swift_source}.swift)
+        endif ()
+    endforeach ()
+
     foreach (_additions_swift_source ${_additions_swift_sources})
         add_custom_command(
             OUTPUT ${WebKit_DERIVED_SOURCES_DIR}/${_additions_swift_source}.swift
@@ -979,34 +990,37 @@ webkit_target_add_swift_objc_importer_options(WebKitSwift "${CMAKE_CURRENT_BINAR
 
 # WebKit's custom Swift @available macros, as a response file.
 set(_swift_tba_resp "${CMAKE_CURRENT_BINARY_DIR}/swift-tba-availability-macros.resp")
+# Only the deployment target of the platform being built for is known; the
+# script treats 9999 as the placeholder for the others. Mac Catalyst deploys to
+# an iOS version, like iOS does.
 if (WEBKIT_PLATFORM_MAC)
-    set(_swift_tba_env
-        IPHONEOS_DEPLOYMENT_TARGET=9999
-        MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
-        WK_PLATFORM_NAME=macosx
-    )
+    set(_swift_tba_target_platform MACOSX)
+elseif (WEBKIT_SDK_IS_TVOS)
+    set(_swift_tba_target_platform TVOS)
+elseif (WEBKIT_SDK_IS_WATCHOS)
+    set(_swift_tba_target_platform WATCHOS)
+elseif (WEBKIT_SDK_IS_XROS)
+    set(_swift_tba_target_platform XROS)
 else ()
-    if (WEBKIT_SDK_IS_MACCATALYST)
-        set(_swift_tba_platform "maccatalyst")
-    elseif (WEBKIT_SDK_IS_SIMULATOR)
-        set(_swift_tba_platform "iphonesimulator")
-    else ()
-        set(_swift_tba_platform "iphoneos")
-    endif ()
-    set(_swift_tba_env
-        WK_PLATFORM_NAME=${_swift_tba_platform}
-        IPHONEOS_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}
-        # LLVM_TARGET_TRIPLE_OS_VERSION is only used by iOS code (to
-        # disambiguate between iOS and Catalyst).
-        LLVM_TARGET_TRIPLE_OS_VERSION=ios${CMAKE_OSX_DEPLOYMENT_TARGET}
-        MACOSX_DEPLOYMENT_TARGET=9999
-    )
-    unset(_swift_tba_platform)
+    set(_swift_tba_target_platform IPHONEOS)
 endif ()
+set(_swift_tba_env
+    PLATFORM_NAME=${WEBKIT_SDK_NAME}
+    WK_PLATFORM_NAME=${WK_PLATFORM_NAME}
+    LLVM_TARGET_TRIPLE_OS_VERSION=${WEBKIT_SDK_MODULE_OS}${CMAKE_OSX_DEPLOYMENT_TARGET}
+)
+foreach (_swift_tba_platform IN ITEMS MACOSX IPHONEOS TVOS WATCHOS XROS)
+    if (_swift_tba_platform STREQUAL _swift_tba_target_platform)
+        list(APPEND _swift_tba_env ${_swift_tba_platform}_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET})
+    else ()
+        list(APPEND _swift_tba_env ${_swift_tba_platform}_DEPLOYMENT_TARGET=9999)
+    endif ()
+endforeach ()
+unset(_swift_tba_platform)
+unset(_swift_tba_target_platform)
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env
         ${_swift_tba_env}
-        XROS_DEPLOYMENT_TARGET=9999
         BUILT_PRODUCTS_DIR=${CMAKE_BINARY_DIR}
         SDKROOT=${CMAKE_OSX_SYSROOT}
         SCRIPT_OUTPUT_FILE_0=${_swift_tba_resp}
@@ -2522,7 +2536,7 @@ if (WebKit_WEBKITADDITIONS_HEADERS)
         # directory's include directories, and `include_directories(BEFORE)`
         # prepends, so the last caller wins. Defer the call to the end of the
         # directory so this override is searched ahead of WebKit-framework-headers.
-        WEBKIT_WRITE_HEADER_MAP(WebKit
+        WEBKIT_ADD_HEADER_MAP(WebKit
             DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/WebKit-webkitadditions-source-headers.hmap
             FILES ${_webkitadditions_source_headers}
             QUOTED BRACKETED

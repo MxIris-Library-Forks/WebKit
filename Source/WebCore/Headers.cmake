@@ -2917,13 +2917,13 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/network/HTTPSByDefaultMode.h
     platform/network/HTTPStatusCodes.h
     platform/network/IncludesCredentials.h
+    platform/network/MIMEType.h
     platform/network/NetworkLoadInformation.h
     platform/network/NetworkLoadMetrics.h
     platform/network/NetworkStateNotifier.h
     platform/network/NetworkingContext.h
     platform/network/OrganizationStorageAccessPromptQuirk.h
     platform/network/ParsedContentRange.h
-    platform/network/ParsedContentType.h
     platform/network/PendingStreamIdentifier.h
     platform/network/PendingStreamState.h
     platform/network/ProtectionSpace.h
@@ -3023,6 +3023,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/RenderFlexibleBox.h
     rendering/RenderFrame.h
     rendering/RenderFrameBase.h
+    rendering/RenderHTMLCanvas.h
     rendering/RenderHighlight.h
     rendering/RenderIFrame.h
     rendering/RenderImage.h
@@ -3090,6 +3091,8 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/style/RenderStyleConstants.h
     rendering/style/StyleContentAlignmentData.h
     rendering/style/StyleSelfAlignmentData.h
+    rendering/style/UsedInsetEdge.h
+    rendering/style/UsedMarginEdge.h
     rendering/style/UsedStyle.h
     rendering/style/UsedStyleReferenceSize.h
 

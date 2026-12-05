@@ -413,9 +413,30 @@ void PushClientConnection::getWebCenterNotificationsForTesting(CompletionHandler
 #endif
 }
 
+void PushClientConnection::setWebCenterNotificationsDisabledForTesting(const String& centerIdentifier, bool disabled, CompletionHandler<void()>&& completionHandler)
+{
+#if PLATFORM(MAC) && HAVE(FULL_FEATURED_USER_NOTIFICATIONS)
+    WebPushDaemon::singleton().setWebCenterNotificationsDisabledForTesting(*this, centerIdentifier, disabled, WTF::move(completionHandler));
+#else
+    UNUSED_PARAM(centerIdentifier);
+    UNUSED_PARAM(disabled);
+    completionHandler();
+#endif
+}
+
 void PushClientConnection::setProtocolVersionForTesting(unsigned version, CompletionHandler<void()>&& completionHandler)
 {
     WebPushDaemon::singleton().setProtocolVersionForTesting(*this, version, WTF::move(completionHandler));
+}
+
+void PushClientConnection::getPendingNotificationClicks(CompletionHandler<void(Vector<WebCore::NotificationData>&&)>&& replySender)
+{
+    WebPushDaemon::singleton().getPendingNotificationClicks(*this, WTF::move(replySender));
+}
+
+void PushClientConnection::injectNotificationClickForTesting(WebCore::NotificationData&& notificationData, CompletionHandler<void(bool)>&& replySender)
+{
+    WebPushDaemon::singleton().injectNotificationClickForTesting(*this, WTF::move(notificationData), WTF::move(replySender));
 }
 
 void PushClientConnection::setServiceWorkerIsBeingInspected(URL&& scopeURL, bool isInspected, CompletionHandler<void()>&& completionHandler)

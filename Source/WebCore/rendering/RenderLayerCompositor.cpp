@@ -819,6 +819,11 @@ FloatRect RenderLayerCompositor::visibleRectForLayerFlushing() const
 {
     const Ref frameView = m_renderView->frameView();
 #if PLATFORM(IOS_FAMILY)
+    // A scroll container layer applies the scroll position through its bounds origin, so the visible
+    // rect passed to it must not include the scroll position. The main frame is scrolled by UIKit
+    // instead and has no scroll container layer.
+    if (m_scrollContainerLayer)
+        return frameView->exposedViewRect().raw();
     return frameView->exposedContentRect().raw();
 #else
 
@@ -835,7 +840,7 @@ FloatRect RenderLayerCompositor::visibleRectForLayerFlushing() const
         visibleRect = frameView->visibleContentRect();
 
     if (auto exposedRectInViewCoordinates = frameView->viewExposedRect())
-        visibleRect.intersect(exposedRectInViewCoordinates->scaled(1 / frameView->visibleContentScaleFactor()));
+        visibleRect.intersect(exposedRectInViewCoordinates->raw().scaled(1 / frameView->visibleContentScaleFactor()));
 
     return visibleRect;
 #endif
@@ -1840,6 +1845,8 @@ void RenderLayerCompositor::updateBackingAndHierarchy(RenderLayer& layer, Vector
 #if ENABLE(SPATIAL_PORTAL)
         // Same thing for `spatial: portal` elements.
         needsForegroundLayer = needsForegroundLayer || isSpatialPortal(layer.renderer());
+        if (layerBacking && layerBacking->portalSelectionLayer())
+            childList.append(Ref { *layerBacking->portalSelectionLayer() });
 #endif
         if (needsForegroundLayer && layerBacking && layerBacking->foregroundLayer())
             childList.append(Ref { *layerBacking->foregroundLayer() });
@@ -2321,6 +2328,17 @@ void RenderLayerCompositor::layerStyleChanged(Style::Difference diff, RenderLaye
                 parent->setChildrenNeedCompositingGeometryUpdate();
         }
     }
+
+#if ENABLE(SPATIAL_PORTAL)
+    auto styleChangeAffectsSpatialPortalPromotion = [](const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle) {
+        return oldStyle.usedTransformStyle3D() != newStyle.usedTransformStyle3D()
+            || oldStyle.affectsTransform() != newStyle.affectsTransform()
+            || oldStyle.backfaceVisibility() != newStyle.backfaceVisibility();
+    };
+
+    if (oldStyle && layer.renderer().settings().spatialPortalEnabled() && styleChangeAffectsSpatialPortalPromotion(*oldStyle, newStyle))
+        layer.setDescendantsNeedCompositingRequirementsTraversal();
+#endif
 
     auto* backing = layer.backing();
     if (!backing)
@@ -3884,14 +3902,32 @@ bool RenderLayerCompositor::isSpatialPortal(const RenderObject& renderer)
     return element && element->establishesSpatialPortal();
 }
 
-bool RenderLayerCompositor::isPromotedSpatialPortalChild(const RenderLayer& layer)
+const RenderLayer* RenderLayerCompositor::spatialPortalReachableFrom(const RenderLayer& layer)
 {
-    CheckedRef renderer = layer.renderer();
-    if (!layer.preserves3D() && !(renderer->isTransformed() && renderer->style().has3DTransformOperation()))
-        return false;
+    for (auto* current = &layer; current; current = current->parent()) {
+        if (isSpatialPortal(current->renderer()))
+            return current;
+        if (current->transform() || current->participatesInPreserve3D())
+            return nullptr;
+    }
+    return nullptr;
+}
+
+const RenderLayer* RenderLayerCompositor::spatialPortalForPromotedChild(const RenderLayer& layer)
+{
+    if (!layer.renderer().settings().spatialPortalEnabled())
+        return nullptr;
 
     CheckedPtr parent = layer.parent();
-    return parent && isSpatialPortal(parent->renderer()) && layer.ancestorLayerIsDOMParent(parent.get());
+    if (!parent || !layer.participatesInPreserve3D())
+        return nullptr;
+
+    return spatialPortalReachableFrom(*parent);
+}
+
+bool RenderLayerCompositor::isPromotedSpatialPortalChild(const RenderLayer& layer)
+{
+    return !!spatialPortalForPromotedChild(layer);
 }
 
 RenderLayer* RenderLayerCompositor::promotedSpatialPortalChildForLayer(RenderLayer& layer)
@@ -3899,11 +3935,15 @@ RenderLayer* RenderLayerCompositor::promotedSpatialPortalChildForLayer(RenderLay
     if (!layer.renderer().settings().spatialPortalEnabled())
         return nullptr;
 
+    RenderLayer* pendingPromotedChild = nullptr;
     for (auto* current = &layer; current; current = current->parent()) {
-        if (isPromotedSpatialPortalChild(*current))
-            return current;
         if (isSpatialPortal(current->renderer()))
-            return nullptr;
+            return pendingPromotedChild;
+
+        if (current->participatesInPreserve3D())
+            pendingPromotedChild = current;
+        else if (current->transform())
+            pendingPromotedChild = nullptr;
     }
     return nullptr;
 }

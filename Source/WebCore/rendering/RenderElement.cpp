@@ -77,7 +77,6 @@
 #include "RenderFragmentedFlow.h"
 #include "RenderGeometryMap.h"
 #include "RenderGrid.h"
-#include "RenderHTMLCanvas.h"
 #include "RenderImage.h"
 #include "RenderIterator.h"
 #include "RenderLayer.h"
@@ -1565,41 +1564,6 @@ void RenderElement::setOutOfFlowChildNeedsStaticPositionLayout()
     setOutOfFlowChildNeedsStaticPositionLayoutBit(true);
 }
 
-static inline void paintPhase(RenderElement& element, PaintPhase phase, PaintInfo& paintInfo, const LayoutPoint& childPoint)
-{
-    paintInfo.phase = phase;
-    Paint::paint(element, paintInfo, childPoint);
-}
-
-void RenderElement::paintAsInlineBlock(PaintInfo& paintInfo, const LayoutPoint& childPoint)
-{
-    // Paint all phases atomically, as though the element established its own stacking context.
-    // (See Appendix E.2, section 6.4 on inline block/table/replaced elements in the CSS2.1 specification.)
-    // This is also used by other elements (e.g. flex items and grid items).
-    PaintPhase paintPhaseToUse = isExcludedAndPlacedInBorder() ? paintInfo.phase : PaintPhase::Foreground;
-    bool paintsAllPhasesAtomically = paintInfo.phase == PaintPhase::Selection
-        || paintInfo.phase == PaintPhase::TextClip
-        || paintInfo.phase == PaintPhase::EventRegion
-        || paintInfo.phase == PaintPhase::Accessibility
-#if ENABLE(ADAPTIVE_DARK_MODE)
-        || paintInfo.phase == PaintPhase::AXCustomColorComputeBackdrops
-        || paintInfo.phase == PaintPhase::AXCustomColorCollectBackgrounds
-#endif
-        ;
-    if (paintsAllPhasesAtomically)
-        Paint::paint(*this, paintInfo, childPoint);
-    else if (paintInfo.phase == paintPhaseToUse) {
-        paintPhase(*this, PaintPhase::BlockBackground, paintInfo, childPoint);
-        paintPhase(*this, PaintPhase::ChildBlockBackgrounds, paintInfo, childPoint);
-        paintPhase(*this, PaintPhase::Float, paintInfo, childPoint);
-        paintPhase(*this, PaintPhase::Foreground, paintInfo, childPoint);
-        paintPhase(*this, PaintPhase::Outline, paintInfo, childPoint);
-
-        // Reset |paintInfo| to the original phase.
-        paintInfo.phase = paintPhaseToUse;
-    }
-}
-
 void RenderElement::layout()
 {
     StackStats::LayoutCheckPoint layoutCheckPoint;
@@ -2405,17 +2369,6 @@ MarginRect RenderElement::absoluteAnchorRectWithScrollMargin(bool* insideFixed) 
     return { marginRect, anchorRect };
 }
 
-void RenderElement::paintOutline(PaintInfo& paintInfo, const LayoutRect& paintRect)
-{
-    if (paintInfo.context().paintingDisabled())
-        return;
-
-    if (!hasOutline())
-        return;
-
-    Paint::OutlinePainter { paintInfo }.paintOutline(*this, paintRect);
-}
-
 void RenderElement::issueRepaintForOutlineAuto(float outlineSize)
 {
     auto focusRingRects = Paint::OutlinePainter::collectFocusRingRects(*this, LayoutPoint(), containerForRepaint().renderer.get());
@@ -3052,15 +3005,6 @@ void RenderElement::layoutIfNeeded()
     layout();
     if (Style::AnchorPositionEvaluator::isAnchorPositioned(style()))
         Style::AnchorPositionEvaluator::captureScrollSnapshots(downcast<RenderBox>(*this));
-}
-
-RenderHTMLCanvas* RenderElement::drawableCanvas() const
-{
-    auto ancestors = ancestorsOfType<RenderHTMLCanvas>(*this);
-    auto it = ancestors.begin();
-    if (it == ancestors.end() || !protect(*it)->hasDrawableContent())
-        return nullptr;
-    return const_cast<RenderHTMLCanvas*>(&*it);
 }
 
 }

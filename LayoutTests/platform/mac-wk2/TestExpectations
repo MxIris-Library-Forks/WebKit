@@ -1166,6 +1166,7 @@ webkit.org/b/245010 imported/w3c/web-platform-tests/html/browsers/browsing-the-w
 [ Debug ] http/tests/security/showModalDialog-sync-cross-origin-page-load.html [ Skip ]
 [ Debug ] http/tests/security/showModalDialog-sync-cross-origin-page-load2.html [ Skip ]
 [ Debug ] imported/w3c/web-platform-tests/html/browsers/windows/browsing-context-names/choose-default-001.html [ Skip ]
+[ Debug ] imported/w3c/web-platform-tests/html/browsers/browsing-the-web/navigating-across-documents/window-stop-cross-origin-pipe-near-stack-limit.sub.html [ Skip ]
 
 #webkit.org/b/248537 Batch mark expectations for Ventura test failures
 webrtc/canvas-to-peer-connection-2d.html [ Pass Failure ]
@@ -1484,6 +1485,10 @@ http/tests/webgpu/webgpu/api/validation/capability_checks/limits/maxSamplersPerS
 [ Release ] http/tests/webgpu/webgpu/shader/execution/expression/binary/bitwise.html [ Pass Slow ]
 webkit.org/b/332766 [ Debug ] http/tests/webgpu/webgpu/shader/execution/expression/binary/bitwise.html [ Skip ]
 [ arm64 ] http/tests/webgpu/webgpu/shader/execution/expression/binary/f32_matrix_matrix_multiplication.html [ Pass Timeout ]
+
+# Each file runs 1200+ buffer_view shader test cases (now executed rather than skipped), exceeding the 150s Slow timeout.
+webkit.org/b/334176 http/tests/webgpu/webgpu/shader/execution/expression/call/builtin/bufferArrayView.html [ Skip Slow ]
+webkit.org/b/334176 http/tests/webgpu/webgpu/shader/execution/expression/call/builtin/bufferView.html [ Skip Slow ]
 
 # One CTS file per test, so the longest in the suite; they clear 150s only outside a parallel run.
 http/tests/webgpu/webgpu/shader/execution/expression/call/builtin/textureLoad.html [ Pass Timeout ]
@@ -2622,7 +2627,6 @@ webkit.org/b/323902 [ x86_64 ] http/tests/webgpu/webgpu/shader/execution/express
 [ GoldenGate ] inspector/dom/shadow-and-non-shadow-children.html [ Pass Failure ]
 [ GoldenGate ] css3/filters/backdrop/backdrop-inset-opacity.html [ ImageOnlyFailure ]
 [ GoldenGate ] fast/attachment/mac/attachment-element-gpu-process.html [ ImageOnlyFailure ]
-[ GoldenGate ] fast/canvas/draw-element-image/2d-drawElementImage-rotated-text.html [ ImageOnlyFailure ]
 [ GoldenGate ] fast/layers/no-clipping-overflow-hidden-added-after-transform.html [ ImageOnlyFailure ]
 [ GoldenGate ] imported/w3c/web-platform-tests/css/compositing/root-element-background-image-transparency-003.html [ ImageOnlyFailure ]
 [ GoldenGate ] imported/w3c/web-platform-tests/css/css-overflow/line-clamp/block-ellipsis-bidi-003.html [ ImageOnlyFailure ]
@@ -2700,3 +2704,7 @@ webkit.org/b/331276 [ Debug arm64 ] http/tests/security/contentSecurityPolicy/bl
 webkit.org/b/331277 [ Sequoia+ arm64 ] fast/forms/datetimelocal/datetimelocal-editable-components/datetimelocal-editable-components-focus-and-blur-events.html [ Pass Failure ]
 
 webkit.org/b/298476 [ GoldenGate Debug arm64 ] http/tests/canvas/color-fonts/ctm-sbix-2.html [ Pass Crash ]
+
+webkit.org/b/334241 [ x86_64 ] media/video-with-alpha-10bit-encode-decode.html [ Failure ]
+
+webkit.org/b/334235 [ x86_64 ] fast/webgpu/batched-write-buffer-bind-group-and-lazy-clear.html [ Failure ]

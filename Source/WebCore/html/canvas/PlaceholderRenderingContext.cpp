@@ -73,13 +73,13 @@ bool PlaceholderLayerContents::displaySurface(const MachSendRight& surface, Cont
     return true;
 }
 #elif USE(COORDINATED_GRAPHICS)
-bool PlaceholderLayerContents::displayBuffer(std::unique_ptr<CoordinatedPlatformLayerBuffer>&& buffer, PlaceholderFrameIdentifier frame)
+bool PlaceholderLayerContents::displayBuffer(std::unique_ptr<CoordinatedPlatformLayerBuffer>&& buffer, PlaceholderFrameIdentifier frame, const std::optional<IntRect>& dirtyRect)
 {
     Locker locker { m_lock };
     // While the page reads the placeholder back, frames take the copy path.
     if (!m_delegate || m_frameBuffersRequested || frame <= m_frame)
         return false;
-    if (!protect(m_delegate)->tryDisplayBuffer(WTF::move(buffer), frame))
+    if (!protect(m_delegate)->tryDisplayBuffer(WTF::move(buffer), frame, dirtyRect))
         return false;
     m_frame = frame;
     return true;
@@ -96,6 +96,12 @@ void PlaceholderLayerContents::prepareContentsDisplayDelegate(GraphicsLayerConte
 #endif
 }
 #endif
+
+void PlaceholderLayerContents::setNeedsFrameNotifications(bool needsFrameNotifications)
+{
+    assertIsMainThread();
+    m_needsFrameNotifications = needsFrameNotifications;
+}
 
 bool PlaceholderLayerContents::needsFrameBuffers() const
 {
@@ -169,6 +175,8 @@ void LocalPlaceholderRenderingContextSource::setPlaceholderBuffer(ImageBuffer& i
         setPlaceholderFrameWithoutBuffer(imageBuffer.truncatedLogicalSize(), frame, originClean, opaque);
         return;
     }
+    // The next frame without a buffer has to mark the buffer of the placeholder as stale.
+    m_lastPlaceholderState = std::nullopt;
 
     RefPtr clone = imageBuffer.clone();
     if (!clone)
@@ -213,10 +221,10 @@ bool LocalPlaceholderRenderingContextSource::acceptsDisplayBuffer() const
     return !m_layerContents->needsFrameBuffers();
 }
 
-bool LocalPlaceholderRenderingContextSource::setPlaceholderDisplayBuffer(std::unique_ptr<CoordinatedPlatformLayerBuffer>&& buffer, const IntSize& size, bool originClean, bool opaque)
+bool LocalPlaceholderRenderingContextSource::setPlaceholderDisplayBuffer(std::unique_ptr<CoordinatedPlatformLayerBuffer>&& buffer, const IntSize& size, bool originClean, bool opaque, const std::optional<IntRect>& dirtyRect)
 {
     auto frame = m_lastFrame.increment();
-    if (!m_layerContents->displayBuffer(WTF::move(buffer), frame))
+    if (!m_layerContents->displayBuffer(WTF::move(buffer), frame, dirtyRect))
         return false;
     setPlaceholderFrameWithoutBuffer(size, frame, originClean, opaque);
     return true;
@@ -230,6 +238,13 @@ void LocalPlaceholderRenderingContextSource::setRecommitHandler(Function<void()>
 
 void LocalPlaceholderRenderingContextSource::setPlaceholderFrameWithoutBuffer(const IntSize& size, PlaceholderFrameIdentifier frame, bool originClean, bool opaque)
 {
+#if USE(COORDINATED_GRAPHICS) && !USE(TEXTURE_MAPPER)
+    // The frame is already on the layer, so the placeholder only needs to hear about state changes, or for observers.
+    PlaceholderState state { size, originClean, opaque };
+    if (std::exchange(m_lastPlaceholderState, state) == state && !m_layerContents->needsFrameNotifications())
+        return;
+#endif
+
     callOnMainThread([weakPlaceholder = m_placeholder, size, frame, originClean, opaque] {
         assertIsMainThread();
         if (RefPtr placeholder = weakPlaceholder.get())
@@ -274,6 +289,13 @@ PlaceholderRenderingContext::PlaceholderRenderingContext(HTMLCanvasElement& canv
     placeholderRenderingContexts().add(m_identifier, *this);
     if (placeholderCreatedHandler)
         placeholderCreatedHandler(m_identifier);
+    updateNeedsFrameNotifications();
+}
+
+void PlaceholderRenderingContext::updateNeedsFrameNotifications()
+{
+    Ref canvas = this->canvas();
+    m_layerContents->setNeedsFrameNotifications(canvas->hasObservers() || canvas->hasDisplayBufferObservers());
 }
 
 PlaceholderRenderingContext::~PlaceholderRenderingContext()

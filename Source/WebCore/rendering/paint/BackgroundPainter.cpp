@@ -625,6 +625,7 @@ template<typename Layer> void BackgroundPainter::paintFillLayerImpl(const Color&
 
             ImageDrawDescriptor descriptor {
                 concreteObjectSize,
+                bgImage->renditionOptionsForRenderer(clientForBackgroundImage),
                 op == CompositeOperator::SourceOver ? layer.layer.compositeForPainting(layer.isLast) : op,
                 layerBlendMode,
                 bgImage->decodingModeForImageDraw(m_renderer, m_paintInfo),
@@ -1018,7 +1019,7 @@ void BackgroundPainter::paintBoxShadow(const LayoutRect& paintRect, const UsedSt
 
     const auto borderShape = BorderShapePainter::shapeForBorderRect(usedStyle, paintRect, closedEdges);
 
-    bool hasBorderRadius = usedStyle.hasBorderRadius() || style.hasBorderShape();
+    bool hasShapedBorder = usedStyle.hasBorderRadiusOrBorderShape();
     float snappingScaleFactor = document().pixelSnappingScaleFactor();
 
     bool hasOpaqueBackground = style.visitedDependentUsedBackgroundColorApplyingColorFilter(m_paintInfo.paintBehavior).isOpaque();
@@ -1118,7 +1119,7 @@ void BackgroundPainter::paintBoxShadow(const LayoutRect& paintRect, const UsedSt
 
             adjustedBorderShape.clipOutOuterShape(context, snappingScaleFactor);
 
-            if (hasBorderRadius) {
+            if (hasShapedBorder) {
                 auto influenceShape = BorderShapePainter::shapeForBorderRect(usedStyle, shadowRect);
                 auto influenceRadii = influenceShape.radii();
                 influenceRadii.expand(2 * shadowPaintingExtent + shadowSpread);
@@ -1185,6 +1186,15 @@ void BackgroundPainter::paintBoxShadow(const LayoutRect& paintRect, const UsedSt
             shapeForInnerHole.fillRectWithInnerHoleShape(context, shadowCastingRect, fillColor, snappingScaleFactor);
         }
     }
+}
+
+bool BackgroundPainter::hasInsetBoxShadow(const Style::ComputedStyle& style)
+{
+    for (const auto& shadow : style.boxShadow()) {
+        if (Style::isInset(shadow))
+            return true;
+    }
+    return false;
 }
 
 bool BackgroundPainter::boxShadowShouldBeAppliedToBackground(const RenderBoxModelObject& renderer, const LayoutPoint& paintOffset, BleedAvoidance bleedAvoidance, const InlineIterator::InlineBoxIterator& inlineBox)

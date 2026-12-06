@@ -28,6 +28,7 @@
 
 #import "DrawingArea.h"
 #import "EditorState.h"
+#import "FindController.h"
 #import "GPUProcessConnection.h"
 #import "InsertTextOptions.h"
 #import "InteractionInformationAtPosition.h"
@@ -560,8 +561,9 @@ void WebPage::dictationAlternativesAtSelection(CompletionHandler<void(Vector<Dic
     completion(WTF::move(contexts));
 }
 
-void WebPage::clearDictationAlternatives(Vector<DictationContext>&& contexts)
+void WebPage::clearDictationAlternatives(Vector<DictationContext>&& contextsMoveIn)
 {
+    const auto contexts = WTF::move(contextsMoveIn);
     RefPtr frame = corePage()->focusController().focusedOrMainFrame();
     if (!frame)
         return;
@@ -572,7 +574,7 @@ void WebPage::clearDictationAlternatives(Vector<DictationContext>&& contexts)
 
     HashSet<DictationContext> setOfContextsToRemove;
     setOfContextsToRemove.reserveInitialCapacity(contexts.size());
-    for (auto context : borrow(contexts))
+    for (auto context : contexts)
         setOfContextsToRemove.add(context);
 
     auto documentRange = makeRangeSelectingNodeContents(*document);
@@ -1387,10 +1389,11 @@ void WebPage::setDisplayCaptureEnvironment(const String& environment)
 #endif
 
 #if ENABLE(WRITING_TOOLS)
-void WebPage::willBeginWritingToolsSession(const std::optional<WebCore::WritingTools::Session>& session, Vector<WebCore::JSHandleIdentifier>&& preservedNodeIdentifiers, CompletionHandler<void(const Vector<WebCore::WritingTools::Context>&)>&& completionHandler)
+void WebPage::willBeginWritingToolsSession(const std::optional<WebCore::WritingTools::Session>& session, Vector<WebCore::JSHandleIdentifier>&& preservedNodeIdentifiersMoveIn, CompletionHandler<void(const Vector<WebCore::WritingTools::Context>&)>&& completionHandler)
 {
+    const auto preservedNodeIdentifiers = WTF::move(preservedNodeIdentifiersMoveIn);
     WeakHashSet<Node, WeakPtrImplWithEventTargetData> preservedNodes;
-    for (auto& identifier : borrow(preservedNodeIdentifiers)) {
+    for (auto& identifier : preservedNodeIdentifiers) {
         auto* object = WebKitJSHandle::objectForIdentifier(identifier);
         if (!object)
             continue;
@@ -1645,12 +1648,12 @@ void WebPage::createTextIndicatorForElementWithID(const String& elementID, Compl
 
 void WebPage::createBitmapsFromImageData(Ref<WebCore::SharedBuffer>&& buffer, const Vector<unsigned>& lengths, CompletionHandler<void(Vector<Ref<WebCore::ShareableBitmap>>&&)>&& completionHandler)
 {
-    WebCore::Image::decodeToShareableBitmaps(buffer->span(), borrow(lengths)->span(), WTF::move(completionHandler));
+    WebCore::Image::decodeToShareableBitmaps(buffer->span(), borrow(lengths)->span(), WebCore::ImageRenditionOptions::withoutURL("-[WKWebView _createIconDataFromImageData:withLengths:completionHandler:] takes no URL"_s), WTF::move(completionHandler));
 }
 
 void WebPage::decodeImageData(Ref<WebCore::SharedBuffer>&& buffer, std::optional<WebCore::FloatSize> preferredSize, CompletionHandler<void(RefPtr<WebCore::ShareableBitmap>&&)>&& completionHandler)
 {
-    WebCore::Image::decodeToShareableBitmap(buffer->span(), preferredSize, WTF::move(completionHandler));
+    WebCore::Image::decodeToShareableBitmap(buffer->span(), preferredSize, WebCore::ImageRenditionOptions::withoutURL("-[WKWebView _decodeImageData:preferredSize:completionHandler:] takes no URL"_s), WTF::move(completionHandler));
 }
 
 #if HAVE(PDFKIT)
@@ -2458,6 +2461,10 @@ void WebPage::willCommitLayerTree(RemoteLayerTreeTransaction& layerTransaction, 
     layerTransaction.setScrollGeometryContentSize(frameView->scrollGeometryContentSize());
     layerTransaction.setScrollOrigin(frameView->scrollOrigin());
     layerTransaction.setScrollPosition(frameView->scrollPosition());
+
+#if PLATFORM(MAC)
+    findController().willCommitLayerTree(layerTransaction, *localRootFrame);
+#endif
 
     m_pendingThemeColorChange = false;
     m_pendingPageExtendedBackgroundColorChange = false;

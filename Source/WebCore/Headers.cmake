@@ -1874,6 +1874,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/cache/TrustedFonts.h
     loader/cache/VisibleInViewportState.h
 
+    loader/images/DrawableImage.h
     loader/images/Image.h
     loader/images/ImageAdapter.h
     loader/images/ImageAnimationTimeline.h
@@ -1882,7 +1883,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/images/ImageDrawDescriptorTypes.h
     loader/images/ImageObserver.h
     loader/images/ImageRenditionOptions.h
-    loader/images/SizedImage.h
 
     loader/images/bitmap/BitmapImage.h
     loader/images/bitmap/ImageSource.h
@@ -2149,7 +2149,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/ColorChooserClient.h
     platform/CommonAtomStrings.h
     platform/ContentFilterUnblockHandler.h
-    platform/ContentType.h
     platform/ContextMenu.h
     platform/ContextMenuItem.h
     platform/Cookie.h
@@ -2442,7 +2441,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/ColorUtilities.h
     platform/graphics/ColorWhitePoint.h
     platform/graphics/ComplexTextController.h
-    platform/graphics/ContentTypeUtilities.h
     platform/graphics/ContentsFormat.h
     platform/graphics/CopyImageOptions.h
     platform/graphics/CornerRadii.h
@@ -2578,6 +2576,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/LegacyCDMSession.h
     platform/graphics/MIMESniffer.h
     platform/graphics/MIMETypeCache.h
+    platform/graphics/MIMETypeUtilities.h
     platform/graphics/MediaPlaybackTarget.h
     platform/graphics/MediaPlaybackTargetClient.h
     platform/graphics/MediaPlaybackTargetPicker.h

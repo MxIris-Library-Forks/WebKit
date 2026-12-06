@@ -71,6 +71,7 @@
 #import <WebCore/TextIndicator.h>
 #import <WebCore/ValidationBubble.h>
 #import <pal/spi/cocoa/QuartzCoreSPI.h>
+#import <wtf/Borrow.h>
 #import <wtf/Box.h>
 #import <wtf/HexNumber.h>
 #import <wtf/RetainPtr.h>
@@ -817,6 +818,38 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
     return 0;
 }
 
+- (NSDictionary<NSNumber *, NSDictionary<NSString *, id> *> *)_findMatchRectsByFrameForTesting
+{
+    RetainPtr result { adoptNS([[NSMutableDictionary alloc] init]) };
+#if PLATFORM(MAC)
+    for (RefPtr frame = _page->mainFrame(); frame; frame = frame->traverseNext().frame) {
+        auto& findOverlayData { frame->findOverlayData() };
+        if (!findOverlayData)
+            continue;
+
+        RetainPtr rects { adoptNS([[NSMutableArray alloc] initWithCapacity:findOverlayData->matchRects.size()]) };
+        for (auto& rect : borrow(findOverlayData->matchRects))
+            [rects addObject:[NSValue valueWithRect:rect]];
+        [result setObject:@{
+            @"rects": rects.get(),
+            @"layerID": @(findOverlayData->rootContentsLayerID.object().toUInt64()),
+            @"generation": @(frame->findOverlayDataGeneration().toUInt64()),
+        } forKey:@(frame->frameID().toUInt64())];
+    }
+#endif
+    return result.autorelease();
+}
+
+- (NSDictionary<NSNumber *, NSNumber *> *)_receivedFindOverlayDataCountsByFrameForTesting
+{
+    RetainPtr result { adoptNS([[NSMutableDictionary alloc] init]) };
+#if PLATFORM(MAC)
+    for (RefPtr frame = _page->mainFrame(); frame; frame = frame->traverseNext().frame)
+        [result setObject:@(frame->receivedFindOverlayDataCountForTesting()) forKey:@(frame->frameID().toUInt64())];
+#endif
+    return result.autorelease();
+}
+
 - (pid_t)_networkProcessIdentifier
 {
     RefPtr networkProcess = _page->websiteDataStore().networkProcessIfExists();
@@ -1454,6 +1487,24 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
     gpuProcess->printProcessDrawingCountsForTesting([completionHandler = makeBlockPtr(completionHandler)](uint64_t drawnInPrintProcess, uint64_t drawnAfterPrintProcessFailed) {
         completionHandler(drawnInPrintProcess, drawnAfterPrintProcessFailed);
     });
+}
+
+- (NSString *)_printProcessAssertionTypeForTesting
+{
+    auto lockdownMode = protect(_page->legacyMainFrameProcess())->lockdownMode();
+    auto identifier = protect(_page->configuration().processPool())->readyPrintProcessIdentifier(lockdownMode);
+    if (!identifier)
+        return nil;
+
+    RefPtr process = WebKit::WebProcessProxy::processForIdentifier(*identifier);
+    if (!process)
+        return nil;
+
+    auto assertionType = process->throttler().assertionTypeForTesting();
+    if (!assertionType)
+        return nil;
+
+    return WebKit::processAssertionTypeDescription(*assertionType).createNSString().autorelease();
 }
 
 - (void)_endPrintingForTesting:(void(^)(void))completionHandler

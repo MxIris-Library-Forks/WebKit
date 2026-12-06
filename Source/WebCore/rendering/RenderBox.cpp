@@ -326,9 +326,15 @@ void RenderBox::styleWillChange(Style::Difference diff, const Style::ComputedSty
             
             if (oldStyle->position() != PositionType::Static && newStyle.hasOutOfFlowPosition())
                 protect(parent())->setChildNeedsLayout();
-            if (isFloating() && !isOutOfFlowPositioned() && newStyle.hasOutOfFlowPosition())
-                removeFloatingOrOutOfFlowChildFromBlockLists();
         }
+
+        auto shouldRemoveFromBlockLists = [&] {
+            if (isFloating())
+                return oldStyle->floating() != newStyle.floating() || newStyle.hasOutOfFlowPosition();
+            return isOutOfFlowPositioned() && oldStyle->position() != newStyle.position();
+        };
+        if (shouldRemoveFromBlockLists())
+            removeFloatingOrOutOfFlowChildFromBlockLists();
     } else if (isBody())
         view->repaintRootContents();
 
@@ -545,14 +551,12 @@ void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyl
         updateShapeOutsideInfoAfterStyleChange(newStyle, oldStyle, diff);
     updateGridPositionAfterStyleChange(newStyle, oldStyle);
 
-    // Changing the position from/to absolute can potentially create/remove flex/grid items, as absolutely positioned
-    // children of a flex/grid box are out-of-flow, and thus, not flex/grid items. This means that we need to clear
-    // any override content size set by our container, because it would likely be incorrect after the style change.
-    if (isOutOfFlowPositioned() && parent() && parent()->style().display().isFlexibleBoxIncludingDeprecatedOrGridFormattingContextBox())
-        clearOverridingSize();
-
     if (oldStyle && oldStyle->hasOutOfFlowPosition() != style().hasOutOfFlowPosition()) {
         clearGridAreaContentSize();
+        // Absolutely positioned children of a flex/grid box are out-of-flow, and thus, not flex/grid items. This means that we need to clear
+        // any override content size set by our container, because it would likely be incorrect after the style change.
+        if (isOutOfFlowPositioned() && parent() && parent()->style().display().isFlexibleBoxIncludingDeprecatedOrGridFormattingContextBox())
+            clearOverridingSize();
         if (CheckedPtr containingBlock = this->containingBlock(); containingBlock && oldStyle->hasOutOfFlowPosition()) {
             // When going from out-of-flow to inflow, the containing block gains new descendant content and its preferred width becomes invalid.
             containingBlock->setNeedsLayoutAndInvalidateContentLogicalWidths();
@@ -659,12 +663,16 @@ bool RenderBox::computeHasTransformRelatedProperty(const RenderBox& box, const S
     if (styleToUse.hasTransformRelatedProperty())
         return true;
 
-
-    if (!box.settings().css3DTransformBackfaceVisibilityInteroperabilityEnabled())
-        return false;
-
     if (box.hasCanvasTransform())
         return true;
+
+    return needsTransformForHiddenBackface(box, styleToUse);
+}
+
+bool RenderBox::needsTransformForHiddenBackface(const RenderBox& box, const Style::ComputedStyle& styleToUse)
+{
+    if (!box.settings().css3DTransformBackfaceVisibilityInteroperabilityEnabled())
+        return false;
 
     if (styleToUse.backfaceVisibility() != BackfaceVisibility::Hidden)
         return false;
@@ -1910,7 +1918,7 @@ bool RenderBox::backgroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect) c
         return false;
 
     // FIXME: Use rounded rect if border radius is present.
-    if (usedStyle().hasBorderRadius())
+    if (usedStyle().hasBorderRadiusOrBorderShape())
         return false;
     
     // FIXME: The background color clip is defined by the last layer.
@@ -3097,8 +3105,11 @@ NODELETE static bool shouldFlipBeforeAfterMargins(WritingMode containingBlockWri
     return shouldFlip;
 }
 
-void RenderBox::overrideLogicalHeightForSizeContainment()
+std::optional<LayoutUnit> RenderBox::logicalHeightForSizeContainment() const
 {
+    if (!shouldApplySizeContainment() || isRenderGrid())
+        return { };
+
     LayoutUnit intrinsicHeight;
     if (auto height = explicitIntrinsicInnerLogicalHeight())
         intrinsicHeight = height.value();
@@ -3106,20 +3117,20 @@ void RenderBox::overrideLogicalHeightForSizeContainment()
         // RenderMenuList has its own theme, if there isn't explicitIntrinsicInnerLogicalHeight,
         // as a size containment, it should be treated as if there is no content, and the height
         // should the original logical height for theme.
-        return;
+        return { };
     }
 
     // We need the exact width of border and padding here, yet we can't use borderAndPadding* interfaces.
     // Because these interfaces evetually call borderAfter/Before, and RenderBlock::borderBefore
     // adds extra border to fieldset by adding intrinsicBorderForFieldset which is not needed here.
     auto borderAndPadding = RenderBox::borderBefore() + RenderBox::paddingBefore() + RenderBox::borderAfter() + RenderBox::paddingAfter();
-    setLogicalHeight(intrinsicHeight + borderAndPadding + scrollbarLogicalHeight());
+    return intrinsicHeight + borderAndPadding + scrollbarLogicalHeight();
 }
 
 void RenderBox::updateLogicalHeight()
 {
-    if (shouldApplySizeContainment() && !isRenderGrid())
-        overrideLogicalHeightForSizeContainment();
+    if (auto logicalHeight = logicalHeightForSizeContainment())
+        setLogicalHeight(*logicalHeight);
 
     if (CheckedPtr flexContainer = dynamicDowncast<RenderFlexibleBox>(parent()))
         flexContainer->setFlexItemContentLogicalHeightFromLayout(*this, contentBoxLogicalHeight());
@@ -4541,16 +4552,21 @@ bool RenderBox::shrinkToAvoidFloats() const
 
 bool RenderBox::avoidsFloats() const
 {
-    if (is<RenderReplaced>(*this) || isLegend() || (element() && element()->isFormControlElement()))
+    return avoidsFloats(*this, style());
+}
+
+bool RenderBox::avoidsFloats(const RenderBox& box, const Style::ComputedStyle& style)
+{
+    if (is<RenderReplaced>(box) || box.isLegend() || (box.element() && box.element()->isFormControlElement()))
         return true;
 
 #if ENABLE(MATHML)
-    if (is<RenderMathMLBlock>(*this))
+    if (is<RenderMathMLBlock>(box))
         return true;
 #endif
 
-    if (CheckedPtr renderBlock = dynamicDowncast<RenderBlock>(*this))
-        return renderBlock->createsNewFormattingContext();
+    if (CheckedPtr renderBlock = dynamicDowncast<RenderBlock>(box))
+        return RenderBlock::createsNewFormattingContext(*renderBlock, style);
 
     return false;
 }

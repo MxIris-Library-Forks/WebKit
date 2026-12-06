@@ -321,8 +321,6 @@ public:
     virtual LogicalExtentComputedValues computeLogicalHeight(LayoutUnit logicalHeight, LayoutUnit logicalTop) const;
     void computeLogicalWidth(LogicalExtentComputedValues&) const;
 
-    void overrideLogicalHeightForSizeContainment();
-
     // This function will compute the logical border-box height, without laying
     // out the box. This means that the result is only "correct" when the height
     // is explicitly specified. This function exists so that intrinsic width
@@ -590,6 +588,7 @@ public:
 
     bool shrinkToAvoidFloats() const;
     bool avoidsFloats() const;
+    static bool avoidsFloats(const RenderBox&, const Style::ComputedStyle&);
 
     LayoutUnit lineHeight() const;
 
@@ -607,6 +606,7 @@ public:
 
     void applyTransform(TransformationMatrix&, const Style::ComputedStyle&, const FloatRect& boundingBox, OptionSet<Style::TransformResolverOption>) const override;
     NODELETE static bool computeHasTransformRelatedProperty(const RenderBox&, const Style::ComputedStyle&);
+    NODELETE static bool needsTransformForHiddenBackface(const RenderBox&, const Style::ComputedStyle&);
     static bool computeHasNonVisibleOverflow(const RenderBox&, const Style::ComputedStyle&);
 
     ShapeOutsideInfo* shapeOutsideInfo() const LIFETIME_BOUND;
@@ -633,6 +633,9 @@ protected:
     virtual bool computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset);
 
     void computeOutOfFlowPositionedLogicalWidth(LogicalExtentComputedValues&) const;
+
+    // The border-box height of the box with size containment, before min-height, max-height and the rest of computeLogicalHeight() apply.
+    std::optional<LayoutUnit> logicalHeightForSizeContainment() const;
 
     std::optional<LayoutUnit> computeSizingKeywordLogicalContentHeightUsing(const Style::PreferredSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, LayoutUnit borderAndPadding) const;
     std::optional<LayoutUnit> computeSizingKeywordLogicalContentHeightUsing(const Style::MinimumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, LayoutUnit borderAndPadding) const;

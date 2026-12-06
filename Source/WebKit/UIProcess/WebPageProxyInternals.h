@@ -355,6 +355,20 @@ public:
     VisibleWebPageToken visiblePageToken;
     WebCore::IntRect visibleScrollerThumbRect;
     WindowKind windowKind { WindowKind::Unparented };
+    RefPtr<ProcessActivityGroup> visibleActivity;
+    RefPtr<ProcessActivityGroup> audibleActivity;
+    RefPtr<ProcessActivityGroup> capturingActivity;
+    RefPtr<ProcessActivityGroup> mutedCaptureActivity;
+    RefPtr<ProcessActivityGroup> networkActivity;
+    RefPtr<ProcessActivityGroup> textExtractionActivity;
+#if PLATFORM(IOS_FAMILY)
+    RefPtr<ProcessActivityGroup> openingAppLinkActivity;
+#endif
+#if ENABLE(WEB_PROCESS_SUSPENSION_DELAY)
+    RefPtr<ProcessActivityGroup> wasRecentlyVisibleActivity;
+    RefPtr<ProcessActivityGroup> accessibilityActivity;
+    bool takeAccessibilityActivityWhenInWindow { false };
+#endif
     RefPtr<ProcessActivityGroup> pageAllowedToRunInTheBackgroundActivityDueToTitleChanges;
     RefPtr<ProcessActivityGroup> pageAllowedToRunInTheBackgroundActivityDueToNotifications;
 
@@ -414,6 +428,9 @@ public:
     WebCore::DragHandlingMethod currentDragHandlingMethod { WebCore::DragHandlingMethod::None };
     // The frame that handled the most recent drag controller action, after it was forwarded to any remote frame.
     std::optional<WebCore::FrameIdentifier> currentDragTargetFrameID;
+    // The frame that performed the most recent drop, for DidConcludeDrop. Ending the drag doesn't clear it, since UIKit
+    // can conclude the drop after that.
+    std::optional<WebCore::FrameIdentifier> concludeDropFrameID;
 
     struct DragTarget {
         std::optional<WebCore::FrameIdentifier> frameID;

@@ -2784,6 +2784,13 @@ void RenderBlockFlow::styleWillChange(Style::Difference diff, const Style::Compu
     s_canPropagateFloatIntoSibling = oldStyle && !isFloatingOrOutOfFlowPositioned() && !avoidsFloats();
 
     if (oldStyle) {
+        // FIXME: It is highly unlikely that a style mutation has effect on both the formatting context the box lives in
+        // and the one it establishes but calling only one would require to come up with a list of properties that only affects one or the other.
+        if (diff >= Style::DifferenceResult::Repaint) {
+            if (CheckedPtr inlineLayout = this->inlineLayout())
+                inlineLayout->rootStyleWillChange(*this, newStyle);
+        }
+
         auto oldPosition = oldStyle->position();
         auto newPosition = newStyle.position();
 
@@ -4551,8 +4558,14 @@ void RenderBlockFlow::layoutInlineContent(RelayoutChildren relayoutChildren, Lay
     auto oldContentTopAndBottomIncludingInkOverflow = inlineContentTopAndBottomIncludingInkOverflow();
     m_previousInlineLayoutContentTopAndBottomIncludingInkOverflow = { };
 
-    auto mayRunSimpleBlockContentInInlineLayout = inlineContentStatus.onlyBlockContentNeedsLayout && *inlineContentStatus.onlyBlockContentNeedsLayout;
-    if (mayRunSimpleBlockContentInInlineLayout) {
+    auto mayRunSimpleBlockContentInInlineLayout = [&] {
+        if (!inlineContentStatus.onlyBlockContentNeedsLayout || !*inlineContentStatus.onlyBlockContentNeedsLayout)
+            return false;
+        // layoutSimpleBlockContentInInline() keeps the previous used height, which layoutBlock() would take for the content height under min-height or max-height.
+        auto& logicalMinHeight = style().logicalMinHeight();
+        return style().logicalMaxHeight().isNone() && (logicalMinHeight.isAuto() || logicalMinHeight.isKnownZero());
+    };
+    if (mayRunSimpleBlockContentInInlineLayout()) {
         auto marginInfo = MarginInfo { *this, MarginInfo::IgnoreScrollbarForAfterMargin::No };
         if (layoutSimpleBlockContentInInline(marginInfo)) {
             setLogicalHeight(previousHeight);

@@ -955,7 +955,7 @@ webkit.org/b/181832 inspector/unit-tests/throttler.html [ Pass Failure ]
 webkit.org/b/161361 inspector/unit-tests/yieldable-task.html [ Pass Failure ]
 webkit.org/b/169228 inspector/worker/console-basic.html [ Pass Timeout ]
 webkit.org/b/164872 inspector/worker/debugger-multiple-targets-pause.html [ Pass Failure Timeout ]
-webkit.org/b/167203 inspector/worker/debugger-shared-breakpoint.html [ Pass Failure Timeout ]
+webkit.org/b/167203 inspector/worker/debugger-shared-breakpoint.html [ Pass Failure ]
 webkit.org/b/155607 inspector/heap/imported-snapshot.html [ Pass Failure Timeout ]
 webkit.org/b/155607 inspector/heap/snapshot.html [ Pass Failure ]
 webkit.org/b/143719 inspector/console/console-api.html [ Pass Timeout ]
@@ -1118,8 +1118,6 @@ http/tests/media/video-served-as-text-with-type.html [ Skip ]
 webkit.org/b/168132 http/tests/xmlhttprequest/simple-cross-origin-progress-events.html [ Pass Timeout ]
 
 webkit.org/b/169838 [ Release ] fast/workers/worker-close-more.html [ Pass Timeout ]
-
-webkit.org/b/158420 http/tests/navigation/redirect-to-fragment2.html [ Failure ]
 
 webkit.org/b/168390 fast/images/slower-animation-than-decoding-image.html [ Pass Failure ]
 
@@ -2517,6 +2515,8 @@ webkit.org/b/328460 [ Sequoia Tahoe ] http/wpt/webcodecs/audio-decoder-channel-o
 webkit.org/b/329245 [ Sequoia ] webgl/video-formats/upload-path-av1-420-bt709-videorange.html [ Failure ]
 webkit.org/b/329239 webkit.org/b/329245 [ Sequoia ] webgl/video-formats/upload-path-h264-rgb.html [ Failure ]
 webkit.org/b/329237 webkit.org/b/329241 webkit.org/b/329244 [ Sequoia ] webgl/video-formats/upload-path-decoder.html [ Failure ]
+# The video element plays AV1 only on Macs with an AV1 hardware decoder.
+webkit.org/b/329245 fast/webcodecs/videoframe-copyto-video-element-av1.html [ Pass Failure ]
 
 webkit.org/b/329245 [ x86_64 ] webgl/video-formats/upload-path-h264-420-bt709-fullrange.html [ Failure ]
 webkit.org/b/329245 [ x86_64 ] webgl/video-formats/upload-path-h264-422-bt709-videorange.html [ Failure ]
@@ -2526,6 +2526,8 @@ webkit.org/b/329245 [ x86_64 ] webgl/video-formats/upload-path-hevc-444-8bit-bt7
 webkit.org/b/322966 webkit.org/b/329234 webkit.org/b/329243 [ x86_64 ] webgl/video-formats/upload-path-hevcvt-alpha-bt709-videorange.html [ Failure ]
 webkit.org/b/329243 [ x86_64 ] webgl/video-formats/upload-path-raw-2vuy-bt709-videorange.html [ Failure ]
 webkit.org/b/322966 webkit.org/b/329234 webkit.org/b/329243 [ x86_64 ] webgl/video-formats/upload-path-raw-bgra.html [ Failure ]
+# 4:4:4 HEVC decodes to BGRA, which copyTo() without a format converts to the colorSpace of the options.
+webkit.org/b/329245 webkit.org/b/333746 [ x86_64 ] fast/webcodecs/videoframe-copyto-video-element-hevc-444.html [ Failure ]
 
 imported/w3c/web-platform-tests/service-workers/cache-storage/cache-add.https.any.html [ Skip ]
 imported/w3c/web-platform-tests/service-workers/cache-storage/cache-add.https.any.serviceworker.html [ Skip ]

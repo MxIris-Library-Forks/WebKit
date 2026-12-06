@@ -621,7 +621,7 @@ public:
     static Seconds defaultWebProcessSuspensionDelay();
     Seconds webProcessSuspensionDelay() const;
     void updateWebProcessSuspensionDelay();
-    void updateWebProcessSuspensionDelayWithPacing(WeakHashSet<WebProcessProxy>&&);
+    void updateWebProcessSuspensionDelayWithPacing(WeakHashSet<WebPageProxy>&&);
 #endif
 
 #if ENABLE(CONTENT_EXTENSIONS)
@@ -842,6 +842,7 @@ private:
         RefPtr<WebProcessProxy> process;
         RefPtr<WebsiteDataStore> dataStore;
         RefPtr<ProcessThrottlerActivity> activity;
+        RefPtr<ProcessThrottlerActivity> inUseActivity;
         WebProcessProxy::ShutdownPreventingScopeCounter::Token shutdownPreventingScope;
         bool isReady { false };
         Vector<CompletionHandler<void(WebProcessProxy*)>> readyCallbacks;

@@ -217,6 +217,9 @@ WK_CLASS_AVAILABLE(macos(WK_MAC_TBA))
 @property (nonatomic, readonly) NSString *_scrollingTreeIncludingNodeIDsAsText;
 @property (nonatomic, readonly) double _rubberbandHyperbolicCoefficientForTesting;
 
+@property (nonatomic, readonly) NSDictionary<NSNumber *, NSDictionary<NSString *, id> *> *_findMatchRectsByFrameForTesting;
+@property (nonatomic, readonly) NSDictionary<NSNumber *, NSNumber *> *_receivedFindOverlayDataCountsByFrameForTesting;
+
 @property (nonatomic, readonly) pid_t _networkProcessIdentifier;
 
 @property (nonatomic, readonly) uint64_t _webPageProxyIdentifierForTesting;
@@ -285,6 +288,7 @@ WK_CLASS_AVAILABLE(macos(WK_MAC_TBA))
 - (void)_setPrintProcessIdleTimeoutForTesting:(NSTimeInterval)timeout;
 - (void)_setAlwaysUsePrintProcessForRemoteSnapshottingForTesting:(BOOL)alwaysUse;
 - (void)_printProcessDrawingCountsForTesting:(void(^)(NSUInteger drawnInPrintProcess, NSUInteger drawnAfterPrintProcessFailed))completionHandler;
+@property (nonatomic, readonly, copy) NSString *_printProcessAssertionTypeForTesting;
 
 - (void)_setConnectedToHardwareConsoleForTesting:(BOOL)connected;
 

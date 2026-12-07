@@ -126,13 +126,14 @@ public:
 #if PLATFORM(MAC) && HAVE(FULL_FEATURED_USER_NOTIFICATIONS)
     void getWebCenterNotificationsForTesting(PushClientConnection&, CompletionHandler<void(Vector<String>&&)>&&);
     void setWebCenterNotificationsDisabledForTesting(PushClientConnection&, const String& centerIdentifier, bool disabled, CompletionHandler<void()>&&);
+    void getWebCenterBundlesDirectoryForTesting(PushClientConnection&, CompletionHandler<void(String&&)>&&);
 #endif
 
     void setProtocolVersionForTesting(PushClientConnection&, unsigned, CompletionHandler<void()>&&);
 
     // Queues a click on a persistent notification for the client app identified by the subscription set,
-    // and wakes that app so it pulls the click with getPendingNotificationClicks.
-    void enqueueNotificationClick(const WebCore::PushSubscriptionSetIdentifier&, WebCore::NotificationData&&);
+    // and wakes that app so it pulls the click with getPendingNotificationClicks. Returns whether the click was queued.
+    bool enqueueNotificationClick(const WebCore::PushSubscriptionSetIdentifier&, WebCore::NotificationData&&);
     void getPendingNotificationClicks(PushClientConnection&, CompletionHandler<void(Vector<WebCore::NotificationData>&&)>&&);
     void injectNotificationClickForTesting(PushClientConnection&, WebCore::NotificationData&&, CompletionHandler<void(bool)>&&);
 
@@ -163,6 +164,7 @@ private:
 
 #if PLATFORM(MAC) && HAVE(FULL_FEATURED_USER_NOTIFICATIONS)
     void showNotificationOnWebCenter(PushClientConnection&, const WebCore::PushSubscriptionSetIdentifier&, const WebCore::NotificationData&, CompletionHandler<void()>&&);
+    String webCenterBundlesDirectory() const;
 #endif
 
 #if PLATFORM(IOS)

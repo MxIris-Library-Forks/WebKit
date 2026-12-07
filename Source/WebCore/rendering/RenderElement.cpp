@@ -995,7 +995,7 @@ void RenderElement::propagateStyleToAnonymousChildren(StylePropagationType propa
         if (propagationType == StylePropagationType::BlockAndRubyChildren && !isBlockOrRuby)
             continue;
 
-        // RenderFragmentedFlows are updated through the RenderView::styleDidChange function.
+        // RenderFragmentedFlows are updated through RenderBlockFlow::updateStylesForColumnChildren().
         if (is<RenderFragmentedFlow>(elementChild.get()))
             continue;
 
@@ -1029,21 +1029,6 @@ void RenderElement::styleWillChange(Style::Difference diff, const Style::Compute
 
     CheckedPtr oldStyle = hasInitializedStyle() ? &style() : nullptr;
 
-    auto updateContentVisibilityDocumentStateIfNeeded = [&] () {
-        if (!element())
-            return;
-        bool contentVisibilityChanged = oldStyle && oldStyle->contentVisibility() != newStyle.contentVisibility();
-        if (contentVisibilityChanged) {
-            if (oldStyle->contentVisibility() == ContentVisibility::Auto)
-                ContentVisibilityDocumentState::unobserve(*protect(element()));
-            auto wasSkippedContent = oldStyle->contentVisibility() == ContentVisibility::Hidden ? IsSkippedContent::Yes : IsSkippedContent::No;
-            auto isSkippedContent = newStyle.contentVisibility() == ContentVisibility::Hidden ? IsSkippedContent::Yes : IsSkippedContent::No;
-            ContentVisibilityDocumentState::updateAnimations(protect(*element()), wasSkippedContent, isSkippedContent);
-        }
-        if ((contentVisibilityChanged || !oldStyle) && newStyle.contentVisibility() == ContentVisibility::Auto)
-            ContentVisibilityDocumentState::observe(*protect(element()));
-    };
-
     if (oldStyle) {
         if (diff >= Style::DifferenceResult::Repaint) {
             if (LayoutIntegration::BoxTreeUpdater::isInLiveFormattingContext(*this)) {
@@ -1055,9 +1040,6 @@ void RenderElement::styleWillChange(Style::Difference diff, const Style::Compute
         // we need to dirty our stacking context's z-order list.
         bool visibilityChanged = visibilityIncludingForceHidden(style()) != visibilityIncludingForceHidden(newStyle)
             || style().usedZIndex() != newStyle.usedZIndex();
-
-        if (visibilityChanged)
-            protect(document())->invalidateRenderingDependentRegions();
 
         bool inertChanged = style().effectiveInert() != newStyle.effectiveInert();
 
@@ -1129,52 +1111,6 @@ void RenderElement::styleWillChange(Style::Difference diff, const Style::Compute
         setHasTransformRelatedProperty(false);
         setHasReflection(false);
     }
-
-    updateContentVisibilityDocumentStateIfNeeded();
-
-    bool hadOutline = oldStyle && oldStyle->hasOutline();
-    bool hasOutline = newStyle.hasOutline();
-    if (hadOutline != hasOutline) {
-        if (hasOutline)
-            view().incrementRendersWithOutline();
-        else
-            view().decrementRendersWithOutline();
-    }
-
-    bool hadNamedPage = oldStyle && oldStyle->pageName().isCustomIdent();
-    bool hasNamedPage = newStyle.pageName().isCustomIdent();
-    if (hadNamedPage != hasNamedPage) {
-        if (hasNamedPage)
-            view().frameView().layoutContext().incrementRenderersWithNamedPage();
-        else
-            view().frameView().layoutContext().decrementRenderersWithNamedPage();
-    }
-
-    bool hadPixelMovingFilter = oldStyle && oldStyle->filter().hasFilterThatMovesPixels();
-    bool hasPixelMovingFilter = newStyle.filter().hasFilterThatMovesPixels();
-    if (hadPixelMovingFilter != hasPixelMovingFilter) {
-        if (hasPixelMovingFilter)
-            view().incrementRenderersWithPixelMovingFilter();
-        else
-            view().decrementRenderersWithPixelMovingFilter();
-    }
-
-    bool newStyleSlowScroll = false;
-    if (Style::hasImageWithAttachment(newStyle.backgroundLayers(), FillAttachment::FixedBackground) && !settings().fixedBackgroundsPaintRelativeToDocument()) {
-        newStyleSlowScroll = true;
-        bool drawsRootBackground = isDocumentElementRenderer() || (isBody() && !rendererHasBackground(protect(document().documentElement()->renderer())));
-        if (drawsRootBackground && Style::hasEntirelyFixedBackground(newStyle.backgroundLayers()) && protect(view())->compositor().supportsFixedRootBackgroundCompositing())
-            newStyleSlowScroll = false;
-    }
-
-    if (view().frameView().hasSlowRepaintObject(*this)) {
-        if (!newStyleSlowScroll)
-            protect(view().frameView())->removeSlowRepaintObject(*this);
-    } else if (newStyleSlowScroll)
-        protect(view().frameView())->addSlowRepaintObject(*this);
-
-    if (isDocumentElementRenderer() || isBody())
-        protect(view().frameView())->updateExtendBackgroundIfNecessary();
 }
 
 inline void RenderCounter::rendererStyleChanged(RenderElement& renderer, const Style::ComputedStyle* oldStyle, const Style::ComputedStyle& newStyle)
@@ -1214,6 +1150,81 @@ void RenderElement::styleDidChange(Style::Difference diff, const Style::Computed
 
     SVGRenderSupport::styleChanged(*this, oldStyle);
 
+    if (isDocumentElementRenderer() || isBody())
+        protect(view().frameView())->updateExtendBackgroundIfNecessary();
+
+    auto updateContentVisibilityDocumentStateIfNeeded = [&] {
+        if (!element())
+            return;
+        bool contentVisibilityChanged = oldStyle && oldStyle->contentVisibility() != newStyle->contentVisibility();
+        if (contentVisibilityChanged) {
+            if (oldStyle->contentVisibility() == ContentVisibility::Auto)
+                ContentVisibilityDocumentState::unobserve(*protect(element()));
+            auto wasSkippedContent = oldStyle->contentVisibility() == ContentVisibility::Hidden ? IsSkippedContent::Yes : IsSkippedContent::No;
+            auto isSkippedContent = newStyle->contentVisibility() == ContentVisibility::Hidden ? IsSkippedContent::Yes : IsSkippedContent::No;
+            ContentVisibilityDocumentState::updateAnimations(protect(*element()), wasSkippedContent, isSkippedContent);
+        }
+        if ((contentVisibilityChanged || !oldStyle) && newStyle->contentVisibility() == ContentVisibility::Auto)
+            ContentVisibilityDocumentState::observe(*protect(element()));
+    };
+    updateContentVisibilityDocumentStateIfNeeded();
+
+    auto invalidateRenderingDependentRegionsIfNeeded = [&] {
+        if (!oldStyle)
+            return;
+        if (visibilityIncludingForceHidden(*oldStyle) == visibilityIncludingForceHidden(newStyle) && oldStyle->usedZIndex() == newStyle->usedZIndex())
+            return;
+        protect(document())->invalidateRenderingDependentRegions();
+    };
+    invalidateRenderingDependentRegionsIfNeeded();
+
+    auto updateRenderViewCounts = [&] {
+        bool hadOutline = oldStyle && oldStyle->hasOutline();
+        bool hasOutline = newStyle->hasOutline();
+        if (hadOutline != hasOutline) {
+            if (hasOutline)
+                view().incrementRendersWithOutline();
+            else
+                view().decrementRendersWithOutline();
+        }
+
+        bool hadNamedPage = oldStyle && oldStyle->pageName().isCustomIdent();
+        bool hasNamedPage = newStyle->pageName().isCustomIdent();
+        if (hadNamedPage != hasNamedPage) {
+            if (hasNamedPage)
+                view().frameView().layoutContext().incrementRenderersWithNamedPage();
+            else
+                view().frameView().layoutContext().decrementRenderersWithNamedPage();
+        }
+
+        bool hadPixelMovingFilter = oldStyle && oldStyle->filter().hasFilterThatMovesPixels();
+        bool hasPixelMovingFilter = newStyle->filter().hasFilterThatMovesPixels();
+        if (hadPixelMovingFilter != hasPixelMovingFilter) {
+            if (hasPixelMovingFilter)
+                view().incrementRenderersWithPixelMovingFilter();
+            else
+                view().decrementRenderersWithPixelMovingFilter();
+        }
+    };
+    updateRenderViewCounts();
+
+    auto updateSlowRepaintObjectRegistration = [&] {
+        bool newStyleSlowScroll = false;
+        if (Style::hasImageWithAttachment(newStyle->backgroundLayers(), FillAttachment::FixedBackground) && !settings().fixedBackgroundsPaintRelativeToDocument()) {
+            newStyleSlowScroll = true;
+            bool drawsRootBackground = isDocumentElementRenderer() || (isBody() && !rendererHasBackground(protect(document().documentElement()->renderer())));
+            if (drawsRootBackground && Style::hasEntirelyFixedBackground(newStyle->backgroundLayers()) && protect(view())->compositor().supportsFixedRootBackgroundCompositing())
+                newStyleSlowScroll = false;
+        }
+
+        if (view().frameView().hasSlowRepaintObject(*this)) {
+            if (!newStyleSlowScroll)
+                protect(view().frameView())->removeSlowRepaintObject(*this);
+        } else if (newStyleSlowScroll)
+            protect(view().frameView())->addSlowRepaintObject(*this);
+    };
+    updateSlowRepaintObjectRegistration();
+
     if (diff >= Style::DifferenceResult::Repaint) {
         updateReferencedSVGResources();
         if (oldStyle && diff <= Style::DifferenceResult::RepaintLayer)
@@ -1251,13 +1262,6 @@ void RenderElement::styleDidChange(Style::Difference diff, const Style::Computed
     if (oldStyle && oldStyle->pageName() != style().pageName() && document().paginated()) {
         for (CheckedRef descendant : descendantsOfType<RenderBox>(*this))
             descendant->setNeedsLayout(MarkingBehavior::OnlyThis);
-    }
-
-    if (isOutOfFlowPositioned() && oldStyle && oldStyle->originalDisplay().isBlockType() != style().originalDisplay().isBlockType()) {
-        if (CheckedPtr ancestor = RenderObject::containingBlockForPositionType(PositionType::Static, *this)) {
-            ancestor->setNeedsLayout();
-            ancestor->setOutOfFlowChildNeedsStaticPositionLayout();
-        }
     }
 
     // Don't check for repaint here; we need to wait until the layer has been

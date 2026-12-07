@@ -330,6 +330,7 @@
 #include <wtf/RunLoop.h>
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/URLHelpers.h>
+#include <wtf/UniqueRef.h>
 #include <wtf/WeakPtr.h>
 #include <wtf/text/MakeString.h>
 #include <wtf/text/StringBuilder.h>
@@ -451,6 +452,7 @@
 #include "FontCacheCoreText.h"
 #include "SystemBattery.h"
 #include "VP9UtilitiesCocoa.h"
+#include <pal/cocoa/SPIConstants.h>
 #include <pal/spi/cf/CoreTextSPI.h>
 #include <wtf/darwin/DarwinExtras.h>
 #endif
@@ -838,7 +840,7 @@ void Internals::resetToConsistentState(Page& page)
     LocalDOMWindow::overrideTransientActivationDurationForTesting(std::nullopt);
 
 #if PLATFORM(IOS) || PLATFORM(VISION)
-    WebCore::setContentSizeCategory(kCTFontContentSizeCategoryL);
+    WebCore::setContentSizeCategory(PAL::kCTFontContentSizeCategoryL);
 #endif
 #if HAVE(TEXT_SCALE_FACTOR)
     WebCore::setTextScaleFactor(std::nullopt);
@@ -6894,28 +6896,28 @@ ExceptionOr<String> Internals::pathStringWithShrinkWrappedRects(const Vector<dou
     for (unsigned i = 0; i < rectComponents.size(); i += 4)
         rects.append(FloatRect(rectComponents[i], rectComponents[i + 1], rectComponents[i + 2], rectComponents[i + 3]));
 
-    SVGPathStringBuilder builder;
+    auto builder = makeUniqueRef<SVGPathStringBuilder>();
     PathUtilities::pathWithShrinkWrappedRects(rects, radius).applyElements([&builder](const PathElement& element) {
         switch (element.type) {
         case PathElement::Type::MoveToPoint:
-            builder.moveTo(element.points[0], false, AbsoluteCoordinates);
+            builder->moveTo(element.points[0], false, AbsoluteCoordinates);
             return;
         case PathElement::Type::AddLineToPoint:
-            builder.lineTo(element.points[0], AbsoluteCoordinates);
+            builder->lineTo(element.points[0], AbsoluteCoordinates);
             return;
         case PathElement::Type::AddQuadCurveToPoint:
-            builder.curveToQuadratic(element.points[0], element.points[1], AbsoluteCoordinates);
+            builder->curveToQuadratic(element.points[0], element.points[1], AbsoluteCoordinates);
             return;
         case PathElement::Type::AddCurveToPoint:
-            builder.curveToCubic(element.points[0], element.points[1], element.points[2], AbsoluteCoordinates);
+            builder->curveToCubic(element.points[0], element.points[1], element.points[2], AbsoluteCoordinates);
             return;
         case PathElement::Type::CloseSubpath:
-            builder.closePath();
+            builder->closePath();
             return;
         }
         ASSERT_NOT_REACHED();
     });
-    return builder.result();
+    return builder->result();
 }
 
 void Internals::systemBeep()
@@ -8894,7 +8896,7 @@ void Internals::setContentSizeCategory(Internals::ContentSizeCategory category)
     CFStringRef ctCategory = nil;
     switch (category) {
     case Internals::ContentSizeCategory::L:
-        ctCategory = kCTFontContentSizeCategoryL;
+        ctCategory = PAL::kCTFontContentSizeCategoryL;
         break;
     case Internals::ContentSizeCategory::XXXL:
         ctCategory = kCTFontContentSizeCategoryXXXL;
@@ -9264,11 +9266,11 @@ JSC::JSValue Internals::dumpJSNodeStatistics()
     auto* result = JSC::constructEmptyObject(globalObject);
     auto makeEntry = [&](const Entry& e) {
         auto* obj = JSC::constructEmptyObject(globalObject);
-        obj->putDirect(vm, JSC::Identifier::fromString(vm, "connected"_s), JSC::jsNumber(e.connected));
-        obj->putDirect(vm, JSC::Identifier::fromString(vm, "count"_s), JSC::jsNumber(e.count));
+        obj->putDirect(vm, JSC::Identifiers::connectedAtom(), JSC::jsNumber(e.connected));
+        obj->putDirect(vm, JSC::Identifiers::countAtom(), JSC::jsNumber(e.count));
         return obj;
     };
-    result->putDirect(vm, JSC::Identifier::fromString(vm, "nodes"_s), makeEntry(totals));
+    result->putDirect(vm, JSC::Identifiers::nodesAtom(), makeEntry(totals));
     for (auto& [key, entry] : stats)
         result->putDirect(vm, JSC::Identifier::fromString(vm, key), makeEntry(entry));
 
@@ -9676,7 +9678,7 @@ static void storeNextResults(DOMAsyncIterator& iterator, Vector<JSC::Strong<JSC:
         results.append({ vm.get(), value });
 
         auto scope = DECLARE_THROW_SCOPE(vm);
-        auto done = value.get(globalObject, vm->propertyNames->done);
+        auto done = value.get(globalObject, JSC::Identifiers::doneAtom());
         if (scope.exception()) {
             promise.reject(Exception { ExceptionCode::ExistingExceptionError });
             return;

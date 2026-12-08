@@ -370,7 +370,9 @@ static FunctionAllowlist& ensureGlobalJITAllowlist()
 
 static inline bool shouldJIT(CodeBlock* codeBlock)
 {
-    if (!Options::bytecodeRangeToJITCompile().isInRange(codeBlock->instructionsSize())
+    unsigned instructionsSize = codeBlock->instructionsSize();
+    if (!WTF::isValidCapacityForVector<MacroAssembler::Label>(instructionsSize)
+        || !Options::bytecodeRangeToJITCompile().isInRange(instructionsSize)
         || !ensureGlobalJITAllowlist().contains(codeBlock))
         return false;
 
@@ -1214,6 +1216,15 @@ LLINT_SLOW_PATH_DECL(slow_path_put_by_id)
                 // know how to model these types of structure transitions (or any structure
                 // transition for that matter).
                 RELEASE_ASSERT(newStructure == oldStructure);
+                // Caching a replace permanently invalidates the property's replacement watchpoint, which DFG/FTL need to
+                // fold loads of it. Many properties are stored only once, so wait for a second store, as the baseline IC does.
+                if (!metadata.m_sawReplace && !newStructure->propertyReplacementWatchpointSet(slot.cachedOffset())) {
+                    {
+                        ConcurrentJSLocker locker(codeBlock->m_lock);
+                        metadata.m_sawReplace = true;
+                    }
+                    LLINT_END();
+                }
                 newStructure->didCachePropertyReplacement(vm, slot.cachedOffset());
                 {
                     ConcurrentJSLocker locker(codeBlock->m_lock);

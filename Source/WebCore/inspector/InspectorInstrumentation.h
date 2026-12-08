@@ -248,6 +248,7 @@ public:
     static void loadEventFired(LocalFrame*);
     static void frameAttached(LocalFrame&);
     static void frameDetachedFromParent(LocalFrame&);
+    static void didNavigateWithinPage(LocalFrame&);
     static void didCommitLoad(LocalFrame&, DocumentLoader*);
     static void frameOwnerContentFrameChanged(Document&, HTMLFrameOwnerElement&);
     static void frameDocumentUpdated(LocalFrame&);
@@ -487,6 +488,7 @@ private:
     static void loadEventFiredImpl(InstrumentingAgents&, LocalFrame*);
     static void frameAttachedImpl(InstrumentingAgents&, LocalFrame&);
     static void frameDetachedFromParentImpl(InstrumentingAgents&, LocalFrame&);
+    static void didNavigateWithinPageImpl(InstrumentingAgents&, LocalFrame&);
     static void didCommitLoadImpl(InstrumentingAgents&, LocalFrame&, DocumentLoader*);
     static void frameOwnerContentFrameChangedImpl(InstrumentingAgents&, HTMLFrameOwnerElement&);
     static void frameDocumentUpdatedImpl(InstrumentingAgents&, LocalFrame&);
@@ -608,6 +610,7 @@ private:
     static InstrumentingAgents* instrumentingAgents(Document*);
     static InstrumentingAgents* instrumentingAgents(WorkerOrWorkletGlobalScope*);
     static InstrumentingAgents* instrumentingAgentsForWebSocket(Document*);
+    static InstrumentingAgents* instrumentingAgentsForAnimationOf(KeyframeEffect&);
 };
 
 inline void InspectorInstrumentation::didClearWindowObjectInWorld(LocalFrame& frame, DOMWrapperWorld& world)
@@ -1304,6 +1307,12 @@ inline void InspectorInstrumentation::frameDetachedFromParent(LocalFrame& frame)
     frameDetachedFromParentImpl(protect(instrumentingAgents(frame)), frame);
 }
 
+inline void InspectorInstrumentation::didNavigateWithinPage(LocalFrame& frame)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(void());
+    didNavigateWithinPageImpl(protect(instrumentingAgents(frame)), frame);
+}
+
 inline void InspectorInstrumentation::didCommitLoad(LocalFrame& frame, DocumentLoader* loader)
 {
     didCommitLoadImpl(protect(instrumentingAgents(frame)), frame, loader);
@@ -1676,7 +1685,7 @@ inline RefPtr<::WebGPU::RenderPipeline> InspectorInstrumentation::renderPipeline
 inline void InspectorInstrumentation::willApplyKeyframeEffect(const Styleable& target, KeyframeEffect& effect, const ComputedEffectTiming& computedTiming)
 {
     FAST_RETURN_IF_NO_FRONTENDS(void());
-    if (RefPtr agents = instrumentingAgents(target.element->document()))
+    if (RefPtr agents = instrumentingAgentsForAnimationOf(effect))
         willApplyKeyframeEffectImpl(*agents, target, effect, computedTiming);
 }
 

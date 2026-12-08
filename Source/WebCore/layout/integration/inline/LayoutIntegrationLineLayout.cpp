@@ -656,6 +656,11 @@ std::optional<LayoutRect> LineLayout::layout(RenderBlockFlow::MarginInfo& margin
     // Temporary, integration only.
     auto outsideMarkers = outsideMarkersForFirstFormattedLine(inlineFormattingContext.layoutState());
 
+    if (isPartialLayout && m_inlineContent) {
+        auto& displayContent = m_inlineContent->displayContent();
+        auto damagedLineIndex = m_lineDamage->layoutStartPosition()->lineIndex;
+        m_lineDamage->setPrecedingDisplayBoxCount(damagedLineIndex < displayContent.lines.size() ? displayContent.lines[damagedLineIndex].firstBoxIndex() : displayContent.boxes.size());
+    }
     auto layoutResult = inlineFormattingContext.layout(inlineContentConstraints(), m_lineDamage.get());
 
     // No layout result with the line-clamp budget used up means all the inline content was discarded.
@@ -695,15 +700,18 @@ FloatRect LineLayout::constructContent(Layout::BlockFormattingState& parentBlock
     inlineContent->setContentMayHaveInkOverflow(inlineLayoutState.contentMayHaveInkOverflow());
     inlineContent->setContentFitsWithinMaximumLines(layoutResult && layoutResult->lineClamp.contentFitsWithinMaximumLines);
     auto layoutInfoForTesting = collectLayoutInfoForTesting(layoutResult.get());
+    auto isFullLayout = !layoutResult || layoutResult->range == Layout::InlineLayoutResult::Range::Full;
     auto damagedRect = InlineContentBuilder { flow() }.build(WTF::move(layoutResult), inlineContent, m_lineDamage.get());
     if (layoutInfoForTesting) [[unlikely]]
         setLayoutInfoForTesting(WTF::move(layoutInfoForTesting));
 
     inlineContent->setClearGapBeforeFirstLine(inlineLayoutState.clearGapBeforeFirstLine());
     inlineContent->setClearGapAfterLastLine(inlineLayoutState.clearGapAfterLastLine());
-    inlineContent->shrinkToFit();
-
-    ensureInlineContentCache().inlineItems().shrinkToFit();
+    // After a partial layout, spare capacity is kept for the next one to append into, and released on memory pressure.
+    if (isFullLayout) {
+        inlineContent->shrinkToFit();
+        ensureInlineContentCache().inlineItems().shrinkToFit();
+    }
     parentBlockFormattingState.placedFloats().shrinkToFit();
 
     // FIXME: These needs to be incorporated into the partial damage.
@@ -1571,7 +1579,7 @@ bool LineLayout::hitTest(const HitTestRequest& request, HitTestResult& result, c
         CheckedRef renderer = *box.layoutBox().rendererForIntegration();
 
         if (box.isBlockLevelBox()) {
-            CheckedRef renderBox = downcast<RenderBox>(renderer.get());
+            CheckedRef renderBox = downcast<RenderBox>(renderer);
             auto childHitTest = hitTestAction == HitTestAction::ChildBlockBackgrounds ? HitTestAction::ChildBlockBackground : hitTestAction;
             LayoutPoint childPoint = contentOffsetForChild(flow(), renderBox, accumulatedOffset);
             if (!renderBox->hasSelfPaintingLayer() && Paint::hitTest(renderBox.get(), request, result, locationInContainer, childPoint, childHitTest))
@@ -1580,7 +1588,8 @@ bool LineLayout::hitTest(const HitTestRequest& request, HitTestResult& result, c
         }
 
         if (box.isAtomicInlineBox()) {
-            if (renderer->hitTest(request, result, locationInContainer, contentOffsetForChild(flow(), downcast<RenderBox>(renderer), accumulatedOffset)))
+            CheckedRef renderBox = downcast<RenderBox>(renderer);
+            if (Paint::hitTestAllActions(renderBox.get(), request, result, locationInContainer, contentOffsetForChild(flow(), renderBox, accumulatedOffset)))
                 return true;
             continue;
         }
@@ -1800,8 +1809,10 @@ void LineLayout::releaseCachesAndResetDamage()
 {
     if (m_inlineContentCache)
         m_inlineContentCache->inlineItems().content().clear();
-    if (m_inlineContent)
+    if (m_inlineContent) {
         protect(m_inlineContent)->releaseCaches();
+        protect(m_inlineContent)->shrinkToFit();
+    }
     if (m_lineDamage)
         Layout::InlineInvalidation::resetInlineDamage(*m_lineDamage);
 }

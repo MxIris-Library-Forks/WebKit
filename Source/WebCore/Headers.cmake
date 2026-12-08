@@ -1459,6 +1459,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     html/Allowlist.h
     html/AnchorElementFunctions.h
     html/AttachmentAssociatedElement.h
+    html/AttachmentIcon.h
     html/Autocapitalize.h
     html/AutocapitalizeTypes.h
     html/Autofill.h
@@ -1686,6 +1687,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     layout/formattingContexts/grid/AxisConstraint.h
     layout/formattingContexts/grid/GridAreaLines.h
+    layout/formattingContexts/grid/GridContainerBaselines.h
     layout/formattingContexts/grid/GridFormattingContext.h
     layout/formattingContexts/grid/GridLayoutConstraints.h
     layout/formattingContexts/grid/GridTypeAliases.h
@@ -1968,6 +1970,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     page/IntersectionObserverMarginBox.h
     page/IsLoggedIn.h
     page/LayoutMilestone.h
+    page/LinkComponentHidingData.h
     page/LinkDecorationFilteringData.h
     page/LocalDOMWindow.h
     page/LocalDOMWindowProperty.h

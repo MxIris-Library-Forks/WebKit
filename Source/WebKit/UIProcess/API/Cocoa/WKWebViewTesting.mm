@@ -994,6 +994,17 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
     return _page && protect(protect(_page->legacyMainFrameProcess())->throttler())->isDropNearSuspendedAssertionTimerActiveForTesting();
 }
 
+- (void)_forceWebProcessToTaskSuspendForTesting:(pid_t)processIdentifier
+{
+    if (!_page)
+        return;
+
+    _page->forEachWebContentProcess([&](auto& process, auto) {
+        if (process.processID() == processIdentifier)
+            protect(process.throttler())->invalidateAllActivitiesAndDropAssertion();
+    });
+}
+
 - (void)_setJetsamBoostEnabledForTesting:(BOOL)enabled
 {
 #if PLATFORM(MAC) && USE(RUNNINGBOARD)
@@ -1095,6 +1106,18 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
 #endif
 }
 
+- (NSValue *)_tabCaptureCursorLocationForTesting
+{
+#if HAVE(WINDOW_CAPTURE)
+    if (!_page)
+        return nil;
+
+    if (auto location = _page->tabCaptureWindowCursorLocationForTesting())
+        return [NSValue valueWithPoint:*location];
+#endif
+    return nil;
+}
+
 - (double)_mediaCaptureReportingDelayForTesting
 {
     return _page->mediaCaptureReportingDelay().value();
@@ -1142,6 +1165,15 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
         return videoPresentationManager->lastSetupFullscreenRectForTesting();
 #endif
     return CGRectZero;
+}
+
+- (NSDictionary<NSString *, id> *)_videoProjectionStateForTesting
+{
+#if ENABLE(VIDEO_PRESENTATION_MODE)
+    if (RefPtr videoPresentationManager = _page->videoPresentationManager())
+        return videoPresentationManager->projectionStateForTesting().autorelease();
+#endif
+    return nil;
 }
 
 - (void)_doAfterProcessingAllPendingMouseEvents:(dispatch_block_t)action

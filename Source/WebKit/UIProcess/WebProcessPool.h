@@ -103,7 +103,6 @@ class PageConfiguration;
 namespace WebCore {
 class RegistrableDomain;
 class Site;
-enum class ActivityStateForCPUSampling : uint8_t;
 enum class EventMakesGamepadsVisible : bool;
 enum class GamepadHapticEffectType : uint8_t;
 struct GamepadEffectParameters;
@@ -119,7 +118,6 @@ namespace WebKit {
 class BrowsingContextGroup;
 class ExtensionCapabilityGranter;
 class LockdownModeObserver;
-class PerActivityStateCPUUsageSampler;
 class SuspendedPageProxy;
 class UIGamepad;
 class WebAutomationSession;
@@ -339,8 +337,6 @@ public:
 
     void setShouldMakeNextWebProcessLaunchFailForTesting(bool value) { m_shouldMakeNextWebProcessLaunchFailForTesting = value; }
     bool shouldMakeNextWebProcessLaunchFailForTesting() const { return m_shouldMakeNextWebProcessLaunchFailForTesting; }
-
-    void reportWebContentCPUTime(Seconds cpuTime, WebCore::ActivityStateForCPUSampling);
 
     // A process for a browsing context group switch due to Cross-Origin-Opener-Policy is keyed by the origin of the
     // navigation. processForSite() reuses one from the COOP process cache for that origin, and never one found by site,
@@ -760,6 +756,10 @@ private:
     static void preferredContentSizeCategoryDidChangeCallback(CFNotificationCenterRef, void* observer, CFStringRef name, const void* postingObject, CFDictionaryRef userInfo);
 #endif
 
+#if HAVE(TEXT_SCALE_FACTOR)
+    void updateTextScaleFactor();
+#endif
+
 #if HAVE(POWERLOG_TASK_MODE_QUERY) && ENABLE(GPU_PROCESS)
     static void powerLogTaskModeStartedCallback(CFNotificationCenterRef, void* observer, CFStringRef, const void*, CFDictionaryRef);
 #endif
@@ -919,8 +919,6 @@ private:
     const RetainPtr<NSObject> m_didBeginSuppressingHighDynamicRange;
     const RetainPtr<NSObject> m_didEndSuppressingHighDynamicRange;
 #endif
-
-    const UniqueRef<PerActivityStateCPUUsageSampler> m_perActivityStateCPUUsageSampler;
 #endif
 
 #if PLATFORM(IOS_FAMILY) && HAVE(SUPPORT_HDR_DISPLAY)
@@ -1128,6 +1126,11 @@ private:
 #if HAVE(MEDIA_ACCESSIBILITY_FRAMEWORK) && PLATFORM(COCOA)
     std::optional<WebCore::CaptionUserPreferences::CaptionDisplayMode> m_captionDisplayMode;
     std::optional<Vector<String>> m_preferredLanguages;
+#endif
+
+#if HAVE(TEXT_SCALE_FACTOR)
+    // Computed on a background queue. std::nullopt until the first result arrives, or if the system has no factor.
+    std::optional<float> m_textScaleFactor;
 #endif
 };
 

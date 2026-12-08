@@ -32,6 +32,7 @@
 #import "RemoteLayerTreeDrawingAreaProxy.h"
 #import "WKWebViewInternal.h"
 #import "WebPageProxy.h"
+#import <WebCore/WebActionDisablingCALayerDelegate.h>
 #import <wtf/HashMap.h>
 #import <wtf/NeverDestroyed.h>
 #import <wtf/TZoneMallocInlines.h>
@@ -130,8 +131,7 @@ void TabCaptureWindow::attachLayer(WebPageProxy& page)
     if (!drawingArea) {
         RELEASE_LOG_ERROR(WebRTC, "TabCaptureWindow::attachLayer - drawing area is not a RemoteLayerTreeDrawingAreaProxy; mirror unavailable.");
         invalidate();
-        if (!m_readyPromiseProducer.isSettled())
-            m_readyPromiseProducer.reject();
+        m_readyPromiseProducer.rejectIfNeeded();
         return;
     }
 
@@ -145,8 +145,7 @@ void TabCaptureWindow::attachLayer(WebPageProxy& page)
         if (!result) {
             RELEASE_LOG_ERROR(WebRTC, "TabCaptureWindow::attachLayer - could not mirror the layer tree; aborting.");
             protectedThis->invalidate();
-            if (!protectedThis->m_readyPromiseProducer.isSettled())
-                protectedThis->m_readyPromiseProducer.reject();
+            protectedThis->m_readyPromiseProducer.rejectIfNeeded();
             return;
         }
 
@@ -156,8 +155,7 @@ void TabCaptureWindow::attachLayer(WebPageProxy& page)
         if (!contentViewLayer) {
             RELEASE_LOG_ERROR(WebRTC, "TabCaptureWindow::attachLayer - no content view layer; aborting.");
             protectedThis->invalidate();
-            if (!protectedThis->m_readyPromiseProducer.isSettled())
-                protectedThis->m_readyPromiseProducer.reject();
+            protectedThis->m_readyPromiseProducer.rejectIfNeeded();
             return;
         }
 
@@ -165,8 +163,7 @@ void TabCaptureWindow::attachLayer(WebPageProxy& page)
         if (RefPtr drawingArea = weakDrawingArea)
             drawingArea->mirrorLayerWasParented();
         protectedThis->updateSize();
-        if (!protectedThis->m_readyPromiseProducer.isSettled())
-            protectedThis->m_readyPromiseProducer.resolve();
+        protectedThis->m_readyPromiseProducer.resolveIfNeeded();
 
         result->invalidationPromise->whenSettled(RunLoop::mainSingleton(), [weakThis] {
             RefPtr protectedThis = weakThis;
@@ -198,6 +195,7 @@ void TabCaptureWindow::invalidate()
     RetainPtr layer = std::exchange(m_layer, nullptr);
     [layer removeFromSuperlayer];
     [std::exchange(m_window, nullptr) close];
+    [std::exchange(m_cursorLayer, nullptr) removeFromSuperlayer];
 
     bool isMirrorRequestPending = m_mirrorRequest->hasCallback();
     if (isMirrorRequestPending)
@@ -273,6 +271,69 @@ void TabCaptureWindow::updateSize()
     size.height -= insets.top() + insets.bottom();
     if (size.width > 0 && size.height > 0 && !NSEqualSizes(size, [[m_window contentView] frame].size))
         [m_window setContentSize:size];
+}
+
+static std::optional<WebCore::FloatPoint> cursorLocation(WebPageProxy& page)
+{
+    RetainPtr webView = page.cocoaView();
+    RetainPtr webViewWindow = [webView window];
+    if (!webViewWindow)
+        return std::nullopt;
+
+    WebCore::FloatPoint location = [webView convertPoint:[webViewWindow mouseLocationOutsideOfEventStream] fromView:nil];
+    WebCore::FloatRect contentRect = [webView bounds];
+    contentRect.contract(page.obscuredContentInsets());
+    if (!contentRect.contains(location))
+        return std::nullopt;
+
+    return location;
+}
+
+void TabCaptureWindow::updateCursor()
+{
+    RefPtr page = m_page;
+    if (m_isInvalidated || !page)
+        return;
+
+    auto location = page->isViewWindowActive() ? cursorLocation(*page) : std::nullopt;
+    if (location)
+        updateCursorLayer(*location);
+    [m_cursorLayer setHidden:!location];
+}
+
+void TabCaptureWindow::updateCursorLayer(const WebCore::FloatPoint& location)
+{
+    if (!m_cursorLayer) {
+        m_cursorLayer = adoptNS([[CALayer alloc] init]);
+        [m_cursorLayer setDelegate:[WebActionDisablingCALayerDelegate shared]];
+        [[[m_window contentView] layer] addSublayer:m_cursorLayer];
+    }
+
+    if (RetainPtr cursor = [NSCursor currentCursor]; cursor != m_cursor) {
+        m_cursor = WTF::move(cursor);
+        RetainPtr image = [m_cursor image];
+        RetainPtr cgImage = [image CGImageForProposedRect:nullptr context:nil hints:nil];
+        [m_cursorLayer setContents:(__bridge id)cgImage.get()];
+        if (!cgImage) {
+            bool isCursorNone = ![[image representations] count];
+            RELEASE_LOG_ERROR_IF(!isCursorNone, WebRTC, "TabCaptureWindow::updateCursorLayer - no image for the cursor.");
+            return;
+        }
+
+        NSSize imageSize = [image size];
+        NSPoint hotSpot = [m_cursor hotSpot];
+        [m_cursorLayer setBounds:CGRectMake(0, 0, imageSize.width, imageSize.height)];
+        [m_cursorLayer setAnchorPoint:CGPointMake(hotSpot.x / imageSize.width, hotSpot.y / imageSize.height)];
+    }
+
+    [m_cursorLayer setPosition:location];
+}
+
+std::optional<WebCore::FloatPoint> TabCaptureWindow::cursorLocationForTesting() const
+{
+    if (!m_cursorLayer || [m_cursorLayer isHidden] || ![m_cursorLayer contents])
+        return std::nullopt;
+    return WebCore::FloatPoint { [m_cursorLayer position] };
 }
 
 } // namespace WebKit

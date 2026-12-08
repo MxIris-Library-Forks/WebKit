@@ -1673,6 +1673,44 @@ TEST(NativePromise, DisconnectNotOwnedInstance)
     producer.resolve();
 }
 
+// The void and non-void overloads of NativePromise and NativePromiseProducer must only be available for the matching
+// resolve and reject types.
+template<typename P>
+concept CanCreateAndResolveWithoutValue = requires {
+    P::createAndResolve();
+};
+
+template<typename P>
+concept CanCreateAndRejectWithoutValue = requires {
+    P::createAndReject();
+};
+
+template<typename P>
+concept CanResolveWithoutValue = requires(typename P::Producer& producer)
+{
+    producer.resolve();
+};
+
+template<typename P>
+concept CanRejectWithoutValue = requires(typename P::Producer& producer)
+{
+    producer.reject();
+};
+
+static_assert(std::is_default_constructible_v<GenericPromise::AutoRejectProducer>);
+static_assert(std::is_default_constructible_v<NativePromise<int, void>::AutoRejectProducer>);
+static_assert(!std::is_default_constructible_v<NativePromise<void, int>::AutoRejectProducer>);
+static_assert(CanCreateAndResolveWithoutValue<NativePromise<void, int>>);
+static_assert(!CanCreateAndResolveWithoutValue<NativePromise<int, int>>);
+static_assert(CanCreateAndRejectWithoutValue<NativePromise<int, void>>);
+static_assert(!CanCreateAndRejectWithoutValue<NativePromise<int, int>>);
+static_assert(CanResolveWithoutValue<NativePromise<void, int>>);
+static_assert(!CanResolveWithoutValue<NativePromise<int, int>>);
+static_assert(CanRejectWithoutValue<NativePromise<int, void>>);
+static_assert(!CanRejectWithoutValue<NativePromise<int, int>>);
+static_assert(std::is_same_v<GenericPromise::AllPromiseType, GenericPromise>);
+static_assert(std::is_same_v<NativePromise<int, void>::AllPromiseType, NativePromise<Vector<int>, void>>);
+
 TEST(NativePromise, AutoRejectProducer)
 {
     AutoWorkQueue awq;
@@ -1715,6 +1753,31 @@ TEST(NativePromise, AutoRejectProducer)
         promise4->then(queue, doFail(), [queue](auto&& result) {
             EXPECT_EQ(*result, -1);
             queue->beginShutdown();
+        });
+    });
+}
+
+TEST(NativePromise, ResolveOrRejectIfNeeded)
+{
+    runInCurrentRunLoopUntilDone([](auto& runLoop, bool& done) {
+        GenericPromise::Producer producer1;
+        producer1.resolveIfNeeded();
+        producer1.rejectIfNeeded();
+        producer1.resolveIfNeeded();
+        EXPECT_TRUE(producer1.isSettled());
+        producer1->whenSettled(runLoop, [](auto&& result) {
+            EXPECT_TRUE(!!result);
+        });
+
+        NativePromise<int, int>::Producer producer2;
+        producer2.rejectIfNeeded(1);
+        producer2.resolveIfNeeded(2);
+        producer2.rejectIfNeeded(3);
+        EXPECT_TRUE(producer2.isSettled());
+        producer2->whenSettled(runLoop, [&](auto&& result) {
+            EXPECT_TRUE(!result);
+            EXPECT_EQ(result.error(), 1);
+            done = true;
         });
     });
 }

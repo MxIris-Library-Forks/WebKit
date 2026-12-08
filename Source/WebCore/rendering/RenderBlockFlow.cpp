@@ -1311,7 +1311,7 @@ void RenderBlockFlow::performBlockStepSizing(RenderBox& child, LayoutUnit blockS
 void RenderBlockFlow::layoutBlockChild(RenderBox& child, MarginInfo& marginInfo, LayoutUnit& previousFloatLogicalBottom, LayoutUnit& maxFloatLogicalBottom)
 {
     // This happens before the child's own layout, so its descendants are already up to date by the time it lays them out.
-    LineClampUpdater::setIsForcedHidden(child, LineClampUpdater::isAfterClampPoint(child));
+    LineClampUpdater::setIsForcedHidden(child, LineClampUpdater::isAfterClampPoint(child) || (multiColumnFlow() && multiColumnFlow()->isAfterDiscardedOverflowColumns(child)));
     if (child.isForceHiddenByLineClamp())
         return LineClampUpdater::skipLayoutForForcedHidden(child);
 
@@ -2782,7 +2782,7 @@ void RenderBlockFlow::styleDidChange(Style::Difference diff, const Style::Comput
 
 void RenderBlockFlow::updateStylesForColumnChildren(const Style::ComputedStyle* oldStyle)
 {
-    auto columnsNeedLayout = oldStyle && (oldStyle->columnCount() != style().columnCount() || oldStyle->columnWidth() != style().columnWidth()); 
+    auto columnsNeedLayout = oldStyle && (oldStyle->columnCount() != style().columnCount() || oldStyle->columnWidth() != style().columnWidth() || oldStyle->overflowContinue() != style().overflowContinue());
     for (CheckedPtr child = firstChildBox(); child && (child->isRenderFragmentedFlow() || child->isRenderMultiColumnSet()); child = child->nextSiblingBox()) {
         child->setStyle(Style::ComputedStyle::createAnonymousStyleWithDisplay(protect(style()), Style::DisplayType::BlockFlow));
         if (columnsNeedLayout)
@@ -4165,6 +4165,8 @@ bool RenderBlockFlow::relayoutForPagination()
     bool needsRelayout;
     bool neededRelayout = false;
     bool firstPass = true;
+    // Laying out again for the discarded content may change what precedes the overflow columns, so it's done once.
+    bool didUpdateDiscardedContent = false;
     do {
         // Column heights may change here because of balancing. We may have to do multiple layout
         // passes, depending on how the contents is fitted to the changed column heights. In most
@@ -4182,6 +4184,11 @@ bool RenderBlockFlow::relayoutForPagination()
                 // height is constrained.
                 multicolSet->setChildNeedsLayout(MarkingBehavior::OnlyThis);
             }
+        }
+        // The final column heights decide which overflow columns are discarded, with the content in and after them.
+        if (!needsRelayout && !didUpdateDiscardedContent) {
+            didUpdateDiscardedContent = true;
+            needsRelayout = protect(multiColumnFlow())->updateDiscardedContent();
         }
         if (needsRelayout) {
             // Layout again. Column balancing resulted in a new height.

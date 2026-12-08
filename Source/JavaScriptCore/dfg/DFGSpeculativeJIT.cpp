@@ -1041,68 +1041,73 @@ void SpeculativeJIT::checkArray(Node* node)
     SpeculateCellOperand base(this, node->child1());
     GPRReg baseReg = base.gpr();
     
-    if (arrayMode.alreadyChecked(m_graph, node, m_state.forNode(node->child1()))) {
+    bool alreadyChecked = arrayMode.alreadyChecked(m_graph, node, m_state.forNode(node->child1()));
+    Jump isEmpty;
+    if (alreadyChecked) {
         // We can purge Empty check completely in this case of CheckArrayOrEmpty since CellUse only accepts SpecCell | SpecEmpty.
         ASSERT(typeFilterFor(node->child1().useKind()) & SpecEmpty);
-        noResult(m_currentNode);
-        return;
+    } else {
+        std::optional<GPRTemporary> temp;
+        std::optional<GPRReg> tempGPR;
+        switch (arrayMode.type()) {
+        case Array::Int32:
+        case Array::Double:
+        case Array::Contiguous:
+        case Array::Undecided:
+        case Array::ArrayStorage:
+        case Array::SlowPutArrayStorage: {
+            temp.emplace(this);
+            tempGPR = temp->gpr();
+            break;
+        }
+        default:
+            break;
+        }
+
+        if (node->op() == CheckArrayOrEmpty) {
+            if (m_interpreter.forNode(node->child1()).m_type & SpecEmpty)
+                isEmpty = branchIfEmpty(baseReg);
+        }
+
+        switch (arrayMode.type()) {
+        case Array::String:
+            RELEASE_ASSERT_NOT_REACHED(); // Should have been a Phantom(String:)
+            return;
+        case Array::Int32:
+        case Array::Double:
+        case Array::Contiguous:
+        case Array::Undecided:
+        case Array::ArrayStorage:
+        case Array::SlowPutArrayStorage: {
+            load8(Address(baseReg, JSCell::indexingTypeAndMiscOffset()), tempGPR.value());
+            speculationCheck(
+                BadIndexingType, JSValueSource(baseReg), nullptr,
+                jumpSlowForUnwantedArrayMode(tempGPR.value(), arrayMode));
+            break;
+        }
+        case Array::DirectArguments:
+            speculateCellTypeWithoutTypeFiltering(node->child1(), baseReg, DirectArgumentsType);
+            break;
+        case Array::ScopedArguments:
+            speculateCellTypeWithoutTypeFiltering(node->child1(), baseReg, ScopedArgumentsType);
+            break;
+        default: {
+            DFG_ASSERT(m_graph, node, arrayMode.isSomeTypedArrayView());
+
+            if (arrayMode.type() == Array::AnyTypedArray)
+                speculationCheck(BadType, JSValueSource(baseReg), nullptr, branchIfNotType(baseReg, JSTypeRange { JSType(FirstTypedArrayType), JSType(LastTypedArrayTypeExcludingDataView) }));
+            else
+                speculateCellTypeWithoutTypeFiltering(node->child1(), baseReg, typeForTypedArrayType(arrayMode.typedArrayType()));
+            break;
+        }
+        }
     }
 
-    std::optional<GPRTemporary> temp;
-    std::optional<GPRReg> tempGPR;
-    switch (arrayMode.type()) {
-    case Array::Int32:
-    case Array::Double:
-    case Array::Contiguous:
-    case Array::Undecided:
-    case Array::ArrayStorage:
-    case Array::SlowPutArrayStorage: {
-        temp.emplace(this);
-        tempGPR = temp->gpr();
-        break;
-    }
-    default:
-        break;
-    }
-
-    Jump isEmpty;
-
-    if (node->op() == CheckArrayOrEmpty) {
-        if (m_interpreter.forNode(node->child1()).m_type & SpecEmpty)
-            isEmpty = branchIfEmpty(baseReg);
-    }
-
-    switch (arrayMode.type()) {
-    case Array::String:
-        RELEASE_ASSERT_NOT_REACHED(); // Should have been a Phantom(String:)
-        return;
-    case Array::Int32:
-    case Array::Double:
-    case Array::Contiguous:
-    case Array::Undecided:
-    case Array::ArrayStorage:
-    case Array::SlowPutArrayStorage: {
-        load8(Address(baseReg, JSCell::indexingTypeAndMiscOffset()), tempGPR.value());
-        speculationCheck(
-            BadIndexingType, JSValueSource(baseReg), nullptr,
-            jumpSlowForUnwantedArrayMode(tempGPR.value(), arrayMode));
-        break;
-    }
-    case Array::DirectArguments:
-        speculateCellTypeWithoutTypeFiltering(node->child1(), baseReg, DirectArgumentsType);
-        break;
-    case Array::ScopedArguments:
-        speculateCellTypeWithoutTypeFiltering(node->child1(), baseReg, ScopedArgumentsType);
-        break;
-    default: {
-        DFG_ASSERT(m_graph, node, arrayMode.isSomeTypedArrayView());
-
-        if (arrayMode.type() == Array::AnyTypedArray)
-            speculationCheck(BadType, JSValueSource(baseReg), nullptr, branchIfNotType(baseReg, JSTypeRange { JSType(FirstTypedArrayType), JSType(LastTypedArrayTypeExcludingDataView) }));
-        else
-            speculateCellTypeWithoutTypeFiltering(node->child1(), baseReg, typeForTypedArrayType(arrayMode.typedArrayType()));
-        break;
-    }
+    // A fixed view cannot be out of bounds. The array mode records that assumption, but CheckArray's type check does not.
+    if (arrayMode.isSomeTypedArrayView() && !arrayMode.mayBeResizableOrGrowableSharedTypedArray()
+        && !m_graph.isNeverResizableOrGrowableSharedTypedArrayIncludingDataView(m_state.forNode(node->child1()))) {
+        speculationCheck(UnexpectedResizableArrayBufferView, JSValueSource(baseReg), node->child1(),
+            branchTest8(NonZero, Address(baseReg, JSArrayBufferView::offsetOfMode()), TrustedImm32(isResizableOrGrowableSharedMode)));
     }
 
     if (isEmpty.isSet())
@@ -15122,12 +15127,8 @@ void SpeculativeJIT::compileEnumeratorNextUpdateIndexAndMode(Node* node)
         and32(TrustedImm32(JSPropertyNameEnumerator::enumerationModeMask), newIndex.gpr());
         speculationCheck(BadCache, JSValueSource(), node, branch32(NotEqual, TrustedImm32(JSPropertyNameEnumerator::OwnStructureMode), newIndex.gpr()));
 
-        move(indexGPR, newIndex.gpr());
-        Jump initMode = branchTest32(Zero, modeGPR);
-
-        add32(TrustedImm32(1), newIndex.gpr());
-
-        initMode.link(this);
+        add32(TrustedImm32(1), indexGPR, newIndex.gpr());
+        moveConditionallyTest32(Zero, modeGPR, TrustedImm32(-1), indexGPR, newIndex.gpr());
 
         if (m_graph.m_tupleData.at(node->tupleOffset() + 1).refCount)
             move(TrustedImm32(static_cast<unsigned>(JSPropertyNameEnumerator::OwnStructureMode)), newMode.gpr());
@@ -15135,6 +15136,52 @@ void SpeculativeJIT::compileEnumeratorNextUpdateIndexAndMode(Node* node)
         useChildren(node);
         strictInt32TupleResultWithoutUsingChildren(newIndex.gpr(), node, 0);
         strictInt32TupleResultWithoutUsingChildren(newMode.gpr(), node, 1);
+        return;
+    }
+
+    if (node->enumeratorMetadata().contains(JSPropertyNameEnumerator::OwnStructureMode)) {
+        JSValueOperand base(this, baseEdge);
+        GPRTemporary newIndex(this);
+        GPRTemporary newMode(this, Reuse, mode);
+
+        GPRReg baseGPR = base.gpr();
+        GPRReg newIndexGPR = newIndex.gpr();
+        GPRReg newModeGPR = newMode.gpr();
+
+        flushRegisters();
+
+        JumpList operationCases;
+
+        load32(Address(enumeratorGPR, JSPropertyNameEnumerator::flagsOffset()), newIndexGPR);
+        and32(TrustedImm32(JSPropertyNameEnumerator::IndexedMode | JSPropertyNameEnumerator::OwnStructureMode), newIndexGPR);
+        operationCases.append(branch32(NotEqual, newIndexGPR, TrustedImm32(JSPropertyNameEnumerator::OwnStructureMode)));
+
+        if (needsTypeCheck(baseEdge, SpecCell))
+            operationCases.append(branchIfNotCell(baseGPR));
+
+        load32(Address(baseGPR, JSCell::structureIDOffset()), newIndexGPR);
+        operationCases.append(branch32(NotEqual, newIndexGPR, Address(enumeratorGPR, JSPropertyNameEnumerator::cachedStructureIDForNamesOffset())));
+
+        add32(TrustedImm32(1), indexGPR, newIndexGPR);
+        moveConditionallyTest32(Zero, modeGPR, TrustedImm32(-1), indexGPR, newIndexGPR);
+
+        Jump hasNoGenericProperties = branchTest32(Zero, Address(enumeratorGPR, JSPropertyNameEnumerator::flagsOffset()), TrustedImm32(JSPropertyNameEnumerator::GenericMode));
+        operationCases.append(branch32(AboveOrEqual, newIndexGPR, Address(enumeratorGPR, JSPropertyNameEnumerator::endStructurePropertyIndexOffset())));
+        hasNoGenericProperties.link(this);
+
+        move(TrustedImm32(JSPropertyNameEnumerator::OwnStructureMode), newModeGPR);
+        Jump done = jump();
+
+        operationCases.link(this);
+        setupArguments<decltype(operationEnumeratorNextUpdateIndexAndMode)>(LinkableConstant::globalObject(*this, node), baseGPR, indexGPR, modeGPR, enumeratorGPR);
+        appendCallSetResult(operationEnumeratorNextUpdateIndexAndMode, newIndexGPR, newModeGPR);
+        exceptionCheck();
+
+        done.link(this);
+
+        useChildren(node);
+        strictInt32TupleResultWithoutUsingChildren(newIndexGPR, node, 0);
+        strictInt32TupleResultWithoutUsingChildren(newModeGPR, node, 1);
         return;
     }
 

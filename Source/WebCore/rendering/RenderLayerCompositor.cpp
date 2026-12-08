@@ -608,6 +608,7 @@ void RenderLayerCompositor::enableCompositingMode(bool enable /* = true */)
         if (m_compositing) {
             ensureRootLayer();
             notifyIFramesOfCompositingChange();
+            updateRootBackgroundColorOrTransparency();
         } else
             destroyRootLayer();
         
@@ -1099,6 +1100,8 @@ bool RenderLayerCompositor::updateCompositingLayers(CompositingUpdateType update
 
     if (!m_compositing && (m_forceCompositingMode || (isRootFrameCompositor() && page().pageOverlayController().overlayCount())))
         enableCompositingMode(true);
+
+    updateRootBackgroundColorOrTransparency();
 
     bool isPageScroll = !updateRootArg || updateRootArg == &rootRenderLayer();
     CheckedPtr updateRoot = &rootRenderLayer();
@@ -1724,7 +1727,7 @@ void RenderLayerCompositor::collectViewTransitionNewContentLayers(RenderLayer& l
     if (!activeViewTransition)
         return;
 
-    auto* capturedElement = activeViewTransition->namedElements().find(layer.renderer().style().pseudoElementNameArgument());
+    auto* capturedElement = activeViewTransition->namedElements().get(layer.renderer().style().pseudoElementNameArgument());
     if (!capturedElement)
         return;
 
@@ -2201,7 +2204,8 @@ static bool styleAffectsLayerGeometry(const Style::ComputedStyle& style)
 {
     return !style.clip().isAuto()
         || !style.clipPath().isNone()
-        || style.border().hasBorderRadius();
+        || style.border().hasBorderRadius()
+        || style.hasBorderShape();
 }
 
 static bool filterOutsetsChanged(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle)
@@ -3803,15 +3807,13 @@ Vector<CompositedClipData> RenderLayerCompositor::computeAncestorClippingStack(c
                 clipRoundedRect.moveBy(-offset);
 
                 RectCorners<float> cornerCurvatures { 1.0f, 1.0f, 1.0f, 1.0f };
-                // FIXME: Handle border-shape here (https://webkit.org/b/334260).
                 if (box->usedStyle().hasBorderRadius())
                     cornerCurvatures = Paint::BorderShapePainter::shapeForBorderRect(box->usedStyle(), box->borderBoxRect()).cornerCurvatures();
 
-                CompositedClipData clipData { const_cast<RenderLayer*>(&ancestorLayer), clipRoundedRect, true, cornerCurvatures };
+                CompositedClipData clipData { const_cast<RenderLayer*>(&ancestorLayer), clipRoundedRect, true, cornerCurvatures, box->style().hasBorderShape() };
                 newStack.insert(0, WTF::move(clipData));
                 currentClippedLayer = &ancestorLayer;
-            } else if (box->hasNonVisibleOverflow() && box->usedStyle().hasBorderRadius()) {
-                // FIXME: Handle border-shape here (https://webkit.org/b/334260).
+            } else if (box->hasNonVisibleOverflow() && box->usedStyle().hasBorderRadiusOrBorderShape()) {
                 if (haveNonScrollableClippingIntermediateLayer) {
                     pushNonScrollableClip(*currentClippedLayer, ancestorLayer);
                     haveNonScrollableClippingIntermediateLayer = false;
@@ -3825,7 +3827,7 @@ Vector<CompositedClipData> RenderLayerCompositor::computeAncestorClippingStack(c
                 rect.moveBy(-offset);
                 clipRoundedRect.setRect(rect);
 
-                CompositedClipData clipData { const_cast<RenderLayer*>(&ancestorLayer), clipRoundedRect, false, borderShape.cornerCurvatures() };
+                CompositedClipData clipData { const_cast<RenderLayer*>(&ancestorLayer), clipRoundedRect, false, borderShape.cornerCurvatures(), box->style().hasBorderShape() };
                 newStack.insert(0, WTF::move(clipData));
                 currentClippedLayer = &ancestorLayer;
             } else
@@ -5298,6 +5300,16 @@ void RenderLayerCompositor::updateRootContentsLayerBackgroundColor()
         rootContentsLayer->setBackgroundColor(Color());
 }
 
+void RenderLayerCompositor::updateRootBackgroundColorOrTransparency()
+{
+    // Root and body style changes report themselves, but the root background also depends on the frame view
+    // and on which renderer provides it. A view that doesn't paint a base background, like most iframes,
+    // keeps its initial state.
+    if (!m_renderView->shouldPaintBaseBackground())
+        return;
+    rootBackgroundColorOrTransparencyChanged();
+}
+
 void RenderLayerCompositor::rootBackgroundColorOrTransparencyChanged()
 {
     if (!usesCompositing())
@@ -6164,7 +6176,6 @@ LayoutRoundedRect RenderLayerCompositor::parentRelativeScrollableRect(const Rend
             return LayoutRoundedRect { LayoutRect { } };
 
         scrollableRect = LayoutRoundedRect { box->paddingBoxRect() };
-        // FIXME: Handle border-shape here (https://webkit.org/b/334260).
         if (box->usedStyle().hasBorderRadius()) {
             auto borderShape = Paint::BorderShapePainter::shapeForBorderRect(box->usedStyle(), box->borderBoxRect());
             scrollableRect = borderShape.deprecatedInnerRoundedRect();

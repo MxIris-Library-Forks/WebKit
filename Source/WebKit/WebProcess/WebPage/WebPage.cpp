@@ -276,7 +276,6 @@
 #include <WebCore/ImageBuffer.h>
 #include <WebCore/ImageBufferParameters.h>
 #include <WebCore/ImageOverlay.h>
-#include <WebCore/ImageUtilities.h>
 #include <WebCore/InteractiveModelElementHitTestResult.h>
 #include <WebCore/JSDOMExceptionHandling.h>
 #include <WebCore/JSNode.h>
@@ -376,7 +375,6 @@
 #include <ranges>
 #include <wtf/Borrow.h>
 #include <wtf/CoroutineUtilities.h>
-#include <wtf/FileSystem.h>
 #include <wtf/ProcessID.h>
 #include <wtf/RunLoop.h>
 #include <wtf/SaturatingArithmetic.h>
@@ -1310,6 +1308,7 @@ WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
     setLinkDecorationFilteringData(WTF::move(parameters.linkDecorationFilteringData));
     setAllowedQueryParametersForAdvancedPrivacyProtections(WTF::move(parameters.allowedQueryParametersForAdvancedPrivacyProtections));
+    setLinkComponentHidingData(WTF::move(parameters.linkComponentHidingData));
 #endif
     if (parameters.windowFeatures) {
 #if ENABLE(DOCUMENT_PIP)
@@ -2996,7 +2995,15 @@ void WebPage::loadAlternateHTML(LoadParameters&& loadParameters)
         ASSERT_NOT_REACHED();
         return;
     }
-    protect(m_mainFrame->coreLocalFrame()->loader())->setProvisionalLoadErrorBeingHandledURL(provisionalLoadErrorURL);
+    RefPtr localFrame = m_mainFrame->coreLocalFrame() ? m_mainFrame->coreLocalFrame() : m_mainFrame->provisionalFrame();
+    if (!localFrame) {
+        ASSERT_NOT_REACHED();
+        return;
+    }
+    Ref frameLoader = localFrame->loader();
+    frameLoader->setProvisionalLoadErrorBeingHandledURL(provisionalLoadErrorURL);
+    if (RefPtr historyItemState = WTF::move(loadParameters.provisionalLoadErrorHistoryItem); historyItemState && loadParameters.provisionalLoadErrorLoadType)
+        frameLoader->setProvisionalLoadErrorBeingHandledHistoryItem(toHistoryItem(m_historyItemClient, *historyItemState), *loadParameters.provisionalLoadErrorLoadType);
 
     auto response = ResourceResponse::responseForMIMEType(URL(), loadParameters.MIMEType, sharedBuffer->size(), loadParameters.encodingName);
     m_pendingAgentClusterAssignment = loadParameters.agentClusterAssignment;
@@ -3004,7 +3011,7 @@ void WebPage::loadAlternateHTML(LoadParameters&& loadParameters)
         m_pendingAgentClusterAssignment = std::nullopt;
     });
     loadDataImpl(loadParameters.navigationID, loadParameters.shouldTreatAsContinuingLoad, WTF::move(loadParameters.websitePolicies), sharedBuffer.releaseNonNull(), ResourceRequest(WTF::move(baseURL)), WTF::move(response), WTF::move(unreachableURL), loadParameters.userData, loadParameters.isNavigatingToAppBoundDomain, WebCore::SubstituteData::SessionHistoryVisibility::Hidden);
-    protect(m_mainFrame->coreLocalFrame()->loader())->setProvisionalLoadErrorBeingHandledURL({ });
+    frameLoader->setProvisionalLoadErrorBeingHandledURL({ });
 }
 
 void WebPage::loadSimulatedRequestAndResponse(LoadParameters&& loadParameters, ResourceResponse&& simulatedResponse)
@@ -5746,7 +5753,6 @@ void WebPage::adjustSettingsForLockdownMode(Settings& settings, const WebPrefere
 {
     bool originalSiteIsolationEnabled = settings.siteIsolationEnabled();
     bool originalUseUIProcessForBackForwardItemLoading = settings.useUIProcessForBackForwardItemLoading();
-    bool originalDocumentIsolationPolicyEnabled = settings.documentIsolationPolicyEnabled();
     // Disable unstable Experimental settings, even if the user enabled them for local use.
     settings.disableUnstableFeaturesForModernWebKit();
     Settings::disableGlobalUnstableFeaturesForModernWebKit();
@@ -5757,8 +5763,6 @@ void WebPage::adjustSettingsForLockdownMode(Settings& settings, const WebPrefere
         settings.setSiteIsolationEnabled(true);
     if (originalUseUIProcessForBackForwardItemLoading)
         settings.setUseUIProcessForBackForwardItemLoading(true);
-    if (originalDocumentIsolationPolicyEnabled)
-        settings.setDocumentIsolationPolicyEnabled(true);
 
 #if PLATFORM(COCOA)
     if (settings.downloadableBinaryFontTrustedTypes() != DownloadableBinaryFontTrustedTypes::None) {
@@ -10102,43 +10106,6 @@ void WebPage::updateAttachmentAttributes(const String& identifier, std::optional
     callback();
 }
 
-void WebPage::updateAttachmentIcon(const String& identifier, std::optional<ShareableBitmap::Handle>&& iconHandle, const WebCore::FloatSize& size)
-{
-    if (RefPtr attachment = attachmentElementWithIdentifier(identifier)) {
-        if (auto icon = iconHandle ? ShareableBitmap::create(WTF::move(*iconHandle)) : nullptr) {
-            if (attachment->isWideLayout()) {
-                if (auto imageBuffer = ImageBuffer::create(icon->size(), RenderingMode::Unaccelerated, RenderingPurpose::Unspecified, 1.0, ColorSpace::SRGB(), PixelFormat::BGRA8)) {
-                    icon->paint(imageBuffer->context(), IntPoint::zero(), IntRect(IntPoint::zero(), icon->size()));
-                    attachment->updateIconForWideLayout(encodeData(WTF::move(imageBuffer), "image/png"_s));
-                    return;
-                }
-            } else {
-                attachment->updateIconForNarrowLayout(icon->createNativeImage(), size);
-                return;
-            }
-        }
-
-        if (attachment->isWideLayout())
-            attachment->updateIconForWideLayout({ });
-        else
-            attachment->updateIconForNarrowLayout({ }, size);
-    }
-}
-
-void WebPage::requestAttachmentIcon(const String& identifier, const WebCore::FloatSize& size)
-{
-    if (RefPtr attachment = attachmentElementWithIdentifier(identifier)) {
-        String type = attachment->attachmentType();
-        String fileExtension;
-        if (RefPtr file = attachment->file()) {
-            fileExtension = FileSystem::pathExtension(file->name()).toString();
-            if (type.isEmpty() && file->isDirectory())
-                type = "public.folder"_s;
-        }
-        send(Messages::WebPageProxy::RequestAttachmentIcon(identifier, type, fileExtension, attachment->attachmentTitle(), size));
-    }
-}
-
 RefPtr<HTMLAttachmentElement> WebPage::attachmentElementWithIdentifier(const String& identifier) const
 {
     // Each document tracks its own attachments. With site isolation the main frame may be remote, so check every local frame.
@@ -11278,6 +11245,12 @@ void WebPage::setAllowedQueryParametersForAdvancedPrivacyProtections(Vector<Link
     }
 }
 
+void WebPage::setLinkComponentHidingData(Vector<WebCore::LinkComponentHidingData>&& rules)
+{
+    m_internals->linkComponentHidingData = WTF::move(rules);
+    WEBPAGE_RELEASE_LOG(ResourceLoadStatistics, "setLinkComponentHidingData: %zu rules", m_internals->linkComponentHidingData.size());
+}
+
 #endif // ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
 
 bool WebPage::shouldSkipDecidePolicyForResponse(const WebCore::ResourceResponse& response) const
@@ -11289,7 +11262,7 @@ bool WebPage::shouldSkipDecidePolicyForResponse(const WebCore::ResourceResponse&
     if (statusCode == httpStatus204NoContent || statusCode >= httpStatus400BadRequest)
         return false;
 
-    if (!equalIgnoringASCIICase(response.mimeType(), "text/html"_s))
+    if (response.mimeType() != "text/html"_s)
         return false;
 
     if (response.url().protocolIsFile())
@@ -11300,7 +11273,7 @@ bool WebPage::shouldSkipDecidePolicyForResponse(const WebCore::ResourceResponse&
         return false;
 
     // The UI process checks that a document in a process for documents with a Document-Isolation-Policy has one.
-    if (ScriptExecutionContext::crossOriginMode() == CrossOriginMode::Isolated && m_page->settings().documentIsolationPolicyEnabled())
+    if (ScriptExecutionContext::crossOriginMode() == CrossOriginMode::Isolated && m_page->settings().documentIsolationPolicyEnabled() && m_page->settings().siteIsolationEnabled())
         return false;
 
     if (const Vector components = response.httpHeaderField(HTTPHeaderName::ContentDisposition).split(';'); !components.isEmpty() && equalIgnoringASCIICase(components[0].trim(isASCIIWhitespaceWithoutFF<char16_t>), "attachment"_s))

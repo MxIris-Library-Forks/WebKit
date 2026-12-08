@@ -131,6 +131,7 @@ list(APPEND TestWTF_SOURCES
     Tests/WTF/cocoa/RetainRef.mm
     Tests/WTF/cocoa/RetainRefARC.mm
     Tests/WTF/cocoa/RunLoopCocoa.mm
+    Tests/WTF/cocoa/StringImplFunctionsCocoa.mm
     Tests/WTF/cocoa/TextStreamCocoa.cpp
     Tests/WTF/cocoa/TextStreamCocoa.mm
     Tests/WTF/cocoa/TypeCastsCocoa.mm
@@ -829,10 +830,12 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/CopyURL.swift
     Tests/WebKit/WKWebView/CrossOriginOpenerPolicyAboutBlankTests.swift
     Tests/WebKit/WKWebView/DigitalCredentialsNetworkProcess.swift
+    Tests/WebKit/WKWebView/HSTSTests.swift
     Tests/WebKit/WKWebView/HTTP2Server.swift
     Tests/WebKit/WKWebView/HTTP3Server.swift
     Tests/WebKit/WKWebView/IDBDeleteRecovery.swift
     Tests/WebKit/WKWebView/ImageServicesMenuTests.swift
+    Tests/WebKit/WKWebView/IndexedDBFileName.swift
     Tests/WebKit/WKWebView/IndexedDBTempFileSize.swift
     Tests/WebKit/WKWebView/LayoutModeTests.swift
     Tests/WebKit/WKWebView/NavigationResponseProcessSwapTests.swift

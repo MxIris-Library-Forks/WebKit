@@ -49,6 +49,7 @@
 #include "LayoutIntegrationLineLayout.h"
 #include "LayoutRepainter.h"
 #include "LayoutScope.h"
+#include "LineClampUpdater.h"
 #include "LocalFrame.h"
 #include "LocalFrameView.h"
 #include "Logging.h"
@@ -79,6 +80,7 @@
 #include "RenderLayerScrollableArea.h"
 #include "RenderLayoutState.h"
 #include "RenderMenuList.h"
+#include "RenderMultiColumnFlow.h"
 #include "RenderObjectInlines.h"
 #include "RenderReplaced.h"
 #include "RenderTableCell.h"
@@ -861,6 +863,16 @@ static void layoutOutOfFlowBox(RenderBox& outOfFlowBox, RenderBoxModelObject& co
         outOfFlowBox.clearNeedsLayoutForSkippedContent();
         return;
     }
+
+    // "Any absolutely positioned box which has an invisible box within its containing block chain" is invisible (see LineClampUpdater::setIsForcedHidden).
+    auto hasInvisibleContainingBlock = [&] {
+        // The containing block may be an inline box after the clamp point (unlike containingBlock(), container() returns it).
+        CheckedPtr container = outOfFlowBox.container();
+        return container && container->isForceHiddenByLineClamp();
+    };
+    LineClampUpdater::setIsForcedHidden(outOfFlowBox, hasInvisibleContainingBlock() || RenderMultiColumnFlow::isStaticPositionInDiscardedOverflowColumns(outOfFlowBox));
+    if (outOfFlowBox.isForceHiddenByLineClamp())
+        return LineClampUpdater::skipLayoutForForcedHidden(outOfFlowBox);
 
     if (CheckedPtr grid = dynamicDowncast<RenderGrid>(containingBlock))
         grid->setGridAreaContentSizeForOutOfFlow(outOfFlowBox);
@@ -2035,7 +2047,7 @@ std::optional<LayoutUnit> RenderBlock::firstLineBaseline() const
 
     auto firstInFlowBaseline = [&] -> std::optional<LayoutUnit> {
         for (CheckedPtr child = firstInFlowChildBox(); child; child = child->nextInFlowSiblingBox()) {
-            if ((child->isLegend() && child->isExcludedFromNormalLayout()) || child->isOutsideListMarker())
+            if ((child->isLegend() && child->isExcludedFromNormalLayout()) || child->isOutsideListMarker() || child->isForceHiddenByLineClamp())
                 continue;
             if (auto baseline = child->firstLineBaseline())
                 return child->logicalTop() + *baseline;
@@ -2055,7 +2067,10 @@ std::optional<LayoutUnit> RenderBlock::lastLineBaseline() const
 
     auto lastInFlowBaseline = [&] -> std::optional<LayoutUnit> {
         for (CheckedPtr child = lastInFlowChildBox(); child; child = child->previousInFlowSiblingBox()) {
-            if ((child->isLegend() && child->isExcludedFromNormalLayout()) || child->isOutsideListMarker())
+            // "The first baseline set and last baseline set of a line-clamp container is determined in the same way as for other block
+            // containers, except that visually suppressed boxes are not taken into account."
+            // https://drafts.csswg.org/css-overflow-4/#line-clamp-containers
+            if ((child->isLegend() && child->isExcludedFromNormalLayout()) || child->isOutsideListMarker() || child->isForceHiddenByLineClamp())
                 continue;
             // CSS Align §9.1: for legacy reasons a block container that is a block-axis scroll container has its last baseline at its block-end margin edge.
             auto isBlockAxisScrollContainer = is<RenderBlockFlow>(*child) && !child->isWritingModeRoot() && (child->isHorizontalWritingMode() ? child->isScrollContainerY() : child->isScrollContainerX());

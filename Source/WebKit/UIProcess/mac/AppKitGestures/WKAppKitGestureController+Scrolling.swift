@@ -195,9 +195,11 @@ extension WKAppKitGestureController {
 
         // FIXME: (rdar://181964604) Because of this logic, vertically scrolling over these elements likely will not work.
         let prefersInteraction = information.prefersDirectManipulation
+        let prefersGrab = information.hasGrabCursor && isPinnedOnAllEdges(at: locationInView)
         let usesHoverActivatedByClickBounds = !requestIsValid && isInsideHoverActivatedByClickBounds(at: locationInView)
         let yieldToContent =
-            (requestIsValid && (prefersInteraction || information.isHoverActivatedByClick)) || usesHoverActivatedByClickBounds
+            (requestIsValid && (prefersInteraction || prefersGrab || information.isHoverActivatedByClick))
+            || usesHoverActivatedByClickBounds
 
         Logger.viewGestures.log(
             """
@@ -205,12 +207,24 @@ extension WKAppKitGestureController {
             Pan shouldBegin → \(!yieldToContent) \
             (hasInfo=\(self.positionInformation.hasValidCurrentInformation) \
             valid=\(requestIsValid) prefersInteraction=\(prefersInteraction) \
+            prefersGrab=\(prefersGrab) \
             hoverActivatedByClick=\(information.isHoverActivatedByClick) \
             fallback=\(usesHoverActivatedByClickBounds))
             """
         )
 
         return !yieldToContent
+    }
+
+    private func isPinnedOnAllEdges(at locationInView: NSPoint) -> Bool {
+        guard let page = view?._protectedPage().get() else {
+            return false
+        }
+
+        let pinnedState = page.pinnedStateIncludingAncestorsAtPoint(WebCore.FloatPoint(locationInView))
+        // FIXME: <rdar://194515797> No need to mark this a C function pointer once Swift closures work with RectEdges<T>::allOf(const F&).
+        let isPinned: @convention(c) (Bool) -> Bool = { $0 }
+        return pinnedState.allOf(isPinned)
     }
 
     // MARK: Touch Actions
@@ -260,7 +274,7 @@ extension WKAppKitGestureController {
         if page.delegatesScalingToUIProcess() {
             if let gestureController = impl.gestureController(), gestureController.hasActiveMagnificationGesture() {
                 gestureDelta = WebCore.FloatSize()
-                gestureController.moveMagnificationOrigin(locationInView)
+                gestureController.moveMagnificationOrigin(WebCore.FloatPoint(webView.convert(takeMagnificationOriginInWindow(), from: nil)))
             } else if magnificationGestureRecognizer?.state == .ended {
                 gestureDelta = WebCore.FloatSize()
             }

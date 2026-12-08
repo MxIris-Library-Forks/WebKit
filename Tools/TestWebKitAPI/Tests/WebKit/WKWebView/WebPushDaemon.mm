@@ -1557,6 +1557,9 @@ public:
 
     void SetUp() override
     {
+        // Fixtures share one test daemon, so each runs it the way it needs, and puts it back afterwards.
+        setWebPushDaemonBuiltInNotificationsEnabled(m_builtInNotificationsEnabled == BuiltInNotificationsEnabled::Yes);
+
         RetainPtr processPoolConfiguration = adoptNS([[_WKProcessPoolConfiguration alloc] init]);
         RetainPtr processPool = adoptNS([[WKProcessPool alloc] _initWithConfiguration:processPoolConfiguration.get()]);
 
@@ -1578,7 +1581,40 @@ public:
         m_webViews.append(WTF::move(webViewWithPartitionAndIdentifier));
     }
 
+    void TearDown() override
+    {
+        // Only undo what SetUp turned on. Some tests leave the daemon unable to talk to us (a bad protocol version),
+        // and none of those run with built-in notifications.
+        if (m_builtInNotificationsEnabled == BuiltInNotificationsEnabled::Yes)
+            setWebPushDaemonBuiltInNotificationsEnabled(false);
+    }
+
     Vector<UniqueRef<WebPushDTestWebView>>& webViews() { return m_webViews; }
+
+    bool webPushDaemonBuiltInNotificationsEnabled()
+    {
+        bool result = false;
+        auto connection = createAndConfigureConnectionToService("org.webkit.webpushtestdaemon.service");
+        auto sender = WebPushXPCConnectionMessageSender { connection.get() };
+        bool webPushDaemonDone = false;
+        sender.sendWithAsyncReplyWithoutUsingIPCConnection(Messages::PushClientConnection::GetBuiltInNotificationsEnabledForTesting(), [&](bool enabled) {
+            result = enabled;
+            webPushDaemonDone = true;
+        });
+        TestWebKitAPI::Util::run(&webPushDaemonDone);
+        return result;
+    }
+
+    void setWebPushDaemonBuiltInNotificationsEnabled(bool enabled)
+    {
+        auto connection = createAndConfigureConnectionToService("org.webkit.webpushtestdaemon.service");
+        auto sender = WebPushXPCConnectionMessageSender { connection.get() };
+        bool webPushDaemonDone = false;
+        sender.sendWithAsyncReplyWithoutUsingIPCConnection(Messages::PushClientConnection::SetBuiltInNotificationsEnabledForTesting(enabled), [&] {
+            webPushDaemonDone = true;
+        });
+        TestWebKitAPI::Util::run(&webPushDaemonDone);
+    }
 
     std::pair<Vector<String>, Vector<String>> getPushTopics()
     {
@@ -3547,6 +3583,76 @@ static WebCore::NotificationData roundTripThroughDictionary(const WebCore::Notif
     return result ? *result : WebCore::NotificationData { };
 }
 
+TEST_F(WebPushDTest, ProcessPendingWebPushWorkHandlesClicksAndPushes)
+{
+    for (auto& view : webViews()) {
+        view->subscribe();
+        EXPECT_TRUE(view->hasPushSubscription());
+    }
+
+    for (auto& view : webViews()) {
+        view->injectNotificationClick();
+        view->injectPushMessage(@{ });
+        EXPECT_TRUE(view->processPendingWebPushWorkExpectingMessages(@[ @"Received: notificationclick", @"Received: null data" ]));
+
+        // Everything was consumed: processing again delivers nothing new.
+        view->processPendingWebPushWork();
+        EXPECT_EQ(view->receivedMessageCount(@"Received: notificationclick"), 1u);
+        EXPECT_EQ([view->fetchPushMessages() count], 0u);
+    }
+}
+
+TEST_F(WebPushDTest, ProcessPendingWebPushWorkDoesNotCountShownNotificationsAsSilentWithoutBuiltInNotifications)
+{
+    for (auto& view : webViews())
+        view->subscribe();
+    ASSERT_EQ(subscribedTopicsCount(), webViews().size());
+
+    // Without built-in notifications the app shows notifications itself, so webpushd never sees them.
+    // webpushd must not treat these pushes as silent.
+    for (auto& view : webViews()) {
+        for (unsigned i = 0; i < WebKit::WebPushD::maxSilentPushCount; i++) {
+            view->injectPushMessage(@{ });
+            EXPECT_TRUE(view->processPendingWebPushWorkExpectingMessages(@[ @"Received: null data" ]));
+        }
+    }
+
+    [NSThread sleepForTimeInterval:(WebCore::silentPushTimeoutForTesting.seconds() + 0.5)];
+
+    for (auto& view : webViews())
+        EXPECT_TRUE(view->hasPushSubscription());
+    EXPECT_EQ(subscribedTopicsCount(), webViews().size());
+}
+
+TEST_F(WebPushDBuiltInTest, ProcessPendingWebPushWorkCountsSilentPushes)
+{
+    for (auto& view : webViews()) {
+        view->subscribe();
+        view->disableShowNotifications();
+    }
+    ASSERT_EQ(subscribedTopicsCount(), webViews().size());
+
+    // With built-in notifications, processPendingWebPushWork must fetch pushes one at a time, so webpushd can track
+    // the ones that don't show a notification and unsubscribe after too many of them.
+    size_t unsubscribedCount = 0;
+    for (auto& view : webViews()) {
+        ASSERT_TRUE(view->hasPushSubscription());
+
+        for (unsigned i = 0; i < WebKit::WebPushD::maxSilentPushCount; i++) {
+            view->injectPushMessage(@{ });
+            view->processPendingWebPushWork();
+        }
+
+        bool unsubscribed = TestWebKitAPI::Util::waitFor([&] {
+            return !view->hasPushSubscription();
+        }, 50);
+        ASSERT_TRUE(unsubscribed) << "Timed out waiting for push subscription to be unsubscribed.";
+
+        unsubscribedCount++;
+        ASSERT_EQ(subscribedTopicsCount(), webViews().size() - unsubscribedCount);
+    }
+}
+
 TEST_F(WebPushDTest, NotificationClicksRoundTrippedThroughUserInfoKeepPersistence)
 {
     auto& view = webViews().first();
@@ -3591,6 +3697,17 @@ TEST_F(WebPushDTest, MultipleQueuedNotificationClicksAreAllProcessed)
         return view->receivedMessageCount(@"Received: notificationclick") == clickCount;
     });
     EXPECT_TRUE(gotAllClicks) << "Received " << view->receivedMessageCount(@"Received: notificationclick") << " clicks";
+}
+
+// The test daemon is shared by every fixture, so each fixture runs it the way it needs.
+TEST_F(WebPushDTest, WebPushDaemonRunsWithoutBuiltInNotifications)
+{
+    EXPECT_FALSE(webPushDaemonBuiltInNotificationsEnabled());
+}
+
+TEST_F(WebPushDBuiltInTest, WebPushDaemonRunsWithBuiltInNotifications)
+{
+    EXPECT_TRUE(webPushDaemonBuiltInNotificationsEnabled());
 }
 
 } // namespace TestWebKitAPI

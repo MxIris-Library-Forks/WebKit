@@ -1151,13 +1151,13 @@ CSSMeshGradientsEnabled:
 
 CSSModuleScriptsEnabled:
   type: bool
-  status: testable
+  status: stable
   category: css
   humanReadableName: "CSS Module Scripts"
   humanReadableDescription: "Enable importing CSS into JavaScript using 'import'"
   jscOptionName: useCSSModuleScripts
   sharedPreferenceForWebProcess: true
-  defaultValue: false
+  defaultValue: true
 
 CSSObjectViewBoxEnabled:
   type: bool
@@ -2167,11 +2167,11 @@ DisabledAdaptationsMetaTagEnabled:
 
 DocumentIsolationPolicyEnabled:
   type: bool
-  status: testable
+  status: stable
   category: security
   humanReadableName: "Document-Isolation-Policy header"
   humanReadableDescription: "Support for the Document-Isolation-Policy header"
-  defaultValue: false
+  defaultValue: true
   sharedPreferenceForWebProcess: true
 
 DocumentPictureInPictureAPIEnabled:
@@ -2475,6 +2475,15 @@ ExposeSpeakersWithoutMicrophoneEnabled:
     "PLATFORM(COCOA)": true
     default: false
     WebCore: false
+
+ExtendedAV1SoftwareDecoderEnabled:
+  type: bool
+  status: testable
+  category: media
+  humanReadableName: "Extended AV1 software decoder"
+  humanReadableDescription: "Enable 10-bit, monochrome, 4:2:2 and 4:4:4 AV1 software decoding"
+  condition: ENABLE(WEB_CODECS) || ENABLE(AV1)
+  defaultValue: false
 
 ExtendedAudioDescriptionsEnabled:
   type: bool
@@ -3022,6 +3031,15 @@ HiddenUntilFoundEnabled:
   humanReadableName: "hidden=until-found"
   humanReadableDescription: "Enable support for hidden=until-found"
   defaultValue: true
+
+HideLinkComponentByDefaultEnabled:
+  type: bool
+  status: internal
+  category: networking
+  humanReadableName: "Hide Link Component"
+  humanReadableDescription: "Hide matching path, subdomain, fragment, and query components of the document URL from specific scripts"
+  excludeFrom: [ WebKitLegacy, WebCore ]
+  defaultValue: false
 
 HighlightsFromPointEnabled:
   type: bool
@@ -4562,12 +4580,14 @@ ModelElementImmersiveEnabled:
 
 ModelElementSTLEnabled:
   type: bool
-  status: preview
+  status: Modelelementstl_feature_status
   category: html
   humanReadableName: "STL in HTML <model> element"
   humanReadableDescription: "Enable loading STL models in the HTML <model> element"
   condition: ENABLE(MODEL_ELEMENT)
-  defaultValue: false
+  defaultValue:
+    "HAVE(USD_STL)": true
+    default: false
   disableInLockdownMode: true
 
 ModelNoPortalAttributeEnabled:
@@ -5392,11 +5412,13 @@ RemoteSnapshottingEnabled:
 
 RemoteSnapshottingPrintProcessEnabled:
   type: bool
-  status: internal
+  status: stable
   category: media
   humanReadableName: "Remote Snapshotting Print Process"
   humanReadableDescription: "Draw remote snapshot PDFs in a dedicated print process"
-  defaultValue: false
+  defaultValue:
+    "PLATFORM(COCOA)": true
+    default: false
 
 RemoveBackgroundEnabled:
   type: bool

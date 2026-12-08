@@ -464,6 +464,8 @@ void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyl
 {
     RenderBoxModelObject::styleDidChange(diff, oldStyle);
 
+    updateControlPartAfterStyleChange();
+
     CheckedRef newStyle = style();
     if (needsLayout() && oldStyle) {
         RenderBlock::removePercentHeightDescendant(*this);
@@ -976,7 +978,9 @@ LayoutUnit RenderBox::constrainLogicalHeightByMinMax(LayoutUnit logicalHeight, s
         if (effectiveOverflowBlockDirection() != Overflow::Visible)
             return false;
         // Stretch only overrides the automatic minimum when the container has a definite cross size.
-        if (hasStretchedLogicalHeight() && containingBlock()->hasDefiniteLogicalHeight())
+        // For grid items, align-self: normal: "If the grid item has no preferred aspect ratio, [...] the grid item is sized as for align-self: stretch. Otherwise, the grid item is sized consistent with the size calculation rules for block-level elements for the corresponding axis." https://drafts.csswg.org/css-grid-1/#grid-item-sizing
+        auto stretchingMode = isGridItem() ? StretchingMode::Explicit : StretchingMode::Normal;
+        if (hasStretchedLogicalHeight(stretchingMode) && containingBlock()->hasDefiniteLogicalHeight())
             return false;
         return true;
     };
@@ -1854,32 +1858,42 @@ template LayoutUnit RenderBox::adjustContentBoxLogicalHeightForBoxSizing<Style::
 template LayoutUnit RenderBox::adjustContentBoxLogicalHeightForBoxSizing<Style::MinimumSize>(const Style::MinimumSize&, LayoutUnit, std::optional<LayoutUnit>) const;
 template LayoutUnit RenderBox::adjustContentBoxLogicalHeightForBoxSizing<Style::MaximumSize>(const Style::MaximumSize&, LayoutUnit, std::optional<LayoutUnit>) const;
 
-ControlPart* RenderBox::ensureControlPart()
+void RenderBox::updateControlPartAfterStyleChange()
 {
-    auto& rareData = ensureRareData();
-    auto type = style().usedAppearance();
+    auto& theme = this->theme();
+    bool needsControlPart = style().hasUsedAppearance()
+        && (theme.canCreateControlPartForRenderer(*this) || theme.canCreateControlPartForBorderOnly(*this) || theme.canCreateControlPartForDecorations(*this));
+    if (!needsControlPart) {
+        if (hasRareData())
+            ensureRareData().controlPart = nullptr;
+        return;
+    }
 
+    auto& rareData = ensureRareData();
     // Some form-controls may change because of zooming without recreating
     // a new renderer (e.g Menulist <-> MenulistButton).
-    if (!rareData.controlPart || type != rareData.controlPart->type())
-        rareData.controlPart = theme().createControlPart(*this);
-
-    return rareData.controlPart.get();
+    if (!rareData.controlPart || style().usedAppearance() != rareData.controlPart->type())
+        rareData.controlPart = theme.createControlPart(*this);
 }
 
-ControlPart* RenderBox::ensureControlPartForRenderer()
+ControlPart* RenderBox::controlPart() const
 {
-    return theme().canCreateControlPartForRenderer(*this) ? ensureControlPart() : nullptr;
+    return hasRareData() ? rareData().controlPart.get() : nullptr;
 }
 
-ControlPart* RenderBox::ensureControlPartForBorderOnly()
+ControlPart* RenderBox::controlPartForRenderer() const
 {
-    return theme().canCreateControlPartForBorderOnly(*this) ? ensureControlPart() : nullptr;
+    return theme().canCreateControlPartForRenderer(*this) ? controlPart() : nullptr;
 }
 
-ControlPart* RenderBox::ensureControlPartForDecorations()
+ControlPart* RenderBox::controlPartForBorderOnly() const
 {
-    return theme().canCreateControlPartForDecorations(*this) ? ensureControlPart() : nullptr;
+    return theme().canCreateControlPartForBorderOnly(*this) ? controlPart() : nullptr;
+}
+
+ControlPart* RenderBox::controlPartForDecorations() const
+{
+    return theme().canCreateControlPartForDecorations(*this) ? controlPart() : nullptr;
 }
 
 bool RenderBox::getBackgroundPaintedExtent(const LayoutPoint& paintOffset, LayoutRect& paintedExtent) const

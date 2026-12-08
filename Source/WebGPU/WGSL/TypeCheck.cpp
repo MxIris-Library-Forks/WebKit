@@ -1154,6 +1154,9 @@ Result<void> TypeChecker::visit(AST::AssignmentStatement& statement)
     if (reference->accessMode == AccessMode::Read) [[unlikely]]
         TYPE_ERROR(statement.span(), "cannot store into a read-only type '"_s, *lhs, '\'');
 
+    if (!reference->element->isConstructible()) [[unlikely]]
+        TYPE_ERROR(statement.span(), "cannot assign to a non-constructible type '"_s, *reference->element, '\'');
+
     if (hasDuplicateSwizzleComponents(statement.lhs())) [[unlikely]]
         TYPE_ERROR(statement.span(), "cannot assign to swizzle with duplicate components"_s);
 
@@ -1180,6 +1183,9 @@ Result<void> TypeChecker::visit(AST::CompoundAssignmentStatement& statement)
     auto* referenceType = std::get_if<Types::Reference>(left);
     if (!referenceType) [[unlikely]]
         TYPE_ERROR(statement.span(), "cannot assign to a value of type '"_s, *left, '\'');
+
+    if (referenceType->accessMode != AccessMode::ReadWrite) [[unlikely]]
+        TYPE_ERROR(statement.span(), "cannot store into a read-only type '"_s, *left, '\'');
 
     if (hasDuplicateSwizzleComponents(statement.leftExpression())) [[unlikely]]
         TYPE_ERROR(statement.span(), "cannot assign to swizzle with duplicate components"_s);
@@ -1352,32 +1358,34 @@ Result<void> TypeChecker::visit(AST::SwitchStatement& statement)
         TYPE_ERROR(statement.value().span(), "switch selector must be of type i32 or u32"_s);
 
     // https://www.w3.org/TR/WGSL/#switch-statement
-    // No two case selectors in a switch may have the same value. A switch has few enough clauses
+    // The expressions in the case_selectors must be const-expressions, and no two case
+    // selectors in a switch may have the same value. A switch has few enough clauses
     // that a linear scan is cheaper than building a hash table.
     Vector<int64_t> selectorValues;
     const auto& visitClause = [&](AST::SwitchClause& clause) -> Result<void> {
         for (auto& selector : clause.selectors) {
-            UNWRAP(selectorType, infer(selector, Evaluation::Runtime));
-            if (auto& constantValue = selector.constantValue(); constantValue.has_value()) {
-                auto value = constantValue->integerValue();
-                if (selectorValues.contains(value)) [[unlikely]]
-                    TYPE_ERROR(selector.span(), "the case selector value '"_s, String::number(value), "' appears more than once in the switch statement"_s);
-                selectorValues.append(value);
-            }
+            UNWRAP(selectorType, infer(selector, Evaluation::Constant));
+            if (!satisfies(selectorType, Constraints::ConcreteInteger)) [[unlikely]]
+                TYPE_ERROR(selector.span(), "case selector must be of type i32 or u32"_s);
             if (unify(valueType, selectorType)) {
                 // If the selectorType can satisfy the value type, we're good to go.
                 // e.g. valueType is i32 or u32 and the selector is a literal of type AbstractInt
-                continue;
-            }
-            if (unify(selectorType, valueType)) {
+            } else if (unify(selectorType, valueType)) {
                 // If the opposite is true, we have to promote valueType
                 // e.g. valueType is a constant of type AbstractInt and the selector has type i32 or u32
                 valueType = selectorType;
-                continue;
+            } else {
+                // Otherwise, the types are incompatible, and we have an error
+                // e.g. valueType has type u32 the selector has type i32
+                TYPE_ERROR(selector.span(), "the case selector values must have the same type as the selector expression: the selector expression has type '"_s, *valueType, "' and case selector has type '"_s, *selectorType, '\'');
             }
-            // Otherwise, the types are incompatible, and we have an error
-            // e.g. valueType has type u32 the selector has type i32
-            TYPE_ERROR(selector.span(), "the case selector values must have the same type as the selector expression: the selector expression has type '"_s, *valueType, "' and case selector has type '"_s, *selectorType, '\'');
+            auto& constantValue = selector.constantValue();
+            if (!constantValue.has_value()) [[unlikely]]
+                TYPE_ERROR(selector.span(), "case selector must be a const-expression"_s);
+            auto value = constantValue->integerValue();
+            if (selectorValues.contains(value)) [[unlikely]]
+                TYPE_ERROR(selector.span(), "the case selector value '"_s, String::number(value), "' appears more than once in the switch statement"_s);
+            selectorValues.append(value);
         }
         CHECK(visit(clause.body));
 
@@ -1690,25 +1698,24 @@ Result<void> TypeChecker::visit(AST::CallExpression& call)
     bool isNamedType = is<AST::IdentifierExpression>(target);
     bool isParameterizedType = is<AST::ElaboratedTypeExpression>(target);
     bool isArrayType = is<AST::ArrayTypeExpression>(target);
+    bool hasTemplateArguments = isParameterizedType || (isArrayType && downcast<AST::ArrayTypeExpression>(target).maybeElementType());
 
     Vector<const Type*> typeArguments;
-    UNWRAP(targetName, [&]() -> Result<String> {
+    String targetName = [&] -> String {
         if (isNamedType)
-            return { downcast<AST::IdentifierExpression>(target).identifier() };
+            return downcast<AST::IdentifierExpression>(target).identifier();
         if (isArrayType)
-            return { "array"_s };
-        auto& elaborated = downcast<AST::ElaboratedTypeExpression>(target);
-        for (auto& argument : elaborated.arguments()) {
-            UNWRAP(argumentType, resolve(argument));
-            typeArguments.append(argumentType);
-        }
-        return { elaborated.base() };
-    }());
+            return "array"_s;
+        return downcast<AST::ElaboratedTypeExpression>(target).base();
+    }();
 
     auto* targetBinding = readVariable(targetName);
     if (targetBinding) {
         target.m_inferredType = targetBinding->type;
         if (targetBinding->kind == Binding::Type) {
+            if (hasTemplateArguments && !std::holds_alternative<Types::TypeConstructor>(*targetBinding->type)) [[unlikely]]
+                TYPE_ERROR(target.span(), "type '"_s, *targetBinding->type, "' does not take template arguments"_s);
+
             CHECK(validateF16Usage(call.span(), targetBinding->type));
 
             call.m_isConstructor = true;
@@ -1789,6 +1796,9 @@ Result<void> TypeChecker::visit(AST::CallExpression& call)
                 isArrayType = true;
             }
         } else if (targetBinding->kind == Binding::Function) {
+            if (hasTemplateArguments) [[unlikely]]
+                TYPE_ERROR(target.span(), "function '"_s, targetName, "' does not take template arguments"_s);
+
             auto& functionType = std::get<Types::Function>(*targetBinding->type);
             auto numberOfArguments = call.arguments().size();
             auto numberOfParameters = functionType.parameters.size();
@@ -1843,6 +1853,14 @@ Result<void> TypeChecker::visit(AST::CallExpression& call)
             return { };
         } else [[unlikely]]
             TYPE_ERROR(target.span(), "cannot call value of type '"_s, *targetBinding->type, '\'');
+    }
+
+    if (isParameterizedType) {
+        auto& elaborated = downcast<AST::ElaboratedTypeExpression>(target);
+        for (auto& argument : elaborated.arguments()) {
+            UNWRAP(argumentType, resolve(argument));
+            typeArguments.append(argumentType);
+        }
     }
 
     if (isNamedType || isParameterizedType) {

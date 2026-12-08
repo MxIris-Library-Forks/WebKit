@@ -447,22 +447,8 @@ static RegisterID* emitNewArrayBufferWithConstants(BytecodeGenerator& generator,
     recommendedIndexingType |= CopyOnWrite;
 
     Structure* cellButterflyStructure = allDenseStrings ? vm.cellButterflyOnlyAtomStringsStructure.get() : vm.cellButterflyStructure(recommendedIndexingType);
-    auto* array = JSCellButterfly::tryCreate(vm, cellButterflyStructure, constants.size());
+    auto* array = JSCellButterfly::tryCreateFromSpan(vm, cellButterflyStructure, constants);
     RELEASE_ASSERT(array);
-
-    if (hasInt32(array->indexingType()) || hasContiguous(array->indexingType())) {
-        auto elements = unsafeMakeSpan(std::bit_cast<EncodedJSValue*>(array->toButterfly()->contiguous().data()), constants.size());
-        auto encodedConstants = spanReinterpretCast<const EncodedJSValue>(constants);
-        if (hasInt32(array->indexingType()))
-            memcpySpan(elements, encodedConstants);
-        else {
-            gcSafeMemcpySpan(elements, encodedConstants);
-            vm.writeBarrier(array);
-        }
-    } else {
-        for (unsigned index = 0; index < constants.size(); ++index)
-            array->setIndex(vm, index, constants[index]);
-    }
     return generator.emitNewArrayBuffer(dst, array, recommendedIndexingType);
 }
 
@@ -492,6 +478,8 @@ RefPtr<RegisterID> ArrayNode::emitBytecode(BytecodeGenerator& generator, Registe
                 constants.constructAndAppend();
         } else if (value->isConstant()) {
             JSValue constant = static_cast<ConstantNode*>(value)->jsValue(generator);
+            if (constant && constant.isInt32() && value->isNumber() && !static_cast<NumberNode*>(value)->isIntegerNode())
+                constant = jsDoubleNumber(constant.asInt32());
             if (!constant) [[unlikely]]
                 hadVariableExpression = true;
             else {
@@ -565,22 +553,29 @@ handleSpread:
         generator.emitDirectPutByVal(array.get(), index.get(), value);
         generator.emitInc(index.get());
     };
+    bool needsLengthUpdate = false;
     for (; n; n = n->next()) {
-        if (n->elision())
+        if (n->elision()) {
             generator.emitBinaryOp<OpAdd>(index.get(), index.get(), generator.emitLoad(nullptr, jsNumber(n->elision())), OperandTypes(ResultType::numberTypeIsInt32(), ResultType::numberTypeIsInt32()));
+            needsLengthUpdate = true;
+        }
         if (n->value()->isSpreadExpression()) {
             SpreadExpressionNode* spread = static_cast<SpreadExpressionNode*>(n->value());
             generator.emitEnumeration(spread, spread->expression(), spreader);
         } else {
             generator.emitDirectPutByVal(array.get(), index.get(), generator.emitNode(n->value()));
             generator.emitInc(index.get());
+            needsLengthUpdate = false;
         }
     }
-    
+
     if (m_elision) {
         generator.emitBinaryOp<OpAdd>(index.get(), index.get(), generator.emitLoad(nullptr, jsNumber(m_elision)), OperandTypes(ResultType::numberTypeIsInt32(), ResultType::numberTypeIsInt32()));
-        generator.emitPutById(array.get(), Identifiers::lengthAtom().impl(), index.get());
+        needsLengthUpdate = true;
     }
+
+    if (needsLengthUpdate)
+        generator.emitPutById(array.get(), Identifiers::lengthAtom().impl(), index.get());
     return generator.move(dst, array.get());
 }
 

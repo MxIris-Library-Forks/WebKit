@@ -158,6 +158,7 @@ struct PendingBackForwardIframeRestore {
 struct SpeechSynthesisData {
     Ref<WebCore::PlatformSpeechSynthesizer> synthesizer;
     RefPtr<WebCore::PlatformSpeechSynthesisUtterance> utterance;
+    WeakPtr<WebProcessProxy> processSpeaking;
     CompletionHandler<void()> speakingStartedCompletionHandler;
     CompletionHandler<void()> speakingFinishedCompletionHandler;
     CompletionHandler<void()> speakingPausedCompletionHandler;
@@ -313,7 +314,6 @@ public:
     WebCore::Color pageExtendedBackgroundColor;
     EffectivePageAppearance effectivePageAppearance { EffectivePageAppearance::Unknown };
     UserObservablePageCounter::Token pageIsUserObservableCount;
-    std::optional<MonotonicTime> pageLoadStart;
     PageLoadState pageLoadState;
 #if PLATFORM(MAC)
     PrintProcessUseCounter::Token printProcessUseToken;

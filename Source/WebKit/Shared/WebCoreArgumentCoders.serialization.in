@@ -1359,6 +1359,20 @@ header: <WebCore/AttachmentAssociatedElement.h>
     Source,
 };
 
+header: <WebCore/AttachmentIcon.h>
+[CustomHeader] struct WebCore::AttachmentIconRequest {
+    String identifier;
+    String contentType;
+    String fileExtension;
+    String title;
+    WebCore::FloatSize size;
+};
+
+struct WebCore::AttachmentIcon {
+    RefPtr<WebCore::NativeImage> icon;
+    WebCore::FloatSize size;
+};
+
 #endif // ENABLE(ATTACHMENT_ELEMENT)
 
 header: <WebCore/FileChooser.h>
@@ -2793,13 +2807,6 @@ header: <WebCore/ModalContainerTypes.h>
     HasAudio,
     PlaybackWasPrevented,
     MediaIsMainContent,
-};
-
-header: <WebCore/ActivityState.h>
-enum class WebCore::ActivityStateForCPUSampling : uint8_t {
-    NonVisible,
-    VisibleNonActive,
-    VisibleAndActive
 };
 
 header: <WebCore/FocusDirection.h>
@@ -5726,6 +5733,24 @@ struct WebCore::LinkDecorationFilteringData {
     String linkDecoration;
 };
 
+header: <WebCore/LinkComponentHidingData.h>
+enum class WebCore::LinkComponent : uint8_t {
+    Query,
+    Path,
+    Subdomain,
+    Fragment
+};
+
+struct WebCore::LinkComponentHidingData {
+    WebCore::LinkComponent component;
+    String queryParameter;
+    unsigned index;
+    std::optional<WebCore::RegistrableDomain> domain;
+    String subdomain;
+    String path;
+    String pattern;
+};
+
 header: <WebCore/InspectorFrontendClient.h>
 [CustomHeader] enum class WebCore::InspectorFrontendClientAppearance : uint8_t {
     System,
@@ -6004,6 +6029,7 @@ header: <WebCore/Filter.h>
 [CustomHeader, AdditionalEncoder=StreamConnectionEncoder] struct WebCore::FilterGeometry {
     WebCore::FloatRect referenceBox;
     WebCore::FloatRect filterRegion;
+    WebCore::FloatPoint userSpaceOffset;
     WebCore::FloatSize scale;
 }
 
@@ -6262,6 +6288,7 @@ struct WebCore::SerializedScriptValueInternals {
     [NotSerialized] std::unique_ptr<Vector<RefPtr<JSC::SharedArrayBufferContents>>> wasmMemoryHandlesArray;
 #endif
     [NotSerialized] Vector<WebCore::URLKeepingBlobAlive> blobHandles;
+    [NotSerialized] Vector<AtomString> sharedStrings;
     [NotSerialized] uint64_t memoryCost;
 };
 

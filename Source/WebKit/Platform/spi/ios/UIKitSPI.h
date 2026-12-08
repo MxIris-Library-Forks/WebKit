@@ -822,7 +822,6 @@ typedef NS_ENUM(NSInteger, UIWKGestureType) {
 
 @interface _UINavigationInteractiveTransitionBase ()
 - (id)initWithGestureRecognizerView:(UIView *)gestureRecognizerView animator:(id<UIViewControllerAnimatedTransitioning>)animator delegate:(id<_UINavigationInteractiveTransitionBaseDelegate>)delegate;
-- (void)_completeStoppedInteractiveTransition;
 @property (nonatomic, weak) UIPanGestureRecognizer *gestureRecognizer;
 @property (nonatomic, assign) BOOL shouldReverseTranslation;
 @property (nonatomic, retain) _UINavigationParallaxTransition *animationController;
@@ -1335,6 +1334,16 @@ typedef NS_ENUM(NSUInteger, _UIScrollDeviceCategory) {
 - (void)setInitialDirection;
 @end
 
+#if HAVE(UIKIT_KEYBOARD_INPUT_SCENE)
+#if __has_include(<UIKit/_UIKeyboardInputScene_ForTextInputUIOnly.h>)
+#import <UIKit/_UIKeyboardInputScene_ForTextInputUIOnly.h>
+#else
+@interface _UIKeyboardInputScene : UIWindowScene
+@property (nullable, strong, nonatomic, readonly) UIScene *_targetScene;
+@end
+#endif
+#endif
+
 #if __has_include(<UIKit/UITextInputMultiDocument.h>)
 #import <UIKit/UITextInputMultiDocument.h>
 #else
@@ -1355,10 +1364,6 @@ typedef NS_ENUM(NSUInteger, _UIScrollDeviceCategory) {
 - (void)makeTextWritingDirectionNatural:(id)sender;
 @property (nonatomic, setter=_setSuppressSoftwareKeyboard:) BOOL _suppressSoftwareKeyboard;
 @property (nonatomic, readonly) UITextInteractionAssistant *interactionAssistant;
-@end
-
-@interface _UINavigationInteractiveTransitionBase ()
-- (void)_stopInteractiveTransition;
 @end
 
 #if __has_include(<UIKit/UITextAutofillSuggestion.h>)

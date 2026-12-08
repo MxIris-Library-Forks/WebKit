@@ -42,6 +42,7 @@
 #import "Helpers/cocoa/TestWKWebView.h"
 #import "Helpers/cocoa/WKWebViewConfigurationExtras.h"
 #import "InstanceMethodSwizzler.h"
+#import "WKWebViewFindStringFindDelegate.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <WebCore/Color.h>
 #import <WebKit/WKContentWorldPrivate.h>
@@ -52,6 +53,7 @@
 #import <WebKit/WKJSHandle.h>
 #import <WebKit/WKMenuItemIdentifiersPrivate.h>
 #import <WebKit/WKPage.h>
+#import <WebKit/WKPageFindMatchesClient.h>
 #import <WebKit/WKStringCF.h>
 #import <WebKit/WKUIDelegatePrivate.h>
 #import <WebKit/WKURL.h>
@@ -70,6 +72,7 @@
 #import <WebKit/_WKTargetedElementInfo.h>
 #import <WebKit/_WKTargetedElementRequest.h>
 #import <WebKit/_WKWebsiteDataStoreConfiguration.h>
+#import <pal/cocoa/AVFoundationSoftLink.h>
 #import <pal/spi/cocoa/WritingToolsSPI.h>
 #import <wtf/BlockPtr.h>
 #import <wtf/RetainPtr.h>
@@ -2244,6 +2247,72 @@ TEST(SiteIsolation, ContextMenuQuickNoteInCrossOriginIframe)
 
 #endif // ENABLE(APP_HIGHLIGHTS)
 
+#if ENABLE(SPEECH_SYNTHESIS)
+
+TEST(SiteIsolation, SpeechSynthesisBoundaryEventInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameTextWithCrossOriginIframe } },
+        { "/iframe"_s, { "<body>subframe text</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+#if PLATFORM(IOS_FAMILY)
+    configuration.get().mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+#endif
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr childFrame = [webView firstChildFrame];
+    [webView objectByEvaluatingJavaScript:@"window.sawBoundaryEvent = false; window.sawEndEvent = false;"
+        "var utterance = new SpeechSynthesisUtterance('hello world');"
+        "utterance.onboundary = () => { window.sawBoundaryEvent = true; };"
+        "utterance.onend = () => { window.sawEndEvent = true; };"
+        "speechSynthesis.speak(utterance); true" inFrame:childFrame.get()];
+
+    auto sawEvent = [&](const char *flag) {
+        return [[webView objectByEvaluatingJavaScript:[NSString stringWithUTF8String:flag] inFrame:childFrame.get()] boolValue];
+    };
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return sawEvent("window.sawEndEvent");
+    }));
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return sawEvent("window.sawBoundaryEvent");
+    }));
+
+    [webView objectByEvaluatingJavaScript:@"speechSynthesis.cancel(); true" inFrame:childFrame.get()];
+}
+
+TEST(SiteIsolation, SpeechSynthesisVoicesChangedInCrossOriginIframe)
+{
+    if (![PAL::getAVSpeechSynthesisVoiceClassSingleton() respondsToSelector:NSSelectorFromString(@"speechVoicesIncludingSuperCompactWithCompletionHandler:")])
+        return;
+
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameTextWithCrossOriginIframe } },
+        { "/iframe"_s, { "<body>subframe text</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr childFrame = [webView firstChildFrame];
+    [webView objectByEvaluatingJavaScript:@"window.sawVoicesChanged = false;"
+        "speechSynthesis.onvoiceschanged = () => { window.sawVoicesChanged = true; };"
+        "speechSynthesis.getVoices(); true" inFrame:childFrame.get()];
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.sawVoicesChanged" inFrame:childFrame.get()] boolValue];
+    }));
+}
+
+#endif // ENABLE(SPEECH_SYNTHESIS)
+
 #if PLATFORM(MAC) && HAVE(SUPPORT_HDR_DISPLAY_APIS)
 
 TEST(SiteIsolation, HDRSuppressionReachesCrossOriginIframe)
@@ -2433,6 +2502,40 @@ TEST(SiteIsolation, AutocorrectionRectsInCrossOriginIframe)
     auto [firstRect, lastRect] = [webView autocorrectionRectsForString:@"world"];
     expectRectInPositionedCrossOriginIframe(firstRect);
     expectRectInPositionedCrossOriginIframe(lastRect);
+}
+
+TEST(SiteIsolation, MarkedTextRectsInSameSiteFrameInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameWithPositionedCrossOriginIframe } },
+        { "/iframe"_s, { "<body style='margin: 0'><iframe style='position: absolute; left: 50px; top: 80px; width: 300px; height: 200px; border: none;' src='https://example.com/editable'></iframe></body>"_s } },
+        { "/editable"_s, { editableIframeWithText } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    [webView waitForNextPresentationUpdate];
+    [webView focusInWindow];
+
+    RetainPtr<WKFrameInfo> editableFrame;
+    EXPECT_TRUE(Util::waitFor([&] {
+        editableFrame = [webView mainFrame].childFrames.firstObject.childFrames.firstObject.info;
+        return editableFrame && [[webView objectByEvaluatingJavaScript:@"document.readyState" inFrame:editableFrame.get()] isEqualToString:@"complete"];
+    }));
+    RetainPtr inputDelegate = startInputSessionInCrossOriginIframe(webView.get(), editableFrame.get());
+
+    id<UIWKInteractionViewProtocol> contentView = (id<UIWKInteractionViewProtocol>)[webView textInputContentView];
+    [[webView textInputContentView] setMarkedText:@"abc" selectedRange:NSMakeRange(3, 0)];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return !CGRectIsEmpty([contentView textFirstRect]);
+    }));
+
+    CGRect markedTextRect = [contentView textFirstRect];
+    EXPECT_GE(CGRectGetMinX(markedTextRect), 150);
+    EXPECT_GE(CGRectGetMinY(markedTextRect), 180);
+    EXPECT_LE(CGRectGetMaxX(markedTextRect), 450);
+    EXPECT_LE(CGRectGetMaxY(markedTextRect), 380);
 }
 
 #if HAVE(UI_EDIT_MENU_INTERACTION)
@@ -5726,5 +5829,32 @@ TEST(SiteIsolation, DidConcludeDropAfterDragEndReachesCrossOriginIframeProcess)
 }
 
 #endif // PLATFORM(IOS_FAMILY) && ENABLE(IPC_TESTING_API) && ENABLE(DRAG_SUPPORT) && !PLATFORM(MACCATALYST)
+
+TEST(SiteIsolation, FindStringMatchCountOverMaximumSaturates)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<p>word</p><iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "<p>word word word</p>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server);
+    RetainPtr findDelegate = adoptNS([[WKWebViewFindStringFindDelegate alloc] init]);
+    [webView _setFindDelegate:findDelegate.get()];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_NE([webView firstChildFrame]._processIdentifier, [webView _webProcessIdentifier]);
+
+    auto matchCountForFind = [&](NSUInteger maxCount) {
+        [webView _findString:@"word" options:_WKFindOptionsCaseInsensitive | _WKFindOptionsWrapAround | _WKFindOptionsDetermineMatchIndex maxCount:maxCount];
+        [findDelegate waitForFindResult];
+        return [findDelegate matchesCount];
+    };
+    EXPECT_EQ(4u, matchCountForFind(100));
+
+    // Only the iframe's process has more matches than the maximum.
+    EXPECT_EQ(static_cast<uint32_t>(kWKMoreThanMaximumMatchCount), matchCountForFind(2));
+
+    // Neither process has more than the maximum, but together they do.
+    EXPECT_EQ(static_cast<uint32_t>(kWKMoreThanMaximumMatchCount), matchCountForFind(3));
+}
 
 } // namespace TestWebKitAPI

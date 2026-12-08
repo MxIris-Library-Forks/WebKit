@@ -174,11 +174,14 @@ WK_CLASS_AVAILABLE(macos(WK_MAC_TBA))
 
 @property (nonatomic, readonly) CGRect _lastVideoPresentationSetupRectForTesting;
 
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, id> *_videoProjectionStateForTesting;
+
 @property (nonatomic, readonly) NSUInteger _textExtractionTextRecognitionCountForTesting;
 
 - (void)_setIndexOfGetDisplayMediaDeviceSelectedForTesting:(nullable NSNumber *)index;
 - (void)_setSystemCanPromptForGetDisplayMediaForTesting:(BOOL)canPrompt;
 - (void)_setTabPickedForGetDisplayMediaForTesting:(nullable WKWebView *)capturedWebView;
+@property (nonatomic, readonly, nullable) NSValue *_tabCaptureCursorLocationForTesting;
 
 // With @runsPreview, the camera preview and microphone meter are active exactly as they are in a real prompt.
 - (void)_setMediaCapturePermissionPromptHandlerForTesting:(nullable void (^)(_WKMediaCapturePermissionPromptForTesting *prompt))handler runsPreview:(BOOL)runsPreview WK_API_AVAILABLE(macos(WK_MAC_TBA), ios(WK_IOS_TBA));
@@ -235,6 +238,7 @@ WK_CLASS_AVAILABLE(macos(WK_MAC_TBA))
 @property (nonatomic, readonly, copy) NSString *_processAssertionTypeForTesting;
 - (NSString *)_processAssertionTypeForTestingInProcess:(pid_t)processIdentifier;
 @property (nonatomic, readonly) BOOL _hasDropNearSuspendedAssertionTimerForTesting;
+- (void)_forceWebProcessToTaskSuspendForTesting:(pid_t)processIdentifier;
 - (void)_setJetsamBoostEnabledForTesting:(BOOL)enabled;
 
 - (void)_doAfterProcessingAllPendingMouseEvents:(dispatch_block_t)action;

@@ -424,10 +424,11 @@ WI.NetworkManager = class NetworkManager extends WI.Object
         if (!WI.settings.sourceMapsEnabled.value)
             return;
 
-        // The baseURL could have come from a "//# sourceURL". Attempt to get a
-        // reasonable absolute URL for the base by using the main resource's URL.
-        if (WI.networkManager.mainFrame)
-            baseURL = absoluteURL(baseURL, WI.networkManager.mainFrame.url);
+        // The baseURL could have come from a "//# sourceURL". Attempt to get a reasonable absolute
+        // URL for the base by using the document URL of the frame that owns the source code.
+        let frame = originalSourceCode.parentFrame || originalSourceCode.resource?.parentFrame || this._mainFrame;
+        if (frame)
+            baseURL = absoluteURL(baseURL, frame.documentURL);
 
         if (sourceMapURL.startsWith("data:")) {
             this._loadAndParseSourceMap(sourceMapURL, baseURL, originalSourceCode);
@@ -663,6 +664,18 @@ WI.NetworkManager = class NetworkManager extends WI.Object
     }
 
     // PageObserver
+
+    frameDidNavigateWithinDocument(frameIdentifier, url, baseURL)
+    {
+        if (this._waitingForMainFrameResourceTreePayload)
+            return;
+
+        let frame = this.frameForIdentifier(frameIdentifier);
+        if (!frame)
+            return;
+
+        frame.navigatedWithinDocument(url, baseURL);
+    }
 
     frameDidNavigate(framePayload)
     {
@@ -2035,9 +2048,30 @@ WI.NetworkManager = class NetworkManager extends WI.Object
         };
 
         if (sourceMapURL.startsWith("data:")) {
-            let {mimeType, base64, data} = parseDataURL(sourceMapURL);
-            let content = base64 ? atob(data) : data;
-            sourceMapLoaded(null, content, mimeType, 0);
+            let parsedDataURL = parseDataURL(sourceMapURL);
+            if (!parsedDataURL) {
+                this._sourceMapLoadFailed(sourceMapURL);
+                return;
+            }
+
+            // Source maps are UTF-8, but `atob` yields one character per byte.
+            let content = null;
+            try {
+                if (parsedDataURL.base64) {
+                    let decoded = atob(parsedDataURL.data);
+                    let bytes = new Uint8Array(decoded.length);
+                    for (let i = 0; i < decoded.length; ++i)
+                        bytes[i] = decoded.charCodeAt(i);
+                    content = new TextDecoder("utf-8").decode(bytes);
+                } else
+                    content = parsedDataURL.data;
+            } catch { }
+            if (typeof content !== "string") {
+                this._sourceMapLoadFailed(sourceMapURL);
+                return;
+            }
+
+            sourceMapLoaded(null, content, parsedDataURL.mimeType, 0);
             return;
         }
 

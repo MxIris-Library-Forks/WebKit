@@ -36,6 +36,7 @@
 #include "GeolocationPermissionRequestManagerProxy.h"
 #include "HiddenPageThrottlingAutoIncreasesCounter.h"
 #include "LayerTreeContext.h"
+#include "OAuthFlowDetector.h"
 #include "PDFDisplayMode.h"
 #include "PageLoadState.h"
 #include "ProcessActivityGroup.h"
@@ -67,9 +68,11 @@
 #include <WebCore/RemoteUserInputEventData.h>
 #include <WebCore/ResourceRequest.h>
 #include <WebCore/SecurityOriginData.h>
+#include <WebCore/Site.h>
 #include <WebCore/ViewportSegments.h>
 #include <pal/HysteresisActivity.h>
 #include <wtf/CallbackAggregator.h>
+#include <wtf/HashSet.h>
 #include <wtf/Markable.h>
 #include <wtf/UUID.h>
 
@@ -115,7 +118,7 @@
 #include <WebCore/WebMediaSessionManagerClient.h>
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
 #include "MediaCapability.h"
 #endif
 
@@ -325,6 +328,8 @@ public:
     std::optional<PrivateClickMeasurementAndMetadata> privateClickMeasurement;
     WebCore::MediaProducerMediaStateFlags reportedMediaCaptureState;
     RunLoop::Timer resetRecentCrashCountTimer;
+    RunLoop::Timer siteIsolationPageLoadTelemetryTimer;
+    std::optional<Seconds> siteIsolationPageLoadTelemetryDelayForTesting;
     Markable<SubframeTerminationEvent, SubframeTerminationEventMarkableTraits> subframeTerminationEvent;
     unsigned lastSubframeTerminationEventIdentifier { 0 };
     WebCore::RectEdges<bool> rubberBandableEdges { true, true, true, true };
@@ -375,6 +380,8 @@ public:
     WebPageProxyMessageReceiverRegistration messageReceiverRegistration;
 
     WeakHashSet<WebPageProxy> m_openedPages;
+    OAuthFlowDetector oauthFlowDetector;
+    HashSet<WebCore::Site> notifiedLoginDetectionSites;
     HashMap<WebCore::SleepDisablerIdentifier, std::unique_ptr<WebCore::SleepDisabler>> sleepDisablers;
 
     HashMap<WebCore::BackForwardItemIdentifier, Vector<Ref<WebFrameProxy>>> pendingBackForwardCachedChildren;
@@ -530,7 +537,7 @@ public:
     RefPtr<PlatformXRSystem> xrSystem;
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     RefPtr<MediaCapability> mediaCapability;
     RefPtr<MediaCapability> displayCaptureCapability;
 #endif
@@ -614,6 +621,9 @@ public:
     UIViewController *paymentCoordinatorPresentingViewController(const WebPaymentCoordinatorProxy&) final;
     const String& paymentCoordinatorCTDataConnectionServiceType(const WebPaymentCoordinatorProxy&) final;
     Ref<PaymentAuthorizationPresenter> paymentCoordinatorAuthorizationPresenter(WebPaymentCoordinatorProxy&, PKPaymentRequest *) final;
+#endif
+#if ENABLE(APPLE_PAY_REFERENCE_SESSION)
+    bool paymentCoordinatorHostAppHasWebBrowserEntitlement(const WebPaymentCoordinatorProxy&) final;
 #endif
 #if ENABLE(APPLE_PAY) && PLATFORM(IOS_FAMILY) && ENABLE(APPLE_PAY_REMOTE_UI_USES_SCENE)
     void getWindowSceneAndBundleIdentifierForPaymentPresentation(WebPageProxyIdentifier, CompletionHandler<void(const String&, const String&)>&&) final;

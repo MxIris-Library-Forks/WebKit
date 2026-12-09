@@ -57,6 +57,7 @@
 #include "LocalFrame.h"
 #include "LocalFrameViewLayoutContext.h"
 #include "Logging.h"
+#include "NodeName.h"
 #include "OutlinePainter.h"
 #include "Page.h"
 #include "PaintDispatcher.h"
@@ -108,6 +109,7 @@
 #include "ScrollAnchoringController.h"
 #include "Settings.h"
 #include "ShadowRoot.h"
+#include "StyleChangeInvalidation.h"
 #include "StyleComputedStyle+SettersInlines.h"
 #include "StyleDifference.h"
 #include "StylePendingResources.h"
@@ -135,7 +137,7 @@ WTF_MAKE_TZONE_ALLOCATED_IMPL(RenderElement);
 struct SameSizeAsRenderElement : public RenderObject, private Layout::ElementBox {
     SingleThreadPackedWeakPtr<RenderObject> firstChild;
     SingleThreadPackedWeakPtr<RenderObject> lastChild;
-    unsigned bitfields : 21;
+    unsigned bitfields : 32;
 };
 
 float opacity(const RenderElement& renderer)
@@ -144,29 +146,26 @@ float opacity(const RenderElement& renderer)
 }
 
 static_assert(sizeof(RenderElement) == sizeof(SameSizeAsRenderElement), "RenderElement should stay small");
+static_assert(elementNameCount <= (1 << 10), "Element names must fit in RenderElement::m_elementName");
 
-NODELETE static Visibility visibilityIncludingForceHidden(const Style::ComputedStyle& style)
-{
-    return style.isForceHidden() ? Visibility::Hidden : style.visibility();
-}
-
-inline RenderElement::RenderElement(Type type, ContainerNode& elementOrDocument, UniqueRef<Style::ComputedStyle>&& style, OptionSet<TypeFlag> flags, TypeSpecificFlags typeSpecificFlags)
+inline RenderElement::RenderElement(Type type, ContainerNode& elementOrDocument, ElementName elementName, UniqueRef<Style::ComputedStyle>&& style, OptionSet<TypeFlag> flags, TypeSpecificFlags typeSpecificFlags)
     : RenderObject(type, elementOrDocument, flags, typeSpecificFlags)
     , Layout::ElementBox(WTF::move(style), LayoutIntegration::BoxTreeUpdater::elementAttributes(*this))
     , m_firstChild(nullptr)
     , m_lastChild(nullptr)
+    , m_elementName(std::to_underlying(elementName))
 {
     ASSERT(RenderObject::isRenderElement());
     ASSERT(&RenderObject::layoutBox() == &layoutBox());
 }
 
 RenderElement::RenderElement(Type type, Element& element, UniqueRef<Style::ComputedStyle>&& style, OptionSet<TypeFlag> baseTypeFlags, TypeSpecificFlags typeSpecificFlags)
-    : RenderElement(type, static_cast<ContainerNode&>(element), WTF::move(style), baseTypeFlags, typeSpecificFlags)
+    : RenderElement(type, static_cast<ContainerNode&>(element), element.elementName(), WTF::move(style), baseTypeFlags, typeSpecificFlags)
 {
 }
 
 RenderElement::RenderElement(Type type, Document& document, UniqueRef<Style::ComputedStyle>&& style, OptionSet<TypeFlag> baseTypeFlags, TypeSpecificFlags typeSpecificFlags)
-    : RenderElement(type, static_cast<ContainerNode&>(document), WTF::move(style), baseTypeFlags, typeSpecificFlags)
+    : RenderElement(type, static_cast<ContainerNode&>(document), ElementName::Unknown, WTF::move(style), baseTypeFlags, typeSpecificFlags)
 {
 }
 
@@ -204,7 +203,6 @@ RenderPtr<RenderElement> RenderElement::createFor(Element& element, UniqueRef<St
             Style::loadPendingResources(style, protect(element.document()), &element);
             auto image = createRenderer<RenderImage>(RenderObject::Type::Image, element, WTF::move(style), styleImage.get());
             image->setIsGeneratedContent();
-            image->updateAltText();
             return image;
         }
     }
@@ -440,88 +438,9 @@ void RenderElement::forEachStyleImage(NOESCAPE const ScopedLambda<void(Style::Im
         forEachRegisteredImageInStyle(*firstLineStyle, function);
 }
 
-template<typename FillLayers> void RenderElement::updateFillImages(const FillLayers* oldLayers, const FillLayers* newLayers)
-{
-    auto fillImagesAreIdentical = [](const FillLayers* layers1, const FillLayers* layers2) -> bool {
-        if (layers1 == layers2)
-            return true;
-        if (!layers1 || !layers2)
-            return false;
-        if (layers1->usedLength() != layers2->usedLength())
-            return false;
-
-        for (auto [layer1, layer2] : zippedRange(layers1->usedValues(), layers2->usedValues())) {
-            if (layer1.image() != layer2.image())
-                return false;
-            if (RefPtr image = layer1.image().tryStyleImage(); image && (image->errorOccurred() || !image->hasImage() || image->usesDataProtocol()))
-                return false;
-        }
-        return true;
-    };
-
-    auto isRegisteredWithNewFillImages = [&]() -> bool {
-        if (!newLayers)
-            return true;
-        for (auto& layer : newLayers->usedValues()) {
-            if (RefPtr image = layer.image().tryStyleImage(); image && !image->hasClient(styleImageClient()))
-                return false;
-        }
-        return true;
-    };
-
-    // If images have the same characteristics and this element is already registered as a
-    // client to the new images, there is nothing to do.
-    if (fillImagesAreIdentical(oldLayers, newLayers) && isRegisteredWithNewFillImages())
-        return;
-
-    // A rebuilt style holds new images equal to the old ones.
-    auto oldLayersHaveEqualImage = [&](const Style::Image& image) {
-        return oldLayers && std::ranges::any_of(oldLayers->usedValues(), [&](auto& layer) {
-            RefPtr oldImage = layer.image().tryStyleImage();
-            return oldImage && *oldImage == image;
-        });
-    };
-
-    // Add before removing, to avoid removing all clients of an image that is in both sets.
-    if (newLayers) {
-        for (auto& layer : newLayers->usedValues()) {
-            if (RefPtr image = layer.image().tryStyleImage()) {
-                image->addClient(protect(styleImageClient()));
-                if (!oldLayersHaveEqualImage(*image))
-                    didStartShowingImage(*image);
-            }
-        }
-    }
-    if (oldLayers) {
-        for (auto& layer : oldLayers->usedValues()) {
-            if (RefPtr image = layer.image().tryStyleImage())
-                image->removeClient(protect(styleImageClient()));
-        }
-    }
-}
-
-void RenderElement::updateImage(Style::Image* oldImage, Style::Image* newImage)
-{
-    if (oldImage == newImage)
-        return;
-    if (oldImage)
-        oldImage->removeClient(protect(styleImageClient()));
-    if (newImage) {
-        newImage->addClient(protect(styleImageClient()));
-        if (!oldImage || *oldImage != *newImage)
-            didStartShowingImage(*newImage);
-    }
-}
-
 void RenderElement::didStartShowingImage(const Style::Image& image)
 {
     image.sendInitialNotifications(protect(styleImageClient()), image);
-}
-
-void RenderElement::updateShapeImage(const Style::ShapeOutside* oldShapeValue, const Style::ShapeOutside* newShapeValue)
-{
-    if (oldShapeValue || newShapeValue)
-        updateImage(oldShapeValue ? oldShapeValue->tryStyleImage().get() : nullptr, newShapeValue ? newShapeValue->tryStyleImage().get() : nullptr);
 }
 
 bool RenderElement::repaintBeforeStyleChange(Style::Difference diff, const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle)
@@ -589,16 +508,16 @@ bool RenderElement::repaintBeforeStyleChange(Style::Difference diff, const Style
                 return RequiredRepaint::RendererOnly;
             }
 
-            auto willBecomeHiddenSkippedContent =  newStyle.usedContentVisibility() == ContentVisibility::Hidden && oldStyle.usedContentVisibility() != ContentVisibility::Hidden && visibilityIncludingForceHidden(oldStyle) == Visibility::Visible;
+            auto willBecomeHiddenSkippedContent =  newStyle.usedContentVisibility() == ContentVisibility::Hidden && oldStyle.usedContentVisibility() != ContentVisibility::Hidden && Style::effectiveVisibility(oldStyle) == Visibility::Visible;
             if (willBecomeHiddenSkippedContent) {
                 ASSERT(diff == Style::DifferenceResult::Layout);
                 return RequiredRepaint::RendererOnly;
             }
         }
 
-        if (diff > Style::DifferenceResult::RepaintLayer && visibilityIncludingForceHidden(oldStyle) != visibilityIncludingForceHidden(newStyle)) {
+        if (diff > Style::DifferenceResult::RepaintLayer && Style::effectiveVisibility(oldStyle) != Style::effectiveVisibility(newStyle)) {
             if (auto* enclosingLayer = this->enclosingLayer()) {
-                bool rendererWillBeHidden = visibilityIncludingForceHidden(newStyle) != Visibility::Visible;
+                bool rendererWillBeHidden = Style::effectiveVisibility(newStyle) != Visibility::Visible;
                 if (rendererWillBeHidden && enclosingLayer->hasVisibleContent() && (this == &enclosingLayer->renderer() || enclosingLayer->renderer().usedStyle().visibility() != UsedVisibility::Visible))
                     return RequiredRepaint::RendererOnly;
             }
@@ -621,7 +540,7 @@ bool RenderElement::repaintBeforeStyleChange(Style::Difference diff, const Style
 
     if (shouldRepaintBeforeStyleChange == RequiredRepaint::RendererOnly) {
         if (isOutOfFlowPositioned() && downcast<RenderLayerModelObject>(*this).layer()->isSelfPaintingLayer()) {
-            if (visibilityIncludingForceHidden(oldStyle) == Visibility::Hidden) {
+            if (Style::effectiveVisibility(oldStyle) == Visibility::Hidden) {
                 // Repaint on hidden renderer is a no-op.
                 return false;
             }
@@ -645,6 +564,7 @@ void RenderElement::initializeStyle()
     m_hasInitializedStyle = true;
     LayoutIntegration::BoxTreeUpdater::updateFirstLineStyleState(*this);
     styleDidChange(Style::DifferenceResult::NewStyle, nullptr);
+    StyleChangeInvalidation { *this, nullptr }.update();
 
     // We shouldn't have any text children that would need styleDidChange at this point.
     ASSERT(!childrenOfType<RenderText>(*this).first());
@@ -707,6 +627,7 @@ UniqueRef<Style::ComputedStyle> RenderElement::setStyle(UniqueRef<Style::Compute
     adjustFragmentedFlowStateOnContainingBlockChangeIfNeeded(oldStyle, protect(this->style()));
 
     styleDidChange(diff, &oldStyle);
+    StyleChangeInvalidation { *this, oldStyle.ptr() }.update();
 
     if (hasTextChildren) {
         // The old style has the old inherited values of the text.
@@ -1036,21 +957,8 @@ void RenderElement::styleWillChange(Style::Difference diff, const Style::Compute
                     lineLayout->styleWillChange(*this, newStyle, diff);
             }
         }
-        // If our z-index changes value or our visibility changes,
-        // we need to dirty our stacking context's z-order list.
-        bool visibilityChanged = visibilityIncludingForceHidden(style()) != visibilityIncludingForceHidden(newStyle)
-            || style().usedZIndex() != newStyle.usedZIndex();
-
-        bool inertChanged = style().effectiveInert() != newStyle.effectiveInert();
-
-        if (visibilityChanged || inertChanged) {
-            Ref document = this->document();
-            if (CheckedPtr cache = document->existingAXObjectCache())
-                cache->onInertOrVisibilityChange(*this);
-        }
-
         // Keep layer hierarchy visibility bits up to date if visibility or skipped content state changes.
-        if (visibilityIncludingForceHidden(style()) != visibilityIncludingForceHidden(newStyle)) {
+        if (Style::effectiveVisibility(style()) != Style::effectiveVisibility(newStyle)) {
             if (auto* layer = enclosingLayer())
                 layer->dirtyVisibleContentStatusIncludingAncestors();
         }
@@ -1123,30 +1031,7 @@ inline void RenderCounter::rendererStyleChanged(RenderElement& renderer, const S
 
 void RenderElement::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
 {
-    RefPtr protectedElement = element();
-    if (protectedElement && protectedElement->shouldNotifyTextManipulationControllerIfDisplayed() && !isSkippedContent()) {
-        protectedElement->clearShouldNotifyTextManipulationControllerIfDisplayed();
-        if (CheckedPtr textManipulationController = document().textManipulationControllerIfExists())
-            textManipulationController->didAddOrCreateRendererForNode(*protectedElement);
-    }
-
-    auto registerImages = [this](const Style::ComputedStyle* style, const Style::ComputedStyle* oldStyle) {
-        if (!style && !oldStyle)
-            return;
-        if ((style && Style::hasImageInAnyLayer(style->backgroundLayers())) || (oldStyle && Style::hasImageInAnyLayer(oldStyle->backgroundLayers())))
-            updateFillImages(oldStyle ? &oldStyle->backgroundLayers() : nullptr, style ? &style->backgroundLayers() : nullptr);
-        if ((style && Style::hasImageInAnyLayer(style->maskLayers())) || (oldStyle && Style::hasImageInAnyLayer(oldStyle->maskLayers())))
-            updateFillImages(oldStyle ? &oldStyle->maskLayers() : nullptr, style ? &style->maskLayers() : nullptr);
-        updateImage(oldStyle ? oldStyle->borderImageSource().tryStyleImage().get() : nullptr, style ? style->borderImageSource().tryStyleImage().get() : nullptr);
-        updateImage(oldStyle ? oldStyle->maskBorderSource().tryStyleImage().get() : nullptr, style ? style->maskBorderSource().tryStyleImage().get() : nullptr);
-        updateShapeImage(oldStyle ? &oldStyle->shapeOutside() : nullptr, style ? &style->shapeOutside() : nullptr);
-    };
-
     CheckedRef newStyle = style();
-    registerImages(newStyle.ptr(), oldStyle);
-
-    // Are there other pseudo-elements that need the resources to be registered?
-    registerImages(protect(newStyle->pseudoElementStyle({ PseudoElementType::FirstLine })), oldStyle ? protect(oldStyle->pseudoElementStyle({ PseudoElementType::FirstLine })) : nullptr);
 
     SVGRenderSupport::styleChanged(*this, oldStyle);
 
@@ -1168,15 +1053,6 @@ void RenderElement::styleDidChange(Style::Difference diff, const Style::Computed
             ContentVisibilityDocumentState::observe(*protect(element()));
     };
     updateContentVisibilityDocumentStateIfNeeded();
-
-    auto invalidateRenderingDependentRegionsIfNeeded = [&] {
-        if (!oldStyle)
-            return;
-        if (visibilityIncludingForceHidden(*oldStyle) == visibilityIncludingForceHidden(newStyle) && oldStyle->usedZIndex() == newStyle->usedZIndex())
-            return;
-        protect(document())->invalidateRenderingDependentRegions();
-    };
-    invalidateRenderingDependentRegionsIfNeeded();
 
     auto updateRenderViewCounts = [&] {
         bool hadOutline = oldStyle && oldStyle->hasOutline();
@@ -1266,11 +1142,6 @@ void RenderElement::styleDidChange(Style::Difference diff, const Style::Computed
 
     // Don't check for repaint here; we need to wait until the layer has been
     // updated by subclasses before we know if we have to repaint (in setStyle()).
-
-#if !PLATFORM(IOS_FAMILY)
-    if (oldStyle && oldStyle->cursor() != style().cursor())
-        protect(frame().eventHandler())->scheduleCursorUpdate();
-#endif
 
     bool hadOutlineAuto = oldStyle && oldStyle->outlineStyle() == OutlineStyle::Auto;
     bool hasOutlineAuto = style().outlineStyle() == OutlineStyle::Auto;

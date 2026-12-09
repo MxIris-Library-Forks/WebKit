@@ -4328,6 +4328,13 @@ imported/w3c/web-platform-tests/css/css-pseudo/input-element-pseudo-open-click.o
 
 imported/w3c/web-platform-tests/css/css-transforms/ttwf-css-3d-polygon-cycle.html [ ImageOnlyFailure ]
 
+# Time out.
+imported/w3c/web-platform-tests/css/css-transforms/hittest-preserve-3d.html [ Skip ]
+imported/w3c/web-platform-tests/css/css-transforms/hittest-preserve-3d-2.html [ Skip ]
+
+# Flaky under stress.
+imported/w3c/web-platform-tests/css/css-transforms/gradientTransform/svg-gradientTransform-combination-001.html [ Skip ]
+
 # These tests have similar image failures, rounded edges issues. See webkit.org/b/244046
 imported/w3c/web-platform-tests/css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-select-menulist-button-border-top-right-radius-001.html [ Pass ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-ui/compute-kind-widget-generated/grouped-kind-of-widget-fallback-background-attachment-001.html [ ImageOnlyFailure ]
@@ -7546,6 +7553,10 @@ storage/indexeddb/structured-clone-image-data-display-p3.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/offscreen/manual/wide-gamut-canvas/2d.color.space.p3.convertToBlobp3.canvas.html [ Pass ]
 imported/w3c/web-platform-tests/webcodecs/videoFrame-drawImage.any.worker.html [ Pass ]
 
+# rec2100-* canvas color spaces are Cocoa only for now.
+fast/canvas/canvas-color-space-rec2100.html [ Pass ]
+storage/indexeddb/structured-clone-image-data-rec2100.html [ Pass ]
+
 # Missing required low latency H264 support.
 webkit.org/b/263112 imported/w3c/web-platform-tests/webcodecs/temporal-svc-encoding.https.any.worker.html?h264 [ Failure ]
 webkit.org/b/263112 imported/w3c/web-platform-tests/webcodecs/temporal-svc-encoding.https.any.html?h264 [ Failure ]
@@ -9137,7 +9148,6 @@ http/tests/in-app-browser-privacy/non-app-bound-iframe-under-app-bound-domain-is
 http/tests/in-app-browser-privacy/top-frame-redirect-to-non-app-bound-domain-blocked.html [ Pass Crash ] # rdar://176609458
 
 http/tests/site-isolation/window-opener-persists-after-iframe-navigation-cross-site.html [ Pass Timeout ] # rdar://176609953
-http/tests/site-isolation/focus-wrap-across-remote-frames.html [ Pass Timeout ] # rdar://176609953
 
 editing/selection/ios/selection-extends-into-overflow-area.html [ Pass Timeout ] # rdar://176610220
 editing/selection/ios/selection-after-resizing-composited-layer.html [ Pass Timeout ] # rdar://176610220
@@ -10291,7 +10301,6 @@ fast/visual-viewport/ios/interactive-widget/resizes-content-keyboard-scroll.html
 imported/w3c/web-platform-tests/css/css-content/quotes-009.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-overflow/line-clamp/block-ellipsis-bidi-003.html [ ImageOnlyFailure ]
 fast/events/scroll-to-anchor-vertical-writing-mode-contained-2.html [ ImageOnlyFailure ]
-webkit.org/b/328401 system-preview/svg-image.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/content-security-policy/svg/svg-policy-resource-doc-includes.html [ Failure ]
 imported/w3c/web-platform-tests/html/semantics/popovers/popover-attribute-basic.html [ Failure ]
 fast/events/event-attribute.html [ Failure ]

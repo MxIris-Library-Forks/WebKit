@@ -1699,6 +1699,14 @@ bool FrameLoader::isNavigationAllowed() const
     return m_pageDismissalEventBeingDispatched == PageDismissalType::None && !m_frame->script().willReplaceWithResultOfExecutingJavascriptURL() && NavigationDisabler::isNavigationAllowed(m_frame.get());
 }
 
+bool FrameLoader::didAlreadyDispatchBeforeUnloadEventForCurrentDocument(const DocumentLoader& loader) const
+{
+    RefPtr document = m_frame->document();
+    if (!document || !m_lastNavigationThatDispatchedBeforeUnloadEvent)
+        return false;
+    return m_lastNavigationThatDispatchedBeforeUnloadEvent->navigationID == loader.navigationID() && m_lastNavigationThatDispatchedBeforeUnloadEvent->documentID == document->identifier();
+}
+
 bool FrameLoader::isStopLoadingAllowed() const
 {
     return m_pageDismissalEventBeingDispatched == PageDismissalType::None;
@@ -2188,6 +2196,8 @@ void FrameLoader::loadWithDocumentLoader(DocumentLoader* loader, FrameLoadType t
     protect(frame->navigationScheduler())->cancel(NewLoadInProgress::Yes);
 
     if (shouldTreatCurrentLoadAsContinuingLoad()) {
+        if (didAlreadyDispatchBeforeUnloadEventForCurrentDocument(*loader))
+            loader->triggeringAction().setDispatchedEventsBeforeNavigationPolicy({ });
         continueLoadAfterNavigationPolicy(loader->request(), formSubmission.get(), NavigationPolicyDecision::ContinueLoad, allowNavigationToInvalidURL, shouldRestoreFromBackForwardCache);
         return;
     }
@@ -3849,12 +3859,8 @@ void FrameLoader::updateRequestAndAddExtraFields(Frame& targetFrame, ResourceReq
         request.setResponseContentDispositionEncodingFallbackArray("UTF-8"_s, document->encoding(), localFrame->settings().defaultTextEncodingName());
     }
 
-    if (RefPtr localMainFrame = dynamicDowncast<LocalFrame>(targetFrame.mainFrame())) {
-        if (shouldUpdate == ShouldUpdateAppInitiatedValue::Yes) {
-            if (RefPtr documentLoader = localMainFrame->loader().documentLoader())
-                request.setIsAppInitiated(documentLoader->lastNavigationWasAppInitiated());
-        }
-    }
+    if (page && shouldUpdate == ShouldUpdateAppInitiatedValue::Yes)
+        request.setIsAppInitiated(page->topDocumentLastNavigationWasAppInitiated());
 
     if (page && isMainFrameMainResource && !request.didFilterLinkDecoration()) {
         auto [filteredURL, didFilter] = page->chrome().client().applyLinkDecorationFilteringWithResult(request.url(), LinkDecorationFilteringTrigger::Navigation);
@@ -4492,6 +4498,12 @@ void FrameLoader::continueLoadAfterNavigationPolicy(const ResourceRequest& reque
         shouldCloseResult = (navigationPolicyDecision == NavigationPolicyDecision::ContinueLoad && !urlIsDisallowed) ? (dispatchedEventsBeforeNavigationPolicy || shouldClose()) : false;
     }
 
+    if (dispatchedEventsBeforeNavigationPolicy || shouldCloseResult) {
+        RefPtr document = frame->document();
+        if (auto navigationID = policyDocumentLoader ? policyDocumentLoader->navigationID() : std::nullopt; navigationID && document)
+            m_lastNavigationThatDispatchedBeforeUnloadEvent = NavigationThatDispatchedBeforeUnloadEvent { *navigationID, document->identifier() };
+    }
+
     bool canContinue = navigationPolicyDecision == NavigationPolicyDecision::ContinueLoad && shouldCloseResult && !navigateEventAborted && !urlIsDisallowed;
     bool isTargetItem = frame->loader().history().provisionalItem() ? frame->loader().history().provisionalItem()->isTargetItem() : false;
 
@@ -4768,8 +4780,7 @@ bool FrameLoader::shouldInterruptLoadForXFrameOptions(const String& content, con
     if (m_frame->settings().ignoreIframeEmbeddingProtectionsEnabled())
         return false;
 
-    RefPtr topFrame = dynamicDowncast<LocalFrame>(m_frame->tree().top());
-    if (m_frame.ptr() == topFrame)
+    if (m_frame->isMainFrame())
         return false;
 
     XFrameOptionsDisposition disposition = parseXFrameOptionsHeader(content);
@@ -4777,11 +4788,9 @@ bool FrameLoader::shouldInterruptLoadForXFrameOptions(const String& content, con
     switch (disposition) {
     case XFrameOptionsDisposition::SameOrigin: {
         Ref origin = SecurityOrigin::create(url);
-        if (!topFrame || !origin->isSameSchemeHostPort(protect(protect(topFrame->document())->securityOrigin())))
-            return true;
-        return std::ranges::any_of(ancestorFrames(m_frame.get()), [&](Frame& frame) {
-            RefPtr localFrame = dynamicDowncast<LocalFrame>(frame);
-            return !localFrame || !origin->isSameSchemeHostPort(protect(protect(localFrame->document())->securityOrigin()));
+        return std::ranges::any_of(ancestorFramesOfPossiblyProvisionalFrame(protect(m_frame)), [&](Frame& ancestor) {
+            RefPtr ancestorOrigin = ancestor.frameDocumentSecurityOrigin();
+            return !ancestorOrigin || !origin->isSameSchemeHostPort(*ancestorOrigin);
         });
     }
     case XFrameOptionsDisposition::Deny:
@@ -5052,10 +5061,8 @@ void FrameLoader::loadDifferentDocumentItem(HistoryItem& item, HistoryItem* from
     ShouldOpenExternalURLsPolicy shouldOpenExternalURLsPolicy = shouldOpenExternalURLsPolicyToApply(frame, initiatedByMainFrame, item.shouldOpenExternalURLsPolicy());
     bool isFormSubmission = false;
 
-    if (RefPtr localFrame = dynamicDowncast<LocalFrame>(frame->mainFrame())) {
-        if (RefPtr documentLoader = localFrame->loader().documentLoader())
-            request.setIsAppInitiated(documentLoader->lastNavigationWasAppInitiated());
-    }
+    if (RefPtr page = frame->page())
+        request.setIsAppInitiated(page->topDocumentLastNavigationWasAppInitiated());
 
     // If this was a repost that failed the page cache, we might try to repost the form.
     NavigationAction action;

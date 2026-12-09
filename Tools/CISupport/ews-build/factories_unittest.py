@@ -21,9 +21,11 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from buildbot.config.master import MasterConfig
+
 from . import loadConfig, relevance
 from .factories import BuildFactory, LINUX_PLATFORMS, macOSBuildOnlyFactory
-from .steps import CheckChangeRelevance, CheckStatusOnEWSQueues, CompileWebKit, ConfigureBuild, DetermineChangeRelevance, ResultsDatabase, ResultsDBReportMixin, RunAPITests, RunJavaScriptCoreTests, RunWebKitTests, ValidateChange
+from .steps import CheckChangeRelevance, CheckStatusOnEWSQueues, CompileWebKit, ConfigureBuild, DetermineChangeRelevance, ResultsDatabase, ResultsDBReportMixin, RunAPITests, RunJavaScriptCoreTests, RunWebKitTests, ValidateChange, partition_triggers_by_relevance
 import os
 import unittest
 
@@ -826,6 +828,7 @@ class TestExpectedBuildSteps(unittest.TestCase):
         ],
         'WebKitPerl-Tests-EWS': [
             'configure-build',
+            'check-change-relevance',
             'validate-change',
             'configuration',
             'clean-up-git-repo',
@@ -1091,8 +1094,8 @@ class TestExpectedBuildSteps(unittest.TestCase):
         apple = mac | ios
         non_apple = {'GTK-Build-EWS', 'WPE-Build-EWS', 'Win-Build-EWS', 'PlayStation-Build-EWS'}
         self.assertEqual(queues_running('Source/WebKit/UIProcess/ios/WKContentView.mm'), apple | {'macOS-Safer-CPP-Checks-EWS'})
-        self.assertEqual(queues_running('Source/WebCore/platform/mac/ScrollbarThemeMac.mm'), apple | {'macOS-Safer-CPP-Checks-EWS', 'Bindings-Tests-EWS'})
-        self.assertEqual(queues_running('Source/WebCore/platform/graphics/gstreamer/GStreamerCommon.cpp'), non_apple | {'Bindings-Tests-EWS'})
+        self.assertEqual(queues_running('Source/WebCore/platform/mac/ScrollbarThemeMac.mm'), apple | {'macOS-Safer-CPP-Checks-EWS'})
+        self.assertEqual(queues_running('Source/WebCore/platform/graphics/gstreamer/GStreamerCommon.cpp'), non_apple)
         # PlayStation-Build-EWS triggers no tests, so it skips changes to LayoutTests.
         self.assertEqual(queues_running('LayoutTests/platform/glib/TestExpectations'), non_apple - {'PlayStation-Build-EWS'})
         # visionOS-27-Build-EWS triggers no tests, so it skips changes to LayoutTests.
@@ -1102,7 +1105,8 @@ class TestExpectedBuildSteps(unittest.TestCase):
         self.assertEqual(queues_running('Source/WebKit/UIProcess/win/WebView.cpp'), {'Win-Build-EWS'})
         self.assertEqual(queues_running('Source/WebKit/UIProcess/playstation/WebPageProxyPlayStation.cpp'), {'PlayStation-Build-EWS'})
         self.assertEqual(queues_running('Source/WebKit/UIProcess/gtk/WebPageProxyGtk.cpp', 'Source/WebKit/UIProcess/ios/WKContentView.mm'), apple | non_apple | {'macOS-Safer-CPP-Checks-EWS'})
-        self.assertEqual(queues_running('Source/WebCore/dom/Node.cpp'), apple | non_apple | {'macOS-Safer-CPP-Checks-EWS', 'Bindings-Tests-EWS'})
+        self.assertEqual(queues_running('Source/WebCore/dom/Node.cpp'), apple | non_apple | {'macOS-Safer-CPP-Checks-EWS'})
+        self.assertEqual(queues_running('Source/WebCore/dom/Node.idl'), apple | non_apple | {'macOS-Safer-CPP-Checks-EWS', 'Bindings-Tests-EWS'})
 
     def test_linux_queues_run_on_sdk_changes(self):
         sdk_change = b'+++ .wkdev-sdk-version'
@@ -1285,21 +1289,20 @@ class TestQueuesRunningForChanges(unittest.TestCase):
 
     def test_api_test_expectations(self):
         # run-api-tests reads them, and only the macOS and iOS simulator queues run it.
-        # Style and WebKitPerl run for every change.
-        expected = ['api-ios-cmake', 'api-mac', 'api-mac-cmake-debug', 'ios-sim-cmake', 'mac', 'mac-cmake-debug', 'mac-swift', 'style', 'webkitperl']
+        expected = ['api-ios-cmake', 'api-mac', 'api-mac-cmake-debug', 'ios-sim-cmake', 'mac', 'mac-cmake-debug', 'mac-swift', 'style']
         self.assertEqual(self.queues_running(self.API_TEST_EXPECTATIONS), expected)
         self.assertEqual(self.queues_running(self.API_TEST_EXPECTATIONS, '+++ docs/porting-webkit.md'), expected)
 
     def test_glib_api_test_expectations(self):
-        # run-gtk-tests and run-wpe-tests read them. Bindings tests run for anything under Tools.
-        expected = ['api-gtk', 'api-wpe', 'bindings', 'gtk', 'style', 'webkitperl', 'wpe']
+        # run-gtk-tests and run-wpe-tests read them.
+        expected = ['api-gtk', 'api-wpe', 'gtk', 'style', 'wpe']
         self.assertEqual(self.queues_running(self.GLIB_API_TEST_EXPECTATIONS), expected)
         self.assertEqual(self.queues_running(self.GLIB_API_TEST_EXPECTATIONS, '+++ docs/porting-webkit.md'), expected)
 
     def test_both_api_test_expectations(self):
         self.assertEqual(self.queues_running(self.API_TEST_EXPECTATIONS, self.GLIB_API_TEST_EXPECTATIONS), [
-            'api-gtk', 'api-ios-cmake', 'api-mac', 'api-mac-cmake-debug', 'api-wpe', 'bindings', 'gtk', 'ios-sim-cmake',
-            'mac', 'mac-cmake-debug', 'mac-swift', 'style', 'webkitperl', 'wpe',
+            'api-gtk', 'api-ios-cmake', 'api-mac', 'api-mac-cmake-debug', 'api-wpe', 'gtk', 'ios-sim-cmake',
+            'mac', 'mac-cmake-debug', 'mac-swift', 'style', 'wpe',
         ])
 
     def test_api_test_expectations_with_other_changes(self):
@@ -1453,3 +1456,72 @@ class TestMergeQueueRelevance(unittest.TestCase):
         self.assertEqual(self.index_of(CheckChangeRelevance), [])
         self.assertFalse(DetermineChangeRelevance.flunkOnFailure)
         self.assertFalse(DetermineChangeRelevance.haltOnFailure)
+
+
+class TestFastSkipTriggers(unittest.TestCase):
+
+    def setUp(self):
+        cwd = os.path.dirname(os.path.abspath(__file__))
+        config = {'protocols': {'pb': {'port': 17000}}}
+        loadConfig.loadBuilderConfig(config, is_test_mode_enabled=True, master_prefix_path=cwd)
+        self.master_config = MasterConfig.loadFromDict(config, 'master.cfg')
+        self.schedulers = self.master_config.schedulers
+        self.triggers = {builder['name']: builder['triggers'] for builder in loadConfig.render_config()['builders'] if builder.get('triggers')}
+
+    def partition(self, builder_name, *files):
+        changed_files = '\n'.join(f'+++ {path}' for path in files).encode('utf-8')
+        relevant_triggers, fast_skip_triggers = partition_triggers_by_relevance(self.triggers[builder_name], changed_files, self.master_config)
+        for name in relevant_triggers:
+            self.assertIsNone(self.schedulers[name]._config_kwargs.get('priority'), name)
+        for name in fast_skip_triggers:
+            scheduler = self.schedulers[name]
+            self.assertEqual(scheduler._config_kwargs.get('priority'), loadConfig.FAST_SKIP_SCHEDULER_PRIORITY, name)
+            self.assertEqual(scheduler.builderNames, self.schedulers[name[:-len(loadConfig.FAST_SKIP_SCHEDULER_SUFFIX)]].builderNames, name)
+        return relevant_triggers, fast_skip_triggers
+
+    def test_factory_change_relevance_matches_check_change_relevance_step(self):
+        for builder in self.master_config.builders:
+            step_rules = [step.args[0] for step in builder.factory.steps if issubclass(step.step_class, CheckChangeRelevance)]
+            self.assertLessEqual(len(step_rules), 1, builder.name)
+            expected = step_rules[0] if step_rules else None
+            self.assertIs(getattr(builder.factory, 'changeRelevance', None), expected, builder.name)
+
+    def test_webcore_change(self):
+        self.assertEqual(self.partition('macOS-Sequoia-Release-Build-EWS', 'Source/WebCore/dom/Node.cpp'), (
+            ['api-tests-mac-ews', 'macos-sequoia-release-wk2-tests-ews', 'macos-sequoia-release-wk2-intel-tests-ews', 'macos-release-wk2-stress-tests-ews', 'macos-sequoia-release-site-isolation-tests-ews'],
+            ['jsc-tests-x86-64-ews-fast'],
+        ))
+        self.assertEqual(self.partition('WPE-Build-EWS', 'Source/WebCore/dom/Node.cpp'), (
+            ['wpe-wk2-tests-ews', 'api-tests-wpe-ews'],
+            ['jsc-tests-wpe-ews-fast'],
+        ))
+        self.assertEqual(self.partition('macOS-Golden-Gate-Debug-Build-EWS', 'Source/WebCore/dom/Node.cpp'), (
+            ['macos-golden-gate-debug-api-tests-ews', 'macos-golden-gate-debug-wk2-tests-ews'],
+            ['macos-golden-gate-debug-webdriver-tests-ews-fast'],
+        ))
+
+    def test_api_test_change(self):
+        self.assertEqual(self.partition('iOS-27-Simulator-Build-EWS', 'Tools/TestWebKitAPI/Tests/WebKit/Foo.mm'), (
+            ['api-tests-ios-sim-ews'],
+            ['ios-27-sim-wk2-tests-ews-fast', 'ios-27-sim-wpt-wk2-tests-ews-fast'],
+        ))
+
+    def test_layout_test_change(self):
+        self.assertEqual(self.partition('iOS-27-Simulator-Build-EWS', 'LayoutTests/fast/dom/foo.html'), (
+            ['ios-27-sim-wk2-tests-ews'],
+            ['api-tests-ios-sim-ews-fast', 'ios-27-sim-wpt-wk2-tests-ews-fast'],
+        ))
+
+    def test_linux_sdk_change_runs_jsc_wpe_normally(self):
+        self.assertEqual(self.partition('WPE-Build-EWS', '.wkdev-sdk-version'), (
+            ['wpe-wk2-tests-ews', 'api-tests-wpe-ews', 'jsc-tests-wpe-ews'],
+            [],
+        ))
+
+    def test_source_change_relevant_to_every_tester(self):
+        for builder_name, triggers in self.triggers.items():
+            self.assertEqual(self.partition(builder_name, 'Source/WTF/wtf/Vector.h', 'Source/WebDriver/Session.cpp'), (triggers, []), builder_name)
+
+    def test_no_changed_files(self):
+        for builder_name, triggers in self.triggers.items():
+            self.assertEqual(self.partition(builder_name), (triggers, []), builder_name)

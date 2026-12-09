@@ -4287,7 +4287,42 @@ template <typename LexerType>
 template <typename TreeBuilder> TreeExpression Parser<LexerType>::parseAssignmentExpression(TreeBuilder& context)
 {
     ASSERT(!hasError());
-    
+
+    if constexpr (std::is_same_v<TreeBuilder, SyntaxChecker>) {
+        JSTokenType tokenType = m_token.m_type;
+        if (tokenType == IDENT) {
+            if (nextCharacterEndsOperand()) {
+                UniquedStringImpl* ident = m_token.m_data.ident;
+                if (!isArguments(ident)) [[likely]] {
+                    currentScope()->useVariable(ident, isEval(ident));
+                    m_parserState.lastIdentifier = ident;
+                    next();
+                    return SyntaxChecker::ResolveExpr;
+                }
+            }
+        } else {
+            switch (tokenType) {
+            case INTEGER:
+            case DOUBLE:
+            case BIGINT:
+            case STRING:
+            case NULLTOKEN:
+            case TRUETOKEN:
+            case FALSETOKEN:
+            case THISTOKEN:
+                if (nextCharacterEndsOperand()) {
+                    if (tokenType == THISTOKEN && currentScope()->isArrowFunction())
+                        currentScope()->setInnerArrowFunctionUsesThis();
+                    next();
+                    return SyntaxChecker::NullExpr;
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
     failIfStackOverflow();
 
     if (match(YIELD) && !canUseIdentifierYield())
@@ -4318,6 +4353,14 @@ template <typename TreeBuilder> TreeExpression Parser<LexerType>::parseAssignmen
         if (wasOpenParen)
             currentScope()->mergeIntoPreviousUsedVariables(usedVariablesSize);
     });
+
+    if (wasOpenParen && m_lexer->nextCharacterIsCloseParen()) {
+        // "()" can only start an arrow function.
+        bool shouldReturnResult = false;
+        TreeExpression result = parseArrowFunctionCandidate(context, *savePoint, location, /* isArrowFunctionToken */ false, wasOpenParen, usedVariablesSize, shouldReturnResult);
+        if (shouldReturnResult)
+            return result;
+    }
 
     TreeExpression lhs = parseConditionalExpression(context);
 

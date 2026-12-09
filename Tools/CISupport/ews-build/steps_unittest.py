@@ -27,16 +27,21 @@ import operator
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 from typing import Any, Callable, Generator, Iterable, Optional
 from unittest import skip as skipTest
-from unittest.mock import call, create_autospec, patch
+from unittest.mock import Mock, call, create_autospec, patch
 
+from buildbot.config.builder import BuilderConfig
+from buildbot.config.master import MasterConfig
+from buildbot.process import factory as buildbot_factory
 from buildbot.process import properties
 from buildbot.process import remotetransfer
 from buildbot.process.results import SUCCESS, FAILURE, WARNINGS, SKIPPED, RETRY, CANCELLED
+from buildbot.scheduler import Triggerable
 from buildbot.test.fake.fakebuild import FakeBuild
 from buildbot.test.reactor import TestReactorMixin
 from buildbot.test.steps import Expect, ExpectShell
@@ -63,8 +68,10 @@ FakeBuild._builderid = 1
 REAL_FILTER_RESULTS_USING_RESULTS_DB = FindUnexpectedStaticAnalyzerResults.filter_results_using_results_db
 REAL_WRITE_UNEXPECTED_RESULTS_FILE_TO_MASTER = FindUnexpectedStaticAnalyzerResults.write_unexpected_results_file_to_master
 
+REAL_FETCH_DATA_FROM_URL_WITH_AUTHENTICATION_GITHUB = GitHubMixin.fetch_data_from_url_with_authentication_github
+
 # Prevent unit-tests from talking to live bugzilla and github servers
-GitHubMixin.fetch_data_from_url_with_authentication_github = lambda x, y: None
+GitHubMixin.fetch_data_from_url_with_authentication_github = lambda *args, **kwargs: None
 
 # Prevent unit tests from having huge amounts of logging from alembic.
 logging.getLogger('alembic.runtime.migration').setLevel(logging.WARNING)
@@ -459,6 +466,63 @@ class TestGitHubMixin(unittest.TestCase):
         reviewers = yield mixin.get_reviewers(1234)
         self.assertEqual(reviewers, [])
         self.assertEqual(logs, dict(stdio=[]))
+
+    @defer.inlineCallbacks
+    def fetch_with_responses(self, status_codes, retry=0):
+        mixin = GitHubMixin()
+        mixin.getProperty = lambda name, default=None: default
+        mixin._addToLog = lambda logName, message: None
+        calls = []
+
+        def request(*args, **kwargs):
+            calls.append(args[0])
+            status_code = status_codes[min(len(calls), len(status_codes)) - 1]
+            return defer.succeed(None if status_code is None else self.Response(status_code=status_code))
+
+        with patch.object(GitHubMixin, 'fetch_data_from_url_with_authentication_github', REAL_FETCH_DATA_FROM_URL_WITH_AUTHENTICATION_GITHUB), \
+                patch.object(GitHub, 'credentials', return_value=(None, None)), \
+                patch('ews-build.steps.TwistedAdditions.request', request), \
+                patch('twisted.internet.task.deferLater', lambda *_, **__: None):
+            result = yield mixin.fetch_data_from_url_with_authentication_github('https://api.github.com/repos/WebKit/WebKit/pulls/1234', retry=retry)
+        return result, len(calls)
+
+    @defer.inlineCallbacks
+    def test_fetch_deleted(self):
+        for status_code in (404, 410):
+            result, calls = yield self.fetch_with_responses([status_code], retry=3)
+            self.assertIs(result, False)
+            self.assertEqual(calls, 1)
+
+    @defer.inlineCallbacks
+    def test_fetch_rate_limited_does_not_retry(self):
+        for status_code in (401, 403, 429):
+            result, calls = yield self.fetch_with_responses([status_code], retry=3)
+            self.assertIsNone(result)
+            self.assertEqual(calls, 1)
+
+    @defer.inlineCallbacks
+    def test_fetch_retries_server_errors(self):
+        result, calls = yield self.fetch_with_responses([500, None, 200], retry=3)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(calls, 3)
+
+    @defer.inlineCallbacks
+    def test_fetch_gives_up_after_retries(self):
+        result, calls = yield self.fetch_with_responses([502], retry=3)
+        self.assertIsNone(result)
+        self.assertEqual(calls, 4)
+
+    @defer.inlineCallbacks
+    def test_get_pr_json_unusable_body(self):
+        for response in (self.Response.fromJson({}), self.Response.fromText('not json')):
+            mixin = GitHubMixin()
+            mixin.fetch_data_from_url_with_authentication_github = lambda url, retry=0, response=response: defer.succeed(response)
+            mixin._addToLog = lambda logName, message: None
+            backoffs = []
+            with patch('twisted.internet.task.deferLater', lambda *args, **kwargs: backoffs.append(args)):
+                pr_json = yield mixin.get_pr_json(1234, retry=3)
+            self.assertIsNone(pr_json)
+            self.assertEqual(backoffs, [])
 
 
 class TestStepNameShouldBeValidIdentifier(BuildStepMixinAdditions, unittest.TestCase):
@@ -1545,6 +1609,68 @@ class TestCompileWebKit(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
         yield self.run_step()
         self.assertNotIn('errors', self.get_nth_step(0).logs)
+
+    def setup_step_with_triggers(self, changed_files):
+        self.setup_step(CompileWebKit())
+        self.master.config = make_fast_skip_master_config({
+            'wpe-wk2-tests-ews': relevance.LAYOUT_TESTS,
+            'api-tests-wpe-ews': None,
+            'jsc-tests-wpe-ews': relevance.JSC,
+        })
+        self.setProperty('platform', 'wpe')
+        self.setProperty('fullPlatform', 'wpe')
+        self.setProperty('configuration', 'release')
+        self.setProperty('github.number', 1234)
+        self.setProperty('triggers', ['wpe-wk2-tests-ews', 'api-tests-wpe-ews', 'jsc-tests-wpe-ews'])
+        if changed_files is not None:
+            self.build.sources[''] = Mock(changes=[Mock(files=changed_files)])
+        self.steps_added = []
+        self.patch(self.build, 'addStepsAfterCurrentStep', lambda steps: self.steps_added.extend(steps))
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        timeout=3600,
+                        log_environ=False,
+                        command=['perl', 'Tools/Scripts/build-webkit', '--release', '--wpe'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
+
+    def triggered_scheduler_names(self):
+        triggers = [step for step in self.steps_added if isinstance(step, Trigger)]
+        self.assertEqual(len(triggers), 1)
+        return triggers[0].schedulerNames
+
+    @defer.inlineCallbacks
+    def test_triggers_irrelevant_testers_through_fast_skip_schedulers(self):
+        self.setup_step_with_triggers(['+++ Source/WebCore/dom/Node.cpp'])
+        yield self.run_step()
+        self.assertEqual(self.triggered_scheduler_names(), ['wpe-wk2-tests-ews', 'api-tests-wpe-ews', 'jsc-tests-wpe-ews-fast'])
+
+    @defer.inlineCallbacks
+    def test_triggers_every_irrelevant_tester_through_fast_skip_schedulers(self):
+        self.setup_step_with_triggers(['+++ Tools/TestWebKitAPI/Tests/WebKit/Foo.mm'])
+        yield self.run_step()
+        self.assertEqual(self.triggered_scheduler_names(), ['api-tests-wpe-ews', 'wpe-wk2-tests-ews-fast', 'jsc-tests-wpe-ews-fast'])
+
+    @defer.inlineCallbacks
+    def test_triggers_relevant_testers_normally(self):
+        self.setup_step_with_triggers(['+++ Source/JavaScriptCore/runtime/JSObject.cpp'])
+        yield self.run_step()
+        self.assertEqual(self.triggered_scheduler_names(), ['wpe-wk2-tests-ews', 'api-tests-wpe-ews', 'jsc-tests-wpe-ews'])
+
+    @defer.inlineCallbacks
+    def test_triggers_every_tester_normally_without_a_change(self):
+        # Force builds don't have a change.
+        self.setup_step_with_triggers(None)
+        yield self.run_step()
+        self.assertEqual(self.triggered_scheduler_names(), ['wpe-wk2-tests-ews', 'api-tests-wpe-ews', 'jsc-tests-wpe-ews'])
+
+    @defer.inlineCallbacks
+    def test_triggers_every_tester_normally_without_changed_files(self):
+        self.setup_step_with_triggers([])
+        yield self.run_step()
+        self.assertEqual(self.triggered_scheduler_names(), ['wpe-wk2-tests-ews', 'api-tests-wpe-ews', 'jsc-tests-wpe-ews'])
 
 
 class TestCompileWebKitWithoutChange(BuildStepMixinAdditions, unittest.TestCase):
@@ -3247,23 +3373,56 @@ class TestRunWebKitTestsInStressMode(BuildStepMixinAdditions, unittest.TestCase)
         self.expect_outcome(result=SUCCESS, state_string='Passed layout tests')
         return self.run_step()
 
-    def test_success_additional_arguments(self):
+    def check_additional_arguments(self, additional_arguments, forwarded_arguments):
+        """Runs stress mode on a queue with `additional_arguments`, which must add only `forwarded_arguments` to the command."""
         self.configureStep()
         self.setProperty('fullPlatform', 'ios-simulator')
         self.setProperty('configuration', 'release')
         self.setProperty('modified_tests', ['test1', 'test2'])
-        self.setProperty('additionalArguments', ['--child-processes=5', '--exclude-tests', 'imported/w3c/web-platform-tests'])
+        self.setProperty('additionalArguments', additional_arguments)
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
                         logfiles={'json': self.jsonFileName},
                         log_environ=False,
                         timeout=19800,
-                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-webkit-tests --no-build --no-show-results --no-new-test-results --clobber-old-results --release -2 --results-directory layout-test-results --debug-rwt-logging --exit-after-n-failures 10 --skipped always --iterations 100 test1 test2 2>&1 | Tools/Scripts/filter-test-logs layout'],
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'python3 Tools/Scripts/run-webkit-tests --no-build --no-show-results --no-new-test-results --clobber-old-results --release -2 --results-directory layout-test-results --debug-rwt-logging --exit-after-n-failures 10 --skipped always {forwarded_arguments}--iterations 100 test1 test2 2>&1 | Tools/Scripts/filter-test-logs layout'],
                         )
             .exit(0),
         )
         self.expect_outcome(result=SUCCESS, state_string='Passed layout tests')
         return self.run_step()
+
+    def test_success_additional_arguments(self):
+        # ios-cmake-wk2: only the child process count is forwarded, not the exclusion.
+        return self.check_additional_arguments(['--child-processes=5', '--exclude-tests', 'imported/w3c/web-platform-tests'], '--child-processes=5 ')
+
+    def test_additional_arguments_keep_child_processes_with_separate_value(self):
+        # ios-cmake-wk2-wpt: its positional test path must not add the whole WPT directory to the run.
+        return self.check_additional_arguments(['--child-processes', '4', 'imported/w3c/web-platform-tests'], '--child-processes 4 ')
+
+    def test_additional_arguments_keep_child_processes_with_attached_value(self):
+        return self.check_additional_arguments(['--child-processes=4', 'imported/w3c/web-platform-tests'], '--child-processes=4 ')
+
+    def test_additional_arguments_keep_child_processes_only(self):
+        # vision-wk2
+        return self.check_additional_arguments(['--child-processes=2'], '--child-processes=2 ')
+
+    def test_additional_arguments_without_child_processes(self):
+        # mac-site-isolation: nothing from its additionalArguments belongs on the command.
+        return self.check_additional_arguments(['imported/w3c/web-platform-tests', '--site-isolation-enabled-by-default', '--exclude-tests', 'imported/w3c/web-platform-tests/css'], '')
+
+    def test_additional_arguments_with_driver_options_only(self):
+        # mac-wk2: stress mode picks the driver itself.
+        return self.check_additional_arguments(['-2', '-1'], '')
+
+    def test_additional_arguments_with_other_options_taking_values(self):
+        return self.check_additional_arguments(['--time-out-ms', '60000', '--child-processes', '4'], '--child-processes 4 ')
+
+    def test_additional_arguments_with_unknown_option_and_no_child_processes(self):
+        return self.check_additional_arguments(['--time-out-ms', '60000'], '')
+
+    def test_additional_arguments_with_incomplete_child_processes(self):
+        return self.check_additional_arguments(['--child-processes=', '--child-processes', '--exclude-tests', 'wpt'], '')
 
 
 class TestRunWebKitTestsInStressGuardmallocMode(BuildStepMixinAdditions, unittest.TestCase):
@@ -5027,6 +5186,85 @@ class TestLayoutTestsOnQueuesRunningBothDrivers(BuildStepMixinAdditions, unittes
         self.assertEqual(self.getProperty('results-db_first_run_wk1_pre_existing'), [])
         # The unexcused WK1 failure keeps the step from being excused.
         self.assertTrue(self.scheduled(ReRunWebKitTests))
+
+    def configure_feature_branch(self, has_commit=True, identifier='328669.12@swift-adoption-experiments'):
+        self.commits_checked = []
+
+        def fake_has_commit(cls, commit=None):
+            self.commits_checked.append(commit)
+            return defer.succeed(has_commit)
+
+        self.patch(ResultsDatabase, 'has_commit', classmethod(fake_has_commit))
+        self.setProperty('github.base.ref', 'swift-adoption-experiments')
+        self.setProperty('identifier', identifier)
+
+    @defer.inlineCallbacks
+    def test_feature_branch_excuses_a_failure_pre_existing_at_the_branch_point(self):
+        self.configureStep(RunWebKitTests(), pre_existing={self.WK2_TEST})
+        self.configure_feature_branch()
+        self.expect_layout_tests(wk2_failures=[self.WK2_TEST])
+        self.expect_outcome(result=WARNINGS, state_string='Ignored 1 pre-existing failure(s)')
+        yield self.run_step()
+
+        self.assertEqual(self.commits_checked, ['328669@main'])
+        self.assertEqual(self.getProperty('first_run_failures_filtered'), [])
+        self.assertFalse(self.scheduled(ReRunWebKitTests))
+
+    @defer.inlineCallbacks
+    def test_feature_branch_does_not_filter_without_the_branch_point_in_results_db(self):
+        self.configureStep(RunWebKitTests(), pre_existing={self.WK2_TEST})
+        self.configure_feature_branch(has_commit=False)
+        self.expect_layout_tests(wk2_failures=[self.WK2_TEST])
+        self.expect_outcome(result=FAILURE, state_string='1 failures')
+        yield self.run_step()
+
+        self.assertEqual(self.commits_checked, ['328669@main'])
+        self.assertEqual(self.queried, [])
+        self.assertEqual(self.getProperty('first_run_failures_filtered'), [self.WK2_TEST])
+        self.assertTrue(self.scheduled(ReRunWebKitTests))
+
+    @defer.inlineCallbacks
+    def test_feature_branch_does_not_filter_without_a_usable_identifier(self):
+        self.configureStep(RunWebKitTests(), pre_existing={self.WK2_TEST})
+        self.configure_feature_branch(identifier=None)
+        self.expect_layout_tests(wk2_failures=[self.WK2_TEST])
+        self.expect_outcome(result=FAILURE, state_string='1 failures')
+        yield self.run_step()
+
+        self.assertEqual(self.commits_checked, [])
+        self.assertEqual(self.queried, [])
+        self.assertTrue(self.scheduled(ReRunWebKitTests))
+
+    @defer.inlineCallbacks
+    def test_production_branch_does_not_filter(self):
+        self.configureStep(RunWebKitTests(), pre_existing={self.WK2_TEST})
+        self.setProperty('github.base.ref', 'safari-7620-branch')
+        self.setProperty('identifier', '7620.1.2@safari-7620-branch')
+        self.expect_layout_tests(wk2_failures=[self.WK2_TEST])
+        self.expect_outcome(result=FAILURE, state_string='1 failures')
+        yield self.run_step()
+
+        self.assertEqual(self.queried, [])
+        self.assertTrue(self.scheduled(ReRunWebKitTests))
+
+    def test_feature_branch_point_identifier(self):
+        self.setup_step(RunWebKitTests())
+        step = self.get_nth_step(0)
+        for base, identifier, expected in (
+            ('swift-adoption-experiments', '328669.12@swift-adoption-experiments', '328669@main'),
+            ('swift-adoption-experiments', '328669@main', '328669@main'),
+            ('feature/foo', '1000.3@feature/foo', '1000@main'),
+            ('swift-adoption-experiments', '328669.12@other-branch', None),
+            ('swift-adoption-experiments', '328669.12@main', None),
+            ('swift-adoption-experiments', 'garbage', None),
+            ('swift-adoption-experiments', None, None),
+            ('main', '328669@main', None),
+            ('safari-7620-branch', '7620.1@safari-7620-branch', None),
+        ):
+            self.setProperty('github.base.ref', base)
+            self.setProperty('identifier', identifier)
+            self.assertEqual(step.feature_branch_point_identifier(), expected, msg=f'{base} {identifier}')
+            self.assertEqual(step.should_check_results_db(), base == 'main' or expected is not None, msg=f'{base} {identifier}')
 
     @defer.inlineCallbacks
     def test_wk1_flakiness_verdicts_are_kept_apart_from_the_wk2_ones(self):
@@ -8371,7 +8609,132 @@ class TestGetUpdatedTestExpectations(BuildStepMixinAdditions, unittest.TestCase)
         return rc
 
 
+class TestFindModifiedLayoutTestsFilterScript(unittest.TestCase):
+    WPT = 'imported/w3c/web-platform-tests'
+
+    def run_filter(self, expectations_content, candidates):
+        with tempfile.TemporaryDirectory() as directory:
+            expectations_path = os.path.join(directory, 'new-expectations.txt')
+            if expectations_content is not None:
+                with open(expectations_path, 'w', encoding='utf-8') as expectations_file:
+                    expectations_file.write(expectations_content)
+            return subprocess.run(
+                [sys.executable, '-c', FindModifiedLayoutTests.FILTER_TESTS_TO_RUN_SCRIPT, expectations_path],
+                input='\n'.join(candidates) + '\n',
+                text=True,
+                capture_output=True,
+            )
+
+    def test_keeps_only_tests_under_tests_to_run(self):
+        expectations = '\n'.join([
+            '',
+            'Tests to skip (2)',
+            'fast/forms/skipped.html                    [\'SKIP\']',
+            f'{self.WPT}/dom/skipped.html              [\'SKIP\']',
+            '',
+            'Tests to run (2)',
+            'fast/forms/select.html                     [\'PASS\']',
+            'svg/filters/feConvolveMatrix-clipped.svg   [\'FAIL\']',
+            '',
+        ])
+        result = self.run_filter(expectations, [
+            'fast/forms/skipped.html',
+            f'{self.WPT}/dom/skipped.html',
+            f'{self.WPT}/dom/excluded.html',
+            'fast/forms/select.html',
+            'svg/filters/feConvolveMatrix-clipped.svg',
+        ])
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), [
+            'fast/forms/select.html',
+            'svg/filters/feConvolveMatrix-clipped.svg',
+        ])
+
+    def test_multiple_device_types(self):
+        expectations = '\n'.join([
+            '',
+            'Tests to skip (1)',
+            'fast/skipped.html        [\'SKIP\']',
+            '',
+            'Tests to run for iPhone 15 (1)',
+            'fast/iphone-test.html    [\'PASS\']',
+            '',
+            'Tests to run for iPad (1)',
+            'fast/ipad-test.html      [\'PASS\']',
+            '',
+        ])
+        result = self.run_filter(expectations, ['fast/skipped.html', 'fast/iphone-test.html', 'fast/ipad-test.html'])
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), ['fast/ipad-test.html', 'fast/iphone-test.html'])
+
+    def test_multiple_drivers(self):
+        # mac-wk2 runs `-2 -1`, which emits separate Tests to skip / Tests to run sections per driver.
+        expectations = '\n'.join([
+            '',
+            'Tests to skip (2)',
+            'fast/wk1-only.html    [\'SKIP\']',
+            'fast/both-skip.html   [\'SKIP\']',
+            '',
+            'Tests to run (1)',
+            'fast/wk2-only.html    [\'PASS\']',
+            '',
+            'Tests to skip (2)',
+            'fast/wk2-only.html    [\'SKIP\']',
+            'fast/both-skip.html   [\'SKIP\']',
+            '',
+            'Tests to run (1)',
+            'fast/wk1-only.html    [\'PASS\']',
+            '',
+        ])
+        result = self.run_filter(expectations, ['fast/wk1-only.html', 'fast/wk2-only.html', 'fast/both-skip.html'])
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), ['fast/wk1-only.html', 'fast/wk2-only.html'])
+
+    def test_matches_wpt_variants_and_fragments(self):
+        expectations = '\n'.join([
+            '',
+            'Tests to skip (1)',
+            f'{self.WPT}/dom/variant.html?1-1000         [\'SKIP\']',
+            '',
+            'Tests to run for iPhone 15 (2)',
+            f'{self.WPT}/dom/variant.html?1001-2000      [\'PASS\']',
+            f'{self.WPT}/dom/fragment.html#part1         [\'PASS\']',
+            '',
+        ])
+        result = self.run_filter(expectations, [f'{self.WPT}/dom/variant.html', f'{self.WPT}/dom/fragment.html'])
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.splitlines(), [f'{self.WPT}/dom/fragment.html', f'{self.WPT}/dom/variant.html'])
+
+    def test_empty_tests_to_run_section_is_valid(self):
+        expectations = '\n'.join([
+            '',
+            'Tests to skip (1)',
+            'fast/skipped.html  [\'SKIP\']',
+            '',
+            'Tests to run (0)',
+            '',
+        ])
+        result = self.run_filter(expectations, ['fast/skipped.html'])
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
+
+    def test_missing_file_exits_nonzero(self):
+        result = self.run_filter(None, ['fast/forms/select.html'])
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_missing_tests_to_run_header_exits_nonzero(self):
+        result = self.run_filter('', ['fast/forms/select.html'])
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_chunk_lines_respects_max_bytes(self):
+        chunks = list(FindModifiedLayoutTests._chunk_lines(['a.html', 'b.html', 'c.html', 'd.html'], max_bytes=15))
+        self.assertEqual(chunks, ['a.html\nb.html\n', 'c.html\nd.html\n'])
+
+
 class TestFindModifiedLayoutTests(BuildStepMixinAdditions, unittest.TestCase):
+    DIFF_COMMAND = ['bash', '-c', 'diff -u -w base-expectations.txt new-expectations.txt | grep "^+[^+]" | grep -v "\\[.SKIP.\\]" | head -n 1000 || true']
+    FILTER_COMMAND = ['python3', '-c', FindModifiedLayoutTests.FILTER_TESTS_TO_RUN_SCRIPT, FindModifiedLayoutTests.EXPECTATIONS_FILE]
+
     def setUp(self):
         self.longMessage = True
         return self.setup_test_build_step()
@@ -8386,7 +8749,13 @@ class TestFindModifiedLayoutTests(BuildStepMixinAdditions, unittest.TestCase):
         FindModifiedLayoutTests._get_changed_files = lambda x: b'+++ LayoutTests/http/tests/events/device-orientation-motion-insecure-context.html'
         self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
         self.expectRemoteCommands(
-            ExpectShell(workdir='wkdir', log_environ=False, command=['bash', '-c', 'diff -u -w base-expectations.txt new-expectations.txt | grep "^+[^+]" | grep -v "\\[.SKIP.\\]" | head -n 1000 || true']).exit(0)
+            ExpectShell(workdir='wkdir', log_environ=False, command=self.DIFF_COMMAND).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                log_environ=False,
+                command=self.FILTER_COMMAND,
+                initial_stdin='http/tests/events/device-orientation-motion-insecure-context.html\n',
+            ).stdout('http/tests/events/device-orientation-motion-insecure-context.html\n').exit(0),
         )
         rc = self.run_step()
         self.expect_property('modified_tests', ['LayoutTests/http/tests/events/device-orientation-motion-insecure-context.html'])
@@ -8399,7 +8768,13 @@ class TestFindModifiedLayoutTests(BuildStepMixinAdditions, unittest.TestCase):
         FindModifiedLayoutTests._get_changed_files = lambda x: b'+++ LayoutTests/svg/filters/feConvolveMatrix-clipped.svg'
         self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
         self.expectRemoteCommands(
-            ExpectShell(workdir='wkdir', log_environ=False, command=['bash', '-c', 'diff -u -w base-expectations.txt new-expectations.txt | grep "^+[^+]" | grep -v "\\[.SKIP.\\]" | head -n 1000 || true']).exit(0)
+            ExpectShell(workdir='wkdir', log_environ=False, command=self.DIFF_COMMAND).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                log_environ=False,
+                command=self.FILTER_COMMAND,
+                initial_stdin='svg/filters/feConvolveMatrix-clipped.svg\n',
+            ).stdout('svg/filters/feConvolveMatrix-clipped.svg\n').exit(0),
         )
         rc = self.run_step()
         self.expect_property('modified_tests', ['LayoutTests/svg/filters/feConvolveMatrix-clipped.svg'])
@@ -8412,11 +8787,119 @@ class TestFindModifiedLayoutTests(BuildStepMixinAdditions, unittest.TestCase):
         FindModifiedLayoutTests._get_changed_files = lambda x: b'+++ LayoutTests/fast/table/037.xml'
         self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
         self.expectRemoteCommands(
-            ExpectShell(workdir='wkdir', log_environ=False, command=['bash', '-c', 'diff -u -w base-expectations.txt new-expectations.txt | grep "^+[^+]" | grep -v "\\[.SKIP.\\]" | head -n 1000 || true']).exit(0)
+            ExpectShell(workdir='wkdir', log_environ=False, command=self.DIFF_COMMAND).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                log_environ=False,
+                command=self.FILTER_COMMAND,
+                initial_stdin='fast/table/037.xml\n',
+            ).stdout('fast/table/037.xml\n').exit(0),
         )
         rc = self.run_step()
         self.expect_property('modified_tests', ['LayoutTests/fast/table/037.xml'])
         return rc
+
+    WPT = 'imported/w3c/web-platform-tests'
+
+    @defer.inlineCallbacks
+    def check_modified_tests(self, changed_files, tests_in_expectations, expected_tests, expectation_changes=(), filter_exit_code=0):
+        """
+        Runs the step where the pull request changes `changed_files` and `expectation_changes`, and
+        new-expectations.txt on the worker lists `tests_in_expectations` under "Tests to run".
+        """
+        self.setup_step(FindModifiedLayoutTests(skipBuildIfNoResult=False))
+        changed_files_output = ''.join(f'+++ {path}\n' for path in changed_files).encode('utf-8')
+        self.patch(FindModifiedLayoutTests, '_get_changed_files', lambda step: changed_files_output)
+
+        diff_command = ExpectShell(workdir='wkdir', log_environ=False, command=self.DIFF_COMMAND)
+        if expectation_changes:
+            diff_command = diff_command.log('stdio', stdout=''.join(f'+{test} [ Pass ]\n' for test in expectation_changes))
+        commands = [diff_command.exit(0)]
+
+        candidate_paths = sorted({FindModifiedLayoutTests._strip_layout_tests_prefix(path) for path in changed_files if path.endswith(('.html', '.svg', '.xml'))})
+        if candidate_paths:
+            filter_command = ExpectShell(
+                workdir='wkdir',
+                log_environ=False,
+                command=self.FILTER_COMMAND,
+                initial_stdin='\n'.join(candidate_paths) + '\n',
+            )
+            if filter_exit_code == 0 and tests_in_expectations:
+                filter_command = filter_command.stdout('\n'.join(sorted(tests_in_expectations)) + '\n')
+            commands.append(filter_command.exit(filter_exit_code))
+
+        self.expectRemoteCommands(*commands)
+
+        if expected_tests:
+            self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        else:
+            self.expect_outcome(result=SKIPPED, state_string="Pull request doesn't have relevant changes")
+        yield self.run_step()
+
+        self.assertEqual(sorted(self.getProperty('modified_tests') or []), sorted(expected_tests))
+
+    def test_keeps_only_changed_tests_listed_under_tests_to_run(self):
+        # ios-cmake-wk2 excludes WPT, so new-expectations.txt lists only non-WPT tests under "Tests to run".
+        return self.check_modified_tests(
+            changed_files=[f'LayoutTests/{self.WPT}/dom/a.html', f'LayoutTests/{self.WPT}/css/b.svg', 'LayoutTests/fast/forms/select.html'],
+            tests_in_expectations=['fast/forms/select.html'],
+            expected_tests=['LayoutTests/fast/forms/select.html', 'LayoutTests/http/tests/events/d.html'],
+            expectation_changes=['http/tests/events/d.html'],
+        )
+
+    def test_deduplicates_expectation_and_changed_file_tests(self):
+        return self.check_modified_tests(
+            changed_files=['LayoutTests/fast/forms/select.html'],
+            tests_in_expectations=['fast/forms/select.html'],
+            expected_tests=['LayoutTests/fast/forms/select.html'],
+            expectation_changes=['fast/forms/select.html'],
+        )
+
+    def test_only_tests_the_queue_does_not_run_skips_stress_mode(self):
+        # ios-cmake-wk2 still runs its other tests, but there is nothing for stress mode to stress.
+        return self.check_modified_tests(
+            changed_files=[f'LayoutTests/{self.WPT}/dom/a.html'],
+            tests_in_expectations=[],
+            expected_tests=[],
+        )
+
+    def test_tests_the_queue_does_not_run_do_not_count_toward_the_limit(self):
+        excluded = [f'LayoutTests/{self.WPT}/dom/{index}.html' for index in range(FindModifiedLayoutTests.MAX_MODIFIED_TESTS + 20)]
+        return self.check_modified_tests(
+            changed_files=excluded + ['LayoutTests/fast/forms/select.html'],
+            tests_in_expectations=['fast/forms/select.html'],
+            expected_tests=['LayoutTests/fast/forms/select.html'],
+        )
+
+    def test_falls_back_when_expectations_file_unusable(self):
+        return self.check_modified_tests(
+            changed_files=[f'LayoutTests/{self.WPT}/dom/a.html', 'LayoutTests/fast/forms/select.html'],
+            tests_in_expectations=[],
+            expected_tests=[f'LayoutTests/{self.WPT}/dom/a.html', 'LayoutTests/fast/forms/select.html'],
+            filter_exit_code=2,
+        )
+
+    def test_expectation_changes_only_skips_filter_command(self):
+        return self.check_modified_tests(
+            changed_files=['LayoutTests/TestExpectations'],
+            tests_in_expectations=[],
+            expected_tests=['LayoutTests/http/tests/events/d.html'],
+            expectation_changes=['http/tests/events/d.html'],
+        )
+
+    @defer.inlineCallbacks
+    def test_chunks_large_changed_file_list(self):
+        self.setup_step(FindModifiedLayoutTests(skipBuildIfNoResult=False))
+        self.patch(FindModifiedLayoutTests, 'MAX_STDIN_BYTES', 25)
+        self.patch(FindModifiedLayoutTests, '_get_changed_files', lambda step: b'+++ LayoutTests/fast/a.html\n+++ LayoutTests/fast/b.html\n+++ LayoutTests/fast/c.html\n')
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir', log_environ=False, command=self.DIFF_COMMAND).exit(0),
+            ExpectShell(workdir='wkdir', log_environ=False, command=self.FILTER_COMMAND, initial_stdin='fast/a.html\nfast/b.html\n').stdout('fast/b.html\n').exit(0),
+            ExpectShell(workdir='wkdir', log_environ=False, command=self.FILTER_COMMAND, initial_stdin='fast/c.html\n').stdout('fast/c.html\n').exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Pull request contains relevant changes')
+        yield self.run_step()
+        self.assertEqual(sorted(self.getProperty('modified_tests')), ['LayoutTests/fast/b.html', 'LayoutTests/fast/c.html'])
 
     @expectedFailure
     def test_ignore_certain_directories(self):
@@ -11344,6 +11827,16 @@ class TestValidateChange(BuildStepMixinAdditions, unittest.TestCase):
         self.setProperty('repository', 'https://github.com/WebKit/WebKit')
         self.setProperty('github.head.sha', '1ad60d45a112301f7b9f93dac06134524dae8480')
         self.expect_outcome(result=FAILURE, state_string='Pull request 1234 is already closed')
+        rc = self.run_step()
+        return rc
+
+    def test_pr_status_unknown(self):
+        self.setup_step(ValidateChange(verifyPRClosed=True))
+        ValidateChange.get_pr_json = lambda x, pull_request, repository_url=None, retry=None: None
+        self.setProperty('github.number', '1234')
+        self.setProperty('repository', 'https://github.com/WebKit/WebKit')
+        self.setProperty('github.head.sha', '1ad60d45a112301f7b9f93dac06134524dae8480')
+        self.expect_outcome(result=WARNINGS, state_string='Validated change (warnings)')
         rc = self.run_step()
         return rc
 
@@ -16860,6 +17353,76 @@ class TestTrigger(BuildStepMixinAdditions, unittest.TestCase):
     def test_scheduler_names_set(self):
         step = Trigger(schedulerNames=['scheduler1', 'scheduler2'])
         self.assertEqual(step.schedulerNames, ['scheduler1', 'scheduler2'])
+
+
+def make_fast_skip_master_config(scheduler_rules, fast_skip_schedulers=None):
+    config = MasterConfig()
+    for scheduler_name, rule in scheduler_rules.items():
+        builder_name = f'builder-{scheduler_name}'
+        factory = buildbot_factory.BuildFactory()
+        if rule is not None:
+            factory.changeRelevance = rule
+        config.builders.append(BuilderConfig(name=builder_name, workernames=['worker'], factory=factory))
+        config.schedulers[scheduler_name] = Triggerable(name=scheduler_name, builderNames=[builder_name])
+        if rule is not None and (fast_skip_schedulers is None or scheduler_name in fast_skip_schedulers):
+            config.schedulers[scheduler_name + FAST_SKIP_SCHEDULER_SUFFIX] = Triggerable(
+                name=scheduler_name + FAST_SKIP_SCHEDULER_SUFFIX,
+                builderNames=[builder_name],
+                priority=1,
+            )
+    return config
+
+
+class TestPartitionTriggersByRelevance(unittest.TestCase):
+    TRIGGERS = [
+        'api-tests-mac-ews',
+        'macos-sequoia-release-wk2-tests-ews',
+        'jsc-tests-x86-64-ews',
+        'jsc-tests-wpe-ews',
+        'macos-golden-gate-debug-webdriver-tests-ews',
+    ]
+
+    def setUp(self):
+        self.master_config = make_fast_skip_master_config({
+            'api-tests-mac-ews': None,
+            'macos-sequoia-release-wk2-tests-ews': relevance.LAYOUT_TESTS,
+            'jsc-tests-x86-64-ews': relevance.JSC,
+            'jsc-tests-wpe-ews': relevance.JSC,
+            'macos-golden-gate-debug-webdriver-tests-ews': relevance.WEBDRIVER_TESTS,
+        })
+
+    def test_irrelevant_testers(self):
+        self.assertEqual(partition_triggers_by_relevance(self.TRIGGERS, b'+++ Source/WebCore/dom/Node.cpp', self.master_config), (
+            ['api-tests-mac-ews', 'macos-sequoia-release-wk2-tests-ews'],
+            ['jsc-tests-x86-64-ews-fast', 'jsc-tests-wpe-ews-fast', 'macos-golden-gate-debug-webdriver-tests-ews-fast'],
+        ))
+
+    def test_relevant_testers(self):
+        self.assertEqual(partition_triggers_by_relevance(self.TRIGGERS, b'+++ Source/WebCore/dom/Node.cpp\n+++ Source/JavaScriptCore/runtime/JSObject.cpp', self.master_config), (
+            ['api-tests-mac-ews', 'macos-sequoia-release-wk2-tests-ews', 'jsc-tests-x86-64-ews', 'jsc-tests-wpe-ews'],
+            ['macos-golden-gate-debug-webdriver-tests-ews-fast'],
+        ))
+        self.assertEqual(partition_triggers_by_relevance(self.TRIGGERS, '+++ Source/WebDriver/Session.cpp', self.master_config), (
+            ['api-tests-mac-ews', 'macos-sequoia-release-wk2-tests-ews', 'macos-golden-gate-debug-webdriver-tests-ews'],
+            ['jsc-tests-x86-64-ews-fast', 'jsc-tests-wpe-ews-fast'],
+        ))
+
+    def test_tester_without_a_rule(self):
+        # Without a relevance rule, a tester never skips a change.
+        self.assertEqual(partition_triggers_by_relevance(['api-tests-mac-ews'], b'+++ docs/porting-webkit.md', self.master_config), (['api-tests-mac-ews'], []))
+
+    def test_tester_without_a_fast_skip_scheduler(self):
+        master_config = make_fast_skip_master_config({'jsc-tests-x86-64-ews': relevance.JSC}, fast_skip_schedulers=set())
+        self.assertEqual(partition_triggers_by_relevance(['jsc-tests-x86-64-ews'], b'+++ Source/WebCore/dom/Node.cpp', master_config), (['jsc-tests-x86-64-ews'], []))
+
+    def test_no_changed_files(self):
+        # Force builds don't have a change, and testers run every test when they can't read the changed files.
+        for changed_files in [None, b'', '']:
+            self.assertEqual(partition_triggers_by_relevance(self.TRIGGERS, changed_files, self.master_config), (self.TRIGGERS, []))
+
+    def test_no_fast_skip_schedulers(self):
+        for master_config in [MasterConfig(), None]:
+            self.assertEqual(partition_triggers_by_relevance(self.TRIGGERS, b'+++ Source/WebCore/dom/Node.cpp', master_config), (self.TRIGGERS, []))
 
 
 class TestResultsDatabaseFailureHandling(unittest.TestCase):

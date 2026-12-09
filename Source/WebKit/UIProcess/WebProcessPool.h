@@ -108,7 +108,7 @@ enum class GamepadHapticEffectType : uint8_t;
 struct GamepadEffectParameters;
 struct MockMediaDevice;
 struct ScreenProperties;
-#if PLATFORM(COCOA)
+#if PLATFORM(MAC)
 class PowerSourceNotifier;
 #endif
 }
@@ -590,7 +590,7 @@ public:
     void hardwareConsoleStateChanged();
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     ExtensionCapabilityGranter& extensionCapabilityGranter() LIFETIME_BOUND;
 #endif
 
@@ -926,7 +926,9 @@ private:
 #endif
 
 #if PLATFORM(COCOA)
+#if PLATFORM(MAC)
     std::unique_ptr<WebCore::PowerSourceNotifier> m_powerSourceNotifier;
+#endif
     const RetainPtr<NSObject> m_activationObserver;
     const RetainPtr<NSObject> m_accessibilityEnabledObserver;
 #if PLATFORM(IOS) || PLATFORM(VISION)
@@ -1062,7 +1064,7 @@ private:
     Vector<RetainPtr<NSObject>> m_notificationObservers;
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     const RefPtr<ExtensionCapabilityGranter> m_extensionCapabilityGranter;
 #endif
 

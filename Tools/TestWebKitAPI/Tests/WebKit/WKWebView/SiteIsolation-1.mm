@@ -54,6 +54,7 @@
 #import <WebKit/WKMenuItemIdentifiersPrivate.h>
 #import <WebKit/WKPage.h>
 #import <WebKit/WKPageFindMatchesClient.h>
+#import <WebKit/WKProcessPoolPrivate.h>
 #import <WebKit/WKStringCF.h>
 #import <WebKit/WKUIDelegatePrivate.h>
 #import <WebKit/WKURL.h>
@@ -66,6 +67,7 @@
 #import <WebKit/_WKAppHighlightDelegate.h>
 #import <WebKit/_WKAttachment.h>
 #import <WebKit/_WKContentWorldConfiguration.h>
+#import <WebKit/_WKFrameHandle.h>
 #import <WebKit/_WKFrameTreeNode.h>
 #import <WebKit/_WKOverlayScrollbarStyle.h>
 #import <WebKit/_WKResourceLoadInfo.h>
@@ -5539,6 +5541,44 @@ TEST(SiteIsolation, TopCloseFromCrossOriginIframeRunsMainFrameBeforeUnload)
     EXPECT_TRUE([[webView objectByEvaluatingJavaScript:@"!!window.ranBeforeUnload"] boolValue]);
 }
 
+TEST(SiteIsolation, CrossOriginEmbedderPolicyBlocksMemoryCachedNavigationInFrameNestedInCrossSiteIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://webkit.org/target'></iframe><iframe src='https://apple.com/embedder'></iframe>"_s } },
+        { "/target"_s, { { { "Content-Type"_s, "text/html"_s }, { "Cache-Control"_s, "max-age=3600"_s } }, "target"_s } },
+        { "/embedder"_s, { { { "Content-Type"_s, "text/html"_s }, { "Cross-Origin-Embedder-Policy"_s, "require-corp"_s } }, "<body>embedder</body>"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    setFeatureEnabled(configuration.get(), @"SiteIsolationSharedProcessEnabled", false);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr mainFrame = [webView mainFrame];
+    ASSERT_EQ(mainFrame.get().childFrames.count, 2u);
+    RetainPtr<WKFrameInfo> embedderFrame = mainFrame.get().childFrames[1].info;
+    EXPECT_WK_STREQ(embedderFrame.get().securityOrigin.host, "apple.com");
+    EXPECT_NE(embedderFrame.get()._processIdentifier, mainFrame.get().childFrames[0].info._processIdentifier);
+    size_t requestsBeforeNestedNavigation = server.totalRequests();
+
+    __block bool nestedFrameFinishedLoad = false;
+    __block RetainPtr<NSURL> nestedFrameFinishedURL;
+    navigationDelegate.get().didFinishLoadWithRequestInFrame = ^(WKWebView *, NSURLRequest *request, WKFrameInfo *frame) {
+        if (![frame._parentFrameHandle isEqual:embedderFrame.get()._handle])
+            return;
+        nestedFrameFinishedURL = request.URL;
+        nestedFrameFinishedLoad = true;
+    };
+    [webView objectByEvaluatingJavaScript:@"let iframe = document.createElement('iframe'); iframe.src = 'https://webkit.org/target'; document.body.appendChild(iframe); true" inFrame:embedderFrame.get()];
+    Util::run(&nestedFrameFinishedLoad);
+
+    EXPECT_WK_STREQ([nestedFrameFinishedURL absoluteString], "about:blank");
+    _WKFrameTreeNode *nestedFrame = [webView mainFrame].childFrames[1].childFrames.firstObject;
+    EXPECT_WK_STREQ(nestedFrame.info.securityOrigin.host, "");
+    EXPECT_EQ(server.totalRequests(), requestsBeforeNestedNavigation);
+}
+
 #if ENABLE(IPC_TESTING_API)
 
 TEST(SiteIsolation, ClosePageFromIframeProcessIsCheckedAgainstClosePolicy)
@@ -5855,6 +5895,119 @@ TEST(SiteIsolation, FindStringMatchCountOverMaximumSaturates)
 
     // Neither process has more than the maximum, but together they do.
     EXPECT_EQ(static_cast<uint32_t>(kWKMoreThanMaximumMatchCount), matchCountForFind(3));
+}
+
+TEST(SiteIsolation, MainFrameCommitsInProcessOfIframeWithProvisionalChildFrame)
+{
+    std::optional<Connection> grandchildDestinationConnection;
+    HTTPServer server(HTTPServer::UseCoroutines::Yes, [&](Connection connection) -> ConnectionTask {
+        while (1) {
+            auto request = co_await connection.awaitableReceiveHTTPRequest();
+            auto path = HTTPServer::parsePath(request);
+            if (path == "/mainframe"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<iframe src='https://webkit.org/child'></iframe><script>window.open('https://example.com/popup')</script>"_s).serialize());
+                continue;
+            }
+            if (path == "/child"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<iframe src='https://example.com/grandchild'></iframe>"_s).serialize());
+                continue;
+            }
+            if (path == "/popup"_s || path == "/grandchild"_s || path == "/destination"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<body>loaded</body>"_s).serialize());
+                continue;
+            }
+            if (path == "/grandchild-destination"_s) {
+                grandchildDestinationConnection = connection;
+                co_return;
+            }
+            EXPECT_FALSE(true);
+        }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    configuration.get().preferences.javaScriptCanOpenWindowsAutomatically = YES;
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration);
+    __block bool webProcessTerminated = false;
+    navigationDelegate.get().webContentProcessDidTerminate = ^(WKWebView *, _WKProcessTerminationReason) {
+        webProcessTerminated = true;
+    };
+
+    // With another page in its browsing context group, the main frame's cross-site navigation stays in the group.
+    __block RetainPtr<TestWKWebView> popup;
+    RetainPtr popupNavigationDelegate = adoptNS([TestNavigationDelegate new]);
+    [popupNavigationDelegate allowAnyTLSCertificate];
+    RetainPtr uiDelegate = adoptNS([TestUIDelegate new]);
+    uiDelegate.get().createWebViewWithConfiguration = ^(WKWebViewConfiguration *configuration, WKNavigationAction *, WKWindowFeatures *) {
+        popup = adoptNS([[TestWKWebView alloc] initWithFrame:CGRectZero configuration:configuration]);
+        popup.get().navigationDelegate = popupNavigationDelegate.get();
+        return popup.get();
+    };
+    [webView setUIDelegate:uiDelegate.get()];
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_TRUE(Util::waitFor(^{
+        return !!popup;
+    }));
+    RetainPtr<WKFrameInfo> childFrame;
+    EXPECT_TRUE(Util::waitFor([&] {
+        RetainPtr<_WKFrameTreeNode> child = [webView mainFrame].childFrames.firstObject;
+        RetainPtr<_WKFrameTreeNode> grandchild = child.get().childFrames.firstObject;
+        childFrame = child.get().info;
+        return grandchild && [[webView objectByEvaluatingJavaScript:@"document.body.textContent" inFrame:grandchild.get().info] isEqualToString:@"loaded"];
+    }));
+    pid_t childFrameProcess = childFrame.get()._processIdentifier;
+    EXPECT_NE(childFrameProcess, [webView _webProcessIdentifier]);
+
+    // A pending policy decision keeps the iframe alive in its process after the main frame leaves the frame tree.
+    __block BlockPtr<void(WKNavigationActionPolicy)> heldChildFrameDecision;
+    navigationDelegate.get().decidePolicyForNavigationAction = ^(WKNavigationAction *action, void (^decisionHandler)(WKNavigationActionPolicy)) {
+        if ([action.request.URL.path isEqualToString:@"/child-destination"]) {
+            heldChildFrameDecision = makeBlockPtr(decisionHandler);
+            return;
+        }
+        decisionHandler(WKNavigationActionPolicyAllow);
+    };
+    [webView evaluateJavaScript:@"location.href = '/child-destination'" inFrame:childFrame.get() completionHandler:nil];
+    EXPECT_TRUE(Util::waitFor(^{
+        return !!heldChildFrameDecision;
+    }));
+
+    // The grandchild's navigation creates a provisional frame in the iframe's process, where the main frame is remote.
+    [webView evaluateJavaScript:@"document.querySelector('iframe').src = 'https://webkit.org/grandchild-destination'" inFrame:childFrame.get() completionHandler:nil];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return !!grandchildDestinationConnection;
+    }));
+
+    __block bool finishedMainFrameNavigation = false;
+    navigationDelegate.get().didFinishNavigation = ^(WKWebView *, WKNavigation *) {
+        finishedMainFrameNavigation = true;
+    };
+    [webView evaluateJavaScript:@"location.href = 'https://webkit.org/destination'" completionHandler:nil];
+    EXPECT_TRUE(Util::waitFor(^{
+        return finishedMainFrameNavigation || webProcessTerminated;
+    }));
+    EXPECT_EQ([webView _webProcessIdentifier], childFrameProcess);
+    EXPECT_WK_STREQ([webView objectByEvaluatingJavaScript:@"document.body.textContent"], "loaded");
+
+    heldChildFrameDecision(WKNavigationActionPolicyCancel);
+    EXPECT_WK_STREQ([webView objectByEvaluatingJavaScript:@"document.body.textContent"], "loaded");
+    EXPECT_FALSE(webProcessTerminated);
+
+    auto liveDocumentsCount = [&] {
+        __block NSUInteger count = 0;
+        __block bool done = false;
+        [webView _numberOfLiveDocumentsForTesting:^(NSUInteger value) {
+            count = value;
+            done = true;
+        }];
+        Util::run(&done);
+        return count;
+    };
+    EXPECT_TRUE(Util::waitFor([&] {
+        [[webView configuration].processPool _garbageCollectJavaScriptObjectsForTesting];
+        return liveDocumentsCount() == 1;
+    }));
 }
 
 } // namespace TestWebKitAPI

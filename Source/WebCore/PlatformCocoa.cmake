@@ -237,6 +237,12 @@ unset(_h)
 
 list(APPEND WebCore_PRIVATE_DEFINITIONS WEBRTC_WEBKIT_BUILD)
 
+list(APPEND WebCore_PRIVATE_DEFINITIONS
+    WEBCORE_VERSION_MAJOR=${WEBKIT_MAC_VERSION_MAJOR}
+    WEBCORE_VERSION_MINOR=${WEBKIT_MAC_VERSION_MINOR}
+    WEBCORE_VERSION_TINY=${WEBKIT_MAC_VERSION_TINY}
+)
+
 list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     "${CMAKE_SOURCE_DIR}/Source/WebCore/accessibility/cocoa"
     "${CMAKE_SOURCE_DIR}/Source/WebCore/Modules/ShapeDetection/Implementation/Cocoa"
@@ -398,6 +404,7 @@ list(APPEND WebCore_SOURCES
     platform/cocoa/LocalizedStringsCocoa.mm
     platform/cocoa/LoggingCocoa.mm
     platform/cocoa/MIMETypeRegistryCocoa.mm
+    platform/cocoa/MediaPlayerSoftLink.mm
     platform/cocoa/MediaRemoteSoftLink.mm
     platform/cocoa/NetworkExtensionContentFilter.mm
     platform/cocoa/ParentalControlsContentFilter.mm
@@ -984,6 +991,7 @@ list(REMOVE_ITEM WebCore_PRIVATE_FRAMEWORK_HEADERS
     layout/integration/LayoutIntegrationBoxGeometryUpdater.h
     layout/integration/LayoutIntegrationBoxTreeUpdater.h
 
+    layout/integration/grid/LayoutIntegrationGridContent.h
     layout/integration/grid/LayoutIntegrationGridLayout.h
 
     layout/integration/inline/LayoutIntegrationInlineContentBuilder.h
@@ -1118,6 +1126,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     Modules/applepay/ApplePayPaymentTokenContext.h
     Modules/applepay/ApplePayRecurringPaymentDateUnit.h
     Modules/applepay/ApplePayRecurringPaymentRequest.h
+    Modules/applepay/ApplePayReferenceRequest.h
     Modules/applepay/ApplePaySetupConfiguration.h
     Modules/applepay/ApplePaySetupFeatureWebCore.h
     Modules/applepay/ApplePayShippingContactEditingMode.h

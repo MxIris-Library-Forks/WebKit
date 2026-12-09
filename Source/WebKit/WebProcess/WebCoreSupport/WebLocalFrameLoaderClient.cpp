@@ -1042,10 +1042,7 @@ void WebLocalFrameLoaderClient::dispatchDecidePolicyForResponse(const ResourceRe
     Ref frame = m_frame;
     auto listenerID = frame->setUpPolicyListener(WTF::move(function), WebFrame::ForNavigationAction::No, WebFrame::PolicyCheckKind::Navigation);
 
-    bool isShowingInitialAboutBlank = m_localFrame->loader().stateMachine().isDisplayingInitialEmptyDocument();
-    auto activeDocumentCOOPValue = m_localFrame->document() ? protect(m_localFrame->document())->crossOriginOpenerPolicy().value : CrossOriginOpenerPolicyValue::SameOrigin;
-
-    webPage->sendWithAsyncReply(Messages::WebPageProxy::DecidePolicyForResponse(frame->info(), navigationID, response, request, canShowResponse, downloadAttribute, isShowingInitialAboutBlank, activeDocumentCOOPValue), [frame, listenerID] (PolicyDecision&& policyDecision) {
+    webPage->sendWithAsyncReply(Messages::WebPageProxy::DecidePolicyForResponse(frame->info(), navigationID, response, request, canShowResponse, downloadAttribute), [frame, listenerID](PolicyDecision&& policyDecision) {
         frame->didReceivePolicyDecision(listenerID, WTF::move(policyDecision));
     });
 }
@@ -1914,6 +1911,11 @@ RefPtr<LocalFrame> WebLocalFrameLoaderClient::createFrame(const AtomString& name
     if (!coreSubframe)
         return nullptr;
 
+#if ENABLE(WEBDRIVER_BIDI)
+    if (RefPtr automationSession = WebProcess::singleton().automationSessionProxy(); automationSession && coreSubframe->loader().stateMachine().isDisplayingInitialEmptyDocument())
+        automationSession->runPreloadScriptsForFrame(subframe);
+#endif
+
     // The creation of the frame may have run arbitrary JavaScript that removed it from the page already.
     if (!coreSubframe->page())
         return nullptr;
@@ -2041,6 +2043,12 @@ void WebLocalFrameLoaderClient::dispatchGlobalObjectAvailable(DOMWrapperWorld& w
 #endif
 
     webPage->injectedBundleLoaderClient().globalObjectIsAvailableForFrame(*webPage, m_frame, world);
+
+#if ENABLE(WEBDRIVER_BIDI)
+    // This callback also runs when the new document has no JavaScript window proxy yet.
+    if (RefPtr automationSession = WebProcess::singleton().automationSessionProxy(); automationSession && world.isNormal())
+        automationSession->runPreloadScriptsForFrame(m_frame);
+#endif
 }
 
 void WebLocalFrameLoaderClient::dispatchServiceWorkerGlobalObjectAvailable(DOMWrapperWorld& world)

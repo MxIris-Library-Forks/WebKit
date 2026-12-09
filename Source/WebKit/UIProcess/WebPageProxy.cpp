@@ -33,6 +33,7 @@
 #include "APIContextMenuClient.h"
 #include "APIDiagnosticLoggingClient.h"
 #include "APIDictionary.h"
+#include "APIError.h"
 #include "APIFindClient.h"
 #include "APIFindMatchesClient.h"
 #include "APIFormClient.h"
@@ -101,6 +102,7 @@
 #include "LoadedWebArchive.h"
 #include "LogInitialization.h"
 #include "Logging.h"
+#include "LoginDetectionMethod.h"
 #include "MediaKeySystemPermissionRequestManagerProxy.h"
 #include "MediaPlaybackState.h"
 #include "MessageSenderInlines.h"
@@ -884,6 +886,7 @@ WebPageProxy::Internals::Internals(WebPageProxy& page, bool processInheritedFrom
     , notificationManagerMessageHandler(page)
     , pageLoadState(page)
     , resetRecentCrashCountTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::ResetRecentCrashCountTimer"_s, &page, &WebPageProxy::resetRecentCrashCount)
+    , siteIsolationPageLoadTelemetryTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::SiteIsolationPageLoadTelemetryTimer"_s, &page, &WebPageProxy::logSiteIsolationPageLoadTelemetry)
     , tryCloseTimeoutTimer(RunLoop::mainSingleton(), "WebPageProxy::Internals::TryCloseTimeoutTimer"_s, &page, &WebPageProxy::tryCloseTimedOut)
     , updateReportedMediaCaptureStateTimer(RunLoop::mainSingleton(), "updateReportedMediaCaptureStateTimer"_s, &page, &WebPageProxy::updateReportedMediaCaptureState)
 #if ENABLE(GAMEPAD)
@@ -1364,7 +1367,7 @@ void WebPageProxy::setUIClient(std::unique_ptr<API::UIClient>&& uiClient)
 
     if (hasRunningProcess()) {
         bool canRunBeforeUnloadConfirmPanel = m_uiClient->canRunBeforeUnloadConfirmPanel();
-        forEachWebContentProcess([&](auto& process, auto pageID) {
+        forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
             process.send(Messages::WebPage::SetCanRunBeforeUnloadConfirmPanel(canRunBeforeUnloadConfirmPanel), pageID);
         });
     }
@@ -1456,7 +1459,7 @@ void WebPageProxy::setResourceLoadClient(std::unique_ptr<API::ResourceLoadClient
     if (hadResourceLoadClient == hasResourceLoadClient)
         return;
 
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetHasResourceLoadClient(hasResourceLoadClient), pageID);
     });
 }
@@ -1780,7 +1783,7 @@ void WebPageProxy::hideCaptionDisplaySettingsPreview(WebProcessProxy& process, W
 
 #endif
 
-void WebPageProxy::swapToProvisionalPage(Ref<ProvisionalPageProxy>&& provisionalPage)
+void WebPageProxy::swapToProvisionalPage(Ref<ProvisionalPageProxy>&& provisionalPage, bool isBrowsingContextGroupSwitch)
 {
     ASSERT(!m_isClosed);
     WEBPAGEPROXY_RELEASE_LOG(Loading, "swapToProvisionalPage: newWebPageID=%" PRIu64, provisionalPage->webPageID().toUInt64());
@@ -1811,6 +1814,11 @@ void WebPageProxy::swapToProvisionalPage(Ref<ProvisionalPageProxy>&& provisional
     // The group was chosen in browsingContextGroupForNavigation(); adopt whatever the provisional page carries.
     setBrowsingContextGroup(provisionalPage->browsingContextGroup());
     ASSERT(m_legacyMainFrameProcess->websiteDataStore() == &websiteDataStore());
+
+    if (isBrowsingContextGroupSwitch) {
+        m_openedMainFrameName = { };
+        m_openedByScriptDomain = { };
+    }
 
     // FIXME: Do we really need to disable this logging in ephemeral sessions?
     if (RefPtr logger = m_logger)
@@ -2114,6 +2122,7 @@ void WebPageProxy::close()
 #if PLATFORM(MAC)
     internals().printProcessUseToken = nullptr;
 #endif
+    internals().siteIsolationPageLoadTelemetryTimer.stop();
 
     if (RefPtr activePopupMenu = m_activePopupMenu)
         activePopupMenu->cancelTracking();
@@ -2190,6 +2199,8 @@ void WebPageProxy::close()
     flushPendingDragUpdateCallbacks();
 #endif
     internals().keyEventQueue.clear();
+    m_pendingCrossProcessFocusSearchCount = 0;
+    m_isDeferringKeyEventsForCrossProcessFocusSearch = false;
     flushPendingKeyEventCallbacks();
 #if ENABLE(TOUCH_EVENTS) && !ENABLE(IOS_TOUCH_EVENTS)
     if (m_wheelEventCoalescer)
@@ -3593,12 +3604,24 @@ void WebPageProxy::setControlledByAutomation(bool controlled)
     if (!controlled)
         setResourceCachingDisabledByAutomation(false);
 
+    Ref processPool = configuration().processPool();
+#if ENABLE(WEBDRIVER_BIDI)
+    RefPtr session = processPool->automationSession();
+#endif
+    for (Ref process : borrow(processPool->processes()).get()) {
+        process->forEachWebPage([&](WebPageProxy& page, PageIdentifier pageID) {
+            if (&page != this || page.isClosed())
+                return;
+#if ENABLE(WEBDRIVER_BIDI)
+            if (session)
+                process->setBidiPreloadScripts(pageID, session->preloadScriptsForPage(page), [] { });
+#endif
+            process->send(Messages::WebPage::SetControlledByAutomation(controlled), pageID);
+        });
+    }
+
     if (!hasRunningProcess())
         return;
-
-    forEachWebContentProcess([&](auto& process, auto pageID) {
-        process.send(Messages::WebPage::SetControlledByAutomation(controlled), pageID);
-    });
     protect(protect(websiteDataStore())->networkProcess())->send(Messages::NetworkProcess::SetSessionIsControlledByAutomation(sessionID(), m_controlledByAutomation), 0);
 }
 
@@ -3770,8 +3793,8 @@ void WebPageProxy::setObscuredContentInsets(const WebCore::FloatBoxExtent& obscu
     send(Messages::WebPage::SetObscuredContentInsets(m_internals->obscuredContentInsets));
 #endif
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
-        if (&webProcess == &legacyMainFrameProcess())
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
+        if (&webProcess == &legacyMainFrameProcess() && pageID == webPageIDInMainFrameProcess())
             return;
         webProcess.send(Messages::WebPage::SetObscuredContentInsets(m_internals->obscuredContentInsets), pageID);
     });
@@ -4227,6 +4250,9 @@ void WebPageProxy::dispatchActivityStateChange()
         if (pageClient && pageClient->isViewWindowActive())
             webAuthnCredentialsMessenger->makeActiveConditionalAssertion();
     }
+
+    if (RefPtr webAuthnCredentialsMessenger = m_webAuthnCredentialsMessenger; (changed & ActivityState::IsInWindow) && !isInWindow() && webAuthnCredentialsMessenger)
+        webAuthnCredentialsMessenger->cancelModalRequestIfViewLeftWindow();
 #endif
 
     if (isNowInWindow)
@@ -4241,7 +4267,7 @@ void WebPageProxy::dispatchActivityStateChange()
     m_activityStateChangeWantsSynchronousReply = false;
     m_viewWasEverInWindow |= isNowInWindow;
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     updateMediaCapability();
     updateDisplayCaptureCapability();
 #endif
@@ -4328,7 +4354,7 @@ void WebPageProxy::clearAudibleActivity()
 {
     WEBPAGEPROXY_RELEASE_LOG(ProcessSuspension, "clearAudibleActivity: UIProcess is releasing a foreground assertion because we are no longer playing audio");
     dropAudibleActivity();
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     updateMediaCapability();
 #endif
 }
@@ -4489,7 +4515,7 @@ void WebPageProxy::setNeedsFontAttributes(bool needsFontAttributes)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetNeedsFontAttributes(needsFontAttributes), pageID);
     });
 }
@@ -4631,7 +4657,7 @@ void WebPageProxy::setEditable(bool editable)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetEditable(editable), pageID);
     });
 }
@@ -5946,6 +5972,10 @@ bool WebPageProxy::handleKeyboardEvent(Ref<NativeWebKeyboardEvent>&& event)
 
     // Otherwise, sent from DidReceiveEvent message handler.
     if (internals().keyEventQueue.size() == 1) {
+        if (m_pendingCrossProcessFocusSearchCount) {
+            m_isDeferringKeyEventsForCrossProcessFocusSearch = true;
+            return true;
+        }
         LOG(KeyHandling, " UI process: sent keyEvent from handleKeyboardEvent");
         sendKeyEvent(WTF::move(event));
     }
@@ -7635,6 +7665,8 @@ void WebPageProxy::commitProvisionalPage(IPC::Connection& connection, FrameIdent
     resetStateAfterProcessTermination(ProcessTerminationReason::NavigationSwap);
 
     removeAllMessageReceivers();
+    // Compute before suspendCurrentPageIfPossible() replaces m_browsingContextGroup with a placeholder.
+    bool isBrowsingContextGroupSwitch = provisionalPage->browsingContextGroup().identifier() != m_browsingContextGroup->identifier();
     RefPtr navigation = m_navigationState->navigation(provisionalPage->navigationID());
     bool didSuspendPreviousPage = navigation ? suspendCurrentPageIfPossible(*navigation, *provisionalPage, WTF::move(mainFrameInPreviousProcess)) : false;
 
@@ -7649,6 +7681,7 @@ void WebPageProxy::commitProvisionalPage(IPC::Connection& connection, FrameIdent
         auto topDocumentSyncData = DocumentSyncData::create();
         topDocumentSyncData->documentURL = request.url();
         topDocumentSyncData->documentSecurityOrigin = SecurityOrigin::create(request.url());
+        topDocumentSyncData->lastNavigationWasAppInitiated = m_lastNavigationWasAppInitiated;
         setTopDocumentSyncData(topDocumentSyncData.copyRef());
         protect(legacyMainFrameProcess())->sendWithAsyncReply(Messages::WebPage::LoadDidCommitInAnotherProcess(*oldMainFrameID, provisionalPage->process().coreProcessIdentifier(), std::nullopt, WTF::move(topDocumentSyncData), cacheIdentifiers), [weakThis = WeakPtr { *this }, cacheIdentifiers](DidCacheOutgoingDocument didCache) {
             RefPtr protectedThis = weakThis;
@@ -7695,7 +7728,7 @@ void WebPageProxy::commitProvisionalPage(IPC::Connection& connection, FrameIdent
     // processes the two can't share yet.
     if (preferences->siteIsolationEnabled())
         protect(backForwardCache())->removeEntriesForPageAndBrowsingContextGroup(*this, protect(provisionalPage->browsingContextGroup()));
-    swapToProvisionalPage(provisionalPage.releaseNonNull());
+    swapToProvisionalPage(provisionalPage.releaseNonNull(), isBrowsingContextGroupSwitch);
 
     if (deferredTopDocumentSyncData)
         applyDeferredTopDocumentSyncDataFromCommittedProcess(deferredTopDocumentSyncData.releaseNonNull());
@@ -7989,7 +8022,7 @@ void WebPageProxy::setUserAgent(String&& userAgent, IsCustomUserAgent isCustomUs
 
     if (!hasRunningProcess())
         return;
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::SetUserAgent(m_userAgent), pageID);
         webProcess.send(Messages::WebPage::SetHasCustomUserAgent(m_hasCustomUserAgent), pageID);
     });
@@ -8185,7 +8218,7 @@ void WebPageProxy::setTextZoomFactor(double zoomFactor)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::DidSetTextZoomFactor(m_textZoomFactor), pageID);
     });
 }
@@ -8202,7 +8235,7 @@ void WebPageProxy::setPageZoomFactor(double zoomFactor)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::DidSetPageZoomFactor(m_pageZoomFactor), pageID);
     });
 }
@@ -8341,7 +8374,7 @@ void WebPageProxy::scaleView(double scale)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&] (auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::DidScaleView(scale), pageID);
     });
 }
@@ -8383,7 +8416,7 @@ void WebPageProxy::windowScreenDidChange(PlatformDisplayID displayID)
     // FIXME (rdar://185159815): should we broadcast this to remote frame processes?
     send(Messages::EventDispatcher::PageScreenDidChange(m_webPageID, displayID, nominalFramesPerSecond));
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::WindowScreenDidChange(displayID, nominalFramesPerSecond), pageID);
     });
 #if HAVE(DISPLAY_LINK)
@@ -8451,7 +8484,7 @@ void WebPageProxy::setContentInversion(ContentInversion contentInversion)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([contentInversion](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([contentInversion](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetContentInversion(contentInversion), pageID);
     });
 }
@@ -8856,8 +8889,8 @@ void WebPageProxy::viewScaleFactorDidChange(IPC::Connection& connection, double 
         return;
     m_viewScaleFactor = scaleFactor;
 
-    forEachWebContentProcess([&] (auto& process, auto pageID) {
-        if (&process == &legacyMainFrameProcess())
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
+        if (&process == &legacyMainFrameProcess() && pageID == webPageIDInMainFrameProcess())
             return;
         process.send(Messages::WebPage::DidScaleView(scaleFactor), pageID);
     });
@@ -9786,7 +9819,7 @@ void WebPageProxy::preferencesDidChange()
     // even if nothing changed in UI process, so that overrides get removed.
 
     // Preferences need to be updated during synchronous printing to make "print backgrounds" preference work when toggled from a print dialog checkbox.
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.updateNearSuspendedAssertionPolicy();
 
         std::optional<uint64_t> sharedPreferencesVersion;
@@ -10370,6 +10403,7 @@ void WebPageProxy::didStartProvisionalLoadForFrameShared(Ref<WebProcessProxy>&& 
         if (shouldPrewarmWebProcessOnProvisionalLoad())
             notifyProcessPoolToPrewarm();
         process->didStartProvisionalLoadForMainFrame(url);
+        internals().siteIsolationPageLoadTelemetryTimer.stop();
         if (shouldUpdatePageLoadState)
             pageLoadState->didStartProvisionalLoad(transaction, url, unreachableURL);
         protectedPageClient->didStartProvisionalLoadForMainFrame();
@@ -10628,6 +10662,7 @@ void WebPageProxy::didFailProvisionalLoadForFrameShared(Ref<WebProcessProxy>&& p
     auto transaction = protectedPageLoadState->transaction();
 
     if (frame.isMainFrame()) {
+        internals().siteIsolationPageLoadTelemetryTimer.stop();
         protectedPageLoadState->didFailProvisionalLoad(transaction);
         protectedPageClient->didFailProvisionalLoadForMainFrame();
         if (navigation)
@@ -10801,6 +10836,26 @@ void WebPageProxy::recordFirstPartyVisit(const URL& url)
     protect(dataStore->isolatedSiteStore())->addSite(site, IsolatedSiteStore::Signal::FirstPartyVisit);
 }
 
+void WebPageProxy::reportPossibleLogin(const Site& site, LoginDetectionMethod method)
+{
+    if (site.isEmpty() || !internals().notifiedLoginDetectionSites.add(site).isNewEntry)
+        return;
+
+    protect(websiteDataStore())->didDetectPossibleLogin(site, method);
+}
+
+void WebPageProxy::didDetectPossibleLogin(IPC::Connection& connection, FrameIdentifier frameID, LoginDetectionMethod method)
+{
+    Ref process = WebProcessProxy::fromConnection(connection);
+    MESSAGE_CHECK(process, method == LoginDetectionMethod::Autofill || method == LoginDetectionMethod::Password || method == LoginDetectionMethod::LoginStatus);
+
+    RefPtr frame = WebFrameProxy::webFrame(frameID);
+    if (!frame || frame->page() != this || &frame->process() != process.ptr())
+        return;
+
+    reportPossibleLogin(Site { frame->documentSecurityOriginData() }, method);
+}
+
 void WebPageProxy::didCommitLoadForFrame(IPC::Connection& connection, FrameIdentifier frameID, FrameInfoData&& frameInfo, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedReportedOrigin, ResourceRequest&& request, std::optional<WebCore::NavigationIdentifier> navigationID, String&& mimeType, bool frameHasCustomContentProvider, FrameLoadType frameLoadType, bool hasCertificateInfo, bool usedLegacyTLS, bool wasPrivateRelayed, String&& proxyName, const WebCore::ResourceResponseSource source, bool containsPluginDocument, HasInsecureContent hasInsecureContent, MouseEventPolicy mouseEventPolicy, DocumentSecurityPolicy&& documentSecurityPolicy, IPC::Untrusted<HashSet<WebCore::SecurityOriginData>>&& untrustedCspOriginsThatUpgradeInsecureNavigations, const UserData& userData, RestoredFromBackForwardCache restoredFromBackForwardCache, RefPtr<FrameState>&& redirectReplaceFrameState)
 {
     EXTRACT_FROM_CONNECTION_WITH_MESSAGE_CHECK(cspOriginsThatUpgradeInsecureNavigations, untrustedCspOriginsThatUpgradeInsecureNavigations, ProcessSpeaksForDomain);
@@ -10873,6 +10928,25 @@ void WebPageProxy::didCommitLoadForFrame(IPC::Connection& connection, FrameIdent
     }
 
     if (frame->isMainFrame()) {
+        internals().notifiedLoginDetectionSites.clear();
+
+        if (restoredFromBackForwardCache == RestoredFromBackForwardCache::No) {
+            Vector<URL> redirectChain;
+            auto appendUniqueURL = [&](const URL& url) {
+                if (!url.isEmpty() && (redirectChain.isEmpty() || redirectChain.last() != url))
+                    redirectChain.append(url);
+            };
+            if (navigation) {
+                appendUniqueURL(navigation->originalRequest().url());
+                for (const auto& url : borrow(navigation->redirectChain()))
+                    appendUniqueURL(url);
+            }
+            appendUniqueURL(request.url());
+
+            if (auto requestorSite = internals().oauthFlowDetector.didCommitMainFrameNavigation(redirectChain))
+                reportPossibleLogin(*requestorSite, LoginDetectionMethod::OAuth);
+        }
+
         RegistrableDomain committedDomain { request.url() };
         RegistrableDomain previouslyCommittedDomain { frame->url() };
         // Mirror NetworkStorageSession::didCommitMainFrameNavigation.
@@ -10885,6 +10959,7 @@ void WebPageProxy::didCommitLoadForFrame(IPC::Connection& connection, FrameIdent
     if (redirectReplaceFrameState) {
         MESSAGE_CHECK_BASE(!frame->isMainFrame(), connection);
         MESSAGE_CHECK_BASE(redirectReplaceFrameState->children.isEmpty(), connection);
+        WebBackForwardListFrameItem::setHostingSite(*redirectReplaceFrameState, WebProcessProxy::fromConnection(connection), protect(browsingContextGroup()));
         if (RefPtr currentItem = backForwardList().currentItem())
 #if ENABLE(BACK_FORWARD_LIST_SWIFT)
             backForwardList().replaceFrameStateForChild(&*currentItem, frameID, redirectReplaceFrameState.releaseNonNull());
@@ -11159,7 +11234,7 @@ void WebPageProxy::didCommitLoadForFrame(IPC::Connection& connection, FrameIdent
         m_mediaUsageManager->reset();
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     if (frame->isMainFrame()) {
         resetMediaCapability();
         resetDisplayCaptureCapability();
@@ -11223,6 +11298,24 @@ void WebPageProxy::forEachWebContentProcess(NOESCAPE const Function<void(WebProc
         function(remotePageProxy.process(), remotePageProxy.pageID());
     });
     function(protect(legacyMainFrameProcess()), webPageIDInMainFrameProcess());
+}
+
+void WebPageProxy::forEachWebContentProcessIncludingProvisionalPage(NOESCAPE const Function<void(WebProcessProxy&, PageIdentifier)>& function)
+{
+    RefPtr provisionalPage = m_provisionalPage;
+    bool visitedProvisionalPage = false;
+    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+        // A provisional page whose load failed under site isolation can already be one of the remote pages.
+        visitedProvisionalPage |= provisionalPage && provisionalPage->webPageID() == pageID;
+        function(webProcess, pageID);
+    });
+    if (!provisionalPage)
+        return;
+
+    if (!visitedProvisionalPage)
+        function(protect(provisionalPage->process()), provisionalPage->webPageID());
+    if (RefPtr takenRemotePage = provisionalPage->takenRemotePage())
+        function(takenRemotePage->process(), takenRemotePage->pageID());
 }
 
 void WebPageProxy::addDomainWithPageLevelStorageAccess(const RegistrableDomain& topLevelDomain, const RegistrableDomain& resourceDomain)
@@ -11795,6 +11888,7 @@ void WebPageProxy::didFinishLoadForFrame(IPC::Connection& connection, FrameIdent
     }
 
     if (isMainFrame) {
+        scheduleSiteIsolationPageLoadTelemetry(*frame);
         protectedPageClient->didFinishNavigation(navigation.get());
 
         if (navigation)
@@ -11875,6 +11969,7 @@ void WebPageProxy::didFailLoadForFrame(IPC::Connection& connection, FrameIdentif
     }
 
     if (isMainFrame) {
+        internals().siteIsolationPageLoadTelemetryTimer.stop();
         protectedPageClient->didFailNavigation(navigation.get());
         if (navigation)
             navigation->setClientNavigationActivity({ });
@@ -12930,15 +13025,15 @@ void WebPageProxy::decidePolicyForNewWindowAction(IPC::Connection& connection, N
         m_navigationClient->decidePolicyForNavigationAction(*this, navigationAction.get(), WTF::move(listener));
 }
 
-void WebPageProxy::decidePolicyForResponse(IPC::Connection& connection, FrameInfoData&& frameInfo, std::optional<WebCore::NavigationIdentifier> navigationID, const ResourceResponse& response, const ResourceRequest& request, bool canShowMIMEType, String&& downloadAttribute, bool isShowingInitialAboutBlank, WebCore::CrossOriginOpenerPolicyValue activeDocumentCOOPValue, CompletionHandler<void(PolicyDecision&&)>&& completionHandler)
+void WebPageProxy::decidePolicyForResponse(IPC::Connection& connection, FrameInfoData&& frameInfo, std::optional<WebCore::NavigationIdentifier> navigationID, const ResourceResponse& response, const ResourceRequest& request, bool canShowMIMEType, String&& downloadAttribute, CompletionHandler<void(PolicyDecision&&)>&& completionHandler)
 {
     RefPtr frame = WebFrameProxy::webFrame(frameInfo.frameID);
     if (!frame)
         return completionHandler({ });
-    decidePolicyForResponseShared(WebProcessProxy::fromConnection(connection), m_webPageID, WTF::move(frameInfo), navigationID, response, request, canShowMIMEType, WTF::move(downloadAttribute), isShowingInitialAboutBlank, activeDocumentCOOPValue, WTF::move(completionHandler));
+    decidePolicyForResponseShared(WebProcessProxy::fromConnection(connection), m_webPageID, WTF::move(frameInfo), navigationID, response, request, canShowMIMEType, WTF::move(downloadAttribute), WTF::move(completionHandler));
 }
 
-void WebPageProxy::decidePolicyForResponseShared(Ref<WebProcessProxy>&& process, PageIdentifier webPageID, FrameInfoData&& frameInfo, std::optional<WebCore::NavigationIdentifier> navigationID, const ResourceResponse& response, const ResourceRequest& request, bool canShowMIMEType, String&& downloadAttribute, bool isShowingInitialAboutBlank, WebCore::CrossOriginOpenerPolicyValue activeDocumentCOOPValue, CompletionHandler<void(PolicyDecision&&)>&& completionHandler)
+void WebPageProxy::decidePolicyForResponseShared(Ref<WebProcessProxy>&& process, PageIdentifier webPageID, FrameInfoData&& frameInfo, std::optional<WebCore::NavigationIdentifier> navigationID, const ResourceResponse& response, const ResourceRequest& request, bool canShowMIMEType, String&& downloadAttribute, CompletionHandler<void(PolicyDecision&&)>&& completionHandler)
 {
     RefPtr protectedPageClient { pageClient() };
 
@@ -12948,13 +13043,6 @@ void WebPageProxy::decidePolicyForResponseShared(Ref<WebProcessProxy>&& process,
     MESSAGE_CHECK_URL_COMPLETION(process, request.url(), completionHandler({ }));
     MESSAGE_CHECK_URL_COMPLETION(process, response.url(), completionHandler({ }));
     RefPtr navigation = navigationID ? m_navigationState->navigation(*navigationID) : nullptr;
-
-    // COOP only applies to top-level browsing contexts.
-    if (frame->isMainFrame() && coopValuesRequireBrowsingContextGroupSwitch(isShowingInitialAboutBlank ? WebCore::IsInitialAboutBlank::Yes : WebCore::IsInitialAboutBlank::No, activeDocumentCOOPValue, frame->documentSecurityOriginData().securityOrigin().get(), obtainCrossOriginOpenerPolicy(response, protect(preferences())->credentiallessSupport()).value, SecurityOrigin::create(response.url()).get())) {
-        mainFrame()->disownOpener();
-        m_openedMainFrameName = { };
-        m_openedByScriptDomain = { };
-    }
 
     Ref navigationResponse = API::NavigationResponse::create(API::FrameInfo::create(FrameInfoData { frameInfo }).get(), request, response, canShowMIMEType, WTF::move(downloadAttribute), navigation.get());
 
@@ -13298,9 +13386,6 @@ void WebPageProxy::triggerBrowsingContextGroupSwitchForNavigation(WebCore::Navig
 
     // Adopted in swapToProvisionalPage(), so a navigation that does not commit leaves the page's group alone.
     Ref browsingContextGroupForSwap = BrowsingContextGroup::create(crossOriginMode, dataStore, processLoadingNavigation->lockdownMode(), processLoadingNavigation->enhancedSecurity());
-
-    m_openedMainFrameName = { };
-    m_openedByScriptDomain = { };
 
     RefPtr provisionalPage = m_provisionalPage;
     auto lockdownMode = processLoadingNavigation->lockdownMode();
@@ -13672,6 +13757,11 @@ void WebPageProxy::createNewPage(IPC::Connection& connection, WindowFeatures&& w
 
         newPage->setOpenedByDOM();
 
+        if (!wantsNoOpener && mainFrameURL.protocolIs("https"_s)) {
+            if (Site openerSite { mainFrameURL }; !openerSite.isEmpty())
+                newPage->internals().oauthFlowDetector.didOpenAsPopup(*this, openerSite);
+        }
+
         if (openerAppInitiatedState)
             newPage->m_lastNavigationWasAppInitiated = *openerAppInitiatedState;
         RefPtr openedMainFrame = newPage->m_mainFrame ? newPage->m_mainFrame->opener() : nullptr;
@@ -13980,6 +14070,9 @@ void WebPageProxy::closePage(IPC::Connection& connection)
         send(Messages::WebPage::CloseFromRemoteFrame());
         return;
     }
+
+    if (auto requestorSite = internals().oauthFlowDetector.didClosePopupByScript())
+        reportPossibleLogin(*requestorSite, LoginDetectionMethod::OAuth);
 
     askClientToClose();
 }
@@ -14813,7 +14906,7 @@ void WebPageProxy::setMediaVolume(float volume)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::SetMediaVolume(volume), pageID);
     });
 }
@@ -14957,7 +15050,7 @@ void WebPageProxy::applyMutedState(WebCore::MediaProducerMutedStateFlags state, 
     });
 
     auto aggregator = CallbackAggregator::create(WTF::move(completionHandler));
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.sendWithAsyncReply(Messages::WebPage::SetMuted(newState), [aggregator] { }, pageID);
     });
 
@@ -15123,7 +15216,7 @@ void WebPageProxy::setMayStartMediaWhenInWindow(bool mayStartMedia)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetMayStartMediaWhenInWindow(mayStartMedia), pageID);
     });
 }
@@ -16718,9 +16811,13 @@ void WebPageProxy::keyEventHandlingCompleted(bool handled)
 
     bool canProcessMoreKeyEvents = !internals().keyEventQueue.isEmpty();
     if (canProcessMoreKeyEvents && m_mainFrame) {
-        Ref nextEvent = internals().keyEventQueue.first();
-        LOG(KeyHandling, " UI process: sent keyEvent from keyEventHandlingCompleted");
-        sendKeyEvent(WTF::move(nextEvent));
+        if (m_pendingCrossProcessFocusSearchCount)
+            m_isDeferringKeyEventsForCrossProcessFocusSearch = true;
+        else {
+            Ref nextEvent = internals().keyEventQueue.first();
+            LOG(KeyHandling, " UI process: sent keyEvent from keyEventHandlingCompleted");
+            sendKeyEvent(WTF::move(nextEvent));
+        }
     }
 
     // The call to doneWithKeyEvent may close this WebPage.
@@ -16936,6 +17033,83 @@ void WebPageProxy::logDiagnosticMessageWithDomainFromWebProcess(IPC::Connection&
     logDiagnosticMessageWithDomain(message, domain);
 }
 
+void WebPageProxy::setSiteIsolationPageLoadTelemetryDelayForTesting(Seconds delay)
+{
+    internals().siteIsolationPageLoadTelemetryDelayForTesting = delay;
+}
+
+bool WebPageProxy::isSiteIsolationPageLoadTelemetryScheduledForTesting() const
+{
+    return internals().siteIsolationPageLoadTelemetryTimer.isActive();
+}
+
+void WebPageProxy::scheduleSiteIsolationPageLoadTelemetry(WebFrameProxy& mainFrame)
+{
+    internals().siteIsolationPageLoadTelemetryTimer.stop();
+
+    if (!isAlwaysOnLoggingAllowed() || !diagnosticLoggingClient() || !protect(preferences())->diagnosticLoggingEnabled())
+        return;
+
+    if (!mainFrame.url().protocolIsInHTTPFamily())
+        return;
+
+    static constexpr Seconds defaultSiteIsolationPageLoadTelemetryDelay { 10_s };
+    auto delay = internals().siteIsolationPageLoadTelemetryDelayForTesting.value_or(defaultSiteIsolationPageLoadTelemetryDelay);
+    internals().siteIsolationPageLoadTelemetryTimer.startOneShot(delay);
+}
+
+void WebPageProxy::logSiteIsolationPageLoadTelemetry()
+{
+    if (!hasRunningProcess() || !m_mainFrame || !isAlwaysOnLoggingAllowed() || !diagnosticLoggingClient())
+        return;
+
+    Ref preferences = this->preferences();
+    if (!preferences->diagnosticLoggingEnabled())
+        return;
+
+    if (!m_mainFrame->url().protocolIsInHTTPFamily())
+        return;
+
+    HashSet<WebCore::Site> distinctSites;
+    HashSet<WebCore::Site> sharedProcessSites;
+    HashSet<Ref<WebProcessProxy>> processes;
+
+    for (RefPtr frame = m_mainFrame; frame; frame = frame->traverseNext().frame) {
+        WebCore::Site site { frame->documentSecurityOriginData() };
+        if (site.isEmpty())
+            site = WebCore::Site { frame->url() };
+
+        Ref process = frame->process();
+        bool isProcessRunning = !process->wasTerminated();
+        if (isProcessRunning)
+            processes.add(process);
+
+        if (!site.isEmpty()) {
+            distinctSites.add(site);
+            if (isProcessRunning && frame->frameProcess().isSharedProcess())
+                sharedProcessSites.add(site);
+        }
+    }
+
+    enum class SiteIsolationMode : uint64_t {
+        Off = 0,
+        SharedProcess = 1,
+        Full = 2,
+    };
+
+    SiteIsolationMode mode = SiteIsolationMode::Off;
+    if (preferences->siteIsolationEnabled() && !preferences->usesSingleWebProcess())
+        mode = preferences->siteIsolationSharedProcessEnabled() ? SiteIsolationMode::SharedProcess : SiteIsolationMode::Full;
+
+    WebCore::DiagnosticLoggingDictionary dictionary;
+    dictionary.set("distinctSiteCount"_s, static_cast<uint64_t>(distinctSites.size()));
+    dictionary.set("sharedProcessSiteCount"_s, static_cast<uint64_t>(sharedProcessSites.size()));
+    dictionary.set("totalProcessCount"_s, static_cast<uint64_t>(processes.size()));
+    dictionary.set("siteIsolationMode"_s, static_cast<uint64_t>(mode));
+
+    logDiagnosticMessageWithValueDictionary(DiagnosticLoggingKeys::siteIsolationPageLoadKey(), emptyString(), WTF::move(dictionary), ShouldSample::No);
+}
+
 void WebPageProxy::logScrollingEvent(uint32_t eventType, MonotonicTime timestamp, uint64_t data)
 {
     PerformanceLoggingClient::ScrollingEvent event = static_cast<PerformanceLoggingClient::ScrollingEvent>(eventType);
@@ -16973,6 +17147,32 @@ void WebPageProxy::resetFocusedFrameIfInProcess(const WebProcessProxy& process)
             return;
         webProcess.send(Messages::WebPage::FocusedFrameProcessDidTerminate(frameID), pageID);
     });
+}
+
+void WebPageProxy::crossProcessFocusSearchWillStart()
+{
+    ++m_pendingCrossProcessFocusSearchCount;
+}
+
+void WebPageProxy::crossProcessFocusSearchDidFinish(WebFrameProxy* frameToFocus)
+{
+    if (frameToFocus && frameToFocus->page() == this) {
+        m_focusedFrame = frameToFocus;
+        if (RefPtr parentFrame = frameToFocus->parentFrame()) {
+            Ref parentProcess = parentFrame->process();
+            if (parentProcess->hasConnection())
+                broadcastFocusedFrameToOtherProcesses(protect(parentProcess->connection()), frameToFocus->frameID());
+        }
+    }
+
+    if (!m_pendingCrossProcessFocusSearchCount || --m_pendingCrossProcessFocusSearchCount)
+        return;
+
+    if (!std::exchange(m_isDeferringKeyEventsForCrossProcessFocusSearch, false) || internals().keyEventQueue.isEmpty() || !m_mainFrame)
+        return;
+
+    Ref nextEvent = internals().keyEventQueue.first();
+    sendKeyEvent(WTF::move(nextEvent));
 }
 
 void WebPageProxy::focusedFrameChanged(IPC::Connection& connection, std::optional<FrameIdentifier>&& frameID)
@@ -17567,7 +17767,7 @@ void WebPageProxy::resetState(ResetStateReason resetStateReason)
     m_advancedPrivacyProtectionsPolicies = { };
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     setMediaCapability(nullptr);
 #endif
 
@@ -17615,6 +17815,7 @@ void WebPageProxy::resetStateAfterProcessExited(ProcessTerminationReason termina
     internals().visiblePageToken = nullptr;
     internals().pageAllowedToRunInTheBackgroundActivityDueToTitleChanges = nullptr;
     internals().pageAllowedToRunInTheBackgroundActivityDueToNotifications = nullptr;
+    internals().siteIsolationPageLoadTelemetryTimer.stop();
 
     m_areActiveDOMObjectsAndAnimationsSuspended = false;
     m_isServiceWorkerPage = false;
@@ -17625,6 +17826,7 @@ void WebPageProxy::resetStateAfterProcessExited(ProcessTerminationReason termina
     m_hasActiveAnimatedScroll = false;
     m_registeredForFullSpeedUpdates = false;
     internals().sleepDisablers.clear();
+    internals().notifiedLoginDetectionSites.clear();
 
     internals().editorState = EditorState();
     internals().cachedFontAttributesAtSelectionStart.reset();
@@ -17671,6 +17873,8 @@ void WebPageProxy::resetStateAfterProcessExited(ProcessTerminationReason termina
     flushPendingDragUpdateCallbacks();
 #endif
     internals().keyEventQueue.clear();
+    m_pendingCrossProcessFocusSearchCount = 0;
+    m_isDeferringKeyEventsForCrossProcessFocusSearch = false;
     flushPendingKeyEventCallbacks();
     if (m_wheelEventCoalescer)
         m_wheelEventCoalescer->clear();
@@ -17871,6 +18075,11 @@ WebPageCreationParameters WebPageProxy::creationParameters(WebProcessProxy& proc
         parameters.scrollbarOverlayStyle = std::nullopt;
     parameters.backgroundExtendsBeyondPage = m_backgroundExtendsBeyondPage;
     parameters.controlledByAutomation = m_controlledByAutomation;
+#if ENABLE(WEBDRIVER_BIDI)
+    // A restored WebPage needs a new empty list if it lost automation control while suspended.
+    if (RefPtr session = configuration().processPool().automationSession())
+        parameters.bidiPreloadScripts = session->preloadScriptsForPage(*this);
+#endif
     parameters.networkInterception = internals().networkInterception;
     parameters.resourceCachingDisabledByAutomation = m_resourceCachingDisabledByAutomation;
     parameters.isProcessSwap = isProcessSwap;
@@ -19458,7 +19667,7 @@ void WebPageProxy::setCanRunModal(bool canRunModal)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetCanRunModal(m_canRunModal), pageID);
     });
 }
@@ -20021,7 +20230,7 @@ void WebPageProxy::setOverlayScrollbarStyle(std::optional<WebCore::ScrollbarOver
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::SetScrollbarOverlayStyle(scrollbarStyle), pageID);
     });
 }
@@ -20553,7 +20762,7 @@ void WebPageProxy::updatePlayingMediaDidChange(CanDelayNotification canDelayNoti
     if ((oldState.containsAny(MediaProducerMediaState::HasAudioOrVideo)) != (internals().mediaState.containsAny(MediaProducerMediaState::HasAudioOrVideo)))
         videoControlsManagerDidChange();
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     updateMediaCapability();
 #endif
 
@@ -20626,7 +20835,7 @@ void WebPageProxy::updateReportedMediaCaptureState()
             pageClient->systemAudioCaptureChanged();
     }
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     updateDisplayCaptureCapability();
 #endif
 }
@@ -21286,7 +21495,7 @@ void WebPageProxy::setUseColorAppearance(bool useDarkAppearance, bool useElevate
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& webProcess, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& webProcess, auto pageID) {
         webProcess.send(Messages::WebPage::SetUseColorAppearance(useDarkAppearance, useElevatedUserInterfaceLevel), pageID);
     });
 }
@@ -21339,14 +21548,14 @@ void WebPageProxy::requestAttachmentIcon(IPC::Connection& connection, const Atta
             icon = iconForDirectory(fileWrapper, request.size);
         });
         if (icon)
-            return completionHandler({ WTF::move(icon), request.size });
+            return completionHandler({ .icon = WTF::move(icon), .size = request.size });
     }
 #endif // PLATFORM(MAC)
 
 #if PLATFORM(COCOA)
     iconForAttachment(request, WTF::move(completionHandler));
 #else
-    completionHandler({ nullptr, request.size });
+    completionHandler({ .size = request.size });
 #endif
 }
 
@@ -22089,7 +22298,7 @@ std::optional<RegistrableDomain> WebPageProxy::unpartitionedStorageSiteForNaviga
 void WebPageProxy::setOverriddenMediaType(const String& mediaType)
 {
     m_overriddenMediaType = mediaType;
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetOverriddenMediaType(mediaType), pageID);
     });
 }
@@ -22225,7 +22434,7 @@ void WebPageProxy::gpuProcessDidFinishLaunching()
 {
     if (RefPtr pageClient = this->pageClient())
         pageClient->gpuProcessDidFinishLaunching();
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     if (RefPtr mediaCapability = this->mediaCapability()) {
         WEBPAGEPROXY_RELEASE_LOG(ProcessCapabilities, "gpuProcessDidFinishLaunching[envID=%" PUBLIC_LOG_STRING "]: updating media capability", makeUTF8CString(mediaCapability->environmentIdentifier()));
         updateMediaCapability();
@@ -23323,6 +23532,12 @@ void WebPageProxy::postMessageToRemote(IPC::Connection& connection, WebCore::Fra
         // FIXME: A frame's process never learns of sandbox attribute changes made by a cross-process parent,
         // so it can commit a real origin where the UI process expects an opaque one.
         MESSAGE_CHECK_BASE(expectedSourceOrigin.isOpaque(), connection);
+        return;
+    }
+
+    // Not a MESSAGE_CHECK: FrameProcess::site() isn't updated for every same-process load, such as alternate HTML.
+    if (!protect(sourceFrame->frameProcess())->isAllowedToClaimOrigin(sourceOrigin)) {
+        WEBPAGEPROXY_RELEASE_LOG_ERROR(SiteIsolation, "postMessageToRemote: Dropping a message from frame %" PRIu64 " whose source origin is outside its process's site", source.toUInt64());
         return;
     }
 

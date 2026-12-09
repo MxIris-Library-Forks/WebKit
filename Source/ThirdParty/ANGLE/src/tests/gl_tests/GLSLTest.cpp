@@ -545,7 +545,46 @@ class GLSLTest_ClampPointSize : public GLSLTest
 {};
 
 class GLSLTest_ES3 : public GLSLTest
-{};
+{
+  protected:
+    // Draws with a fragment shader that runs |statements|, which set the bool ok, and checks that
+    // it outputs green, which it does if ok is true. For the tests of the shift operators with the
+    // operand types that GLSL ES 3.00 section 5.9 allows: the shift amount can be signed or
+    // unsigned, whatever the signedness of the shifted value, and a scalar when the shifted value
+    // is a vector.
+    void testShiftStatements(const char *statements)
+    {
+        std::stringstream fs;
+        fs << R"(#version 300 es
+precision highp float;
+precision highp int;
+uniform int i;
+uniform int amount;
+uniform uint u;
+uniform ivec4 iv;
+uniform uvec4 uv;
+uniform ivec4 amounts;
+out vec4 color;
+void main()
+{
+    bool ok = true;
+)" << statements
+           << R"(
+    color = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+        ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), fs.str().c_str());
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "i"), 3);
+        glUniform1i(glGetUniformLocation(program, "amount"), 2);
+        glUniform1ui(glGetUniformLocation(program, "u"), 0x80000001u);
+        glUniform4i(glGetUniformLocation(program, "iv"), -8, -1, 3, 4);
+        glUniform4ui(glGetUniformLocation(program, "uv"), 1u, 2u, 0x80000000u, 3u);
+        glUniform4i(glGetUniformLocation(program, "amounts"), 0, 1, 3, 31);
+        drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+        EXPECT_GL_NO_ERROR();
+        EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green) << statements;
+    }
+};
 
 // Tests that screen-space derivatives are correct along the edge that two triangles of one draw
 // share. Some drivers skip the helper invocations of a 2x2 quad that the other triangle covers,
@@ -11066,6 +11105,50 @@ void main()
     ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
     drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
     EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+}
+
+// Test switch/case without default, both when a case matches and when none does.
+TEST_P(GLSLTest_ES3, SwitchWithoutDefault)
+{
+    constexpr char kFS[] = R"(#version 300 es
+
+precision highp float;
+out vec4 my_FragColor;
+
+uniform int u_value;
+
+void main()
+{
+    my_FragColor = vec4(0, 0, 1, 1);
+    switch (u_value)
+    {
+        case 0:
+            my_FragColor = vec4(1, 0, 0, 1);
+            break;
+        case 1:
+            my_FragColor = vec4(0, 1, 0, 1);
+            break;
+    }
+})";
+
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+    glUseProgram(program);
+    GLint valueLocation = glGetUniformLocation(program, "u_value");
+    ASSERT_NE(-1, valueLocation);
+
+    glUniform1i(valueLocation, 0);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+
+    glUniform1i(valueLocation, 1);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+
+    // No case matches, so the color written before the switch remains.
+    glUniform1i(valueLocation, 2);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::blue);
+    ASSERT_GL_NO_ERROR();
 }
 
 // Test that a switch statement with an empty block inside as a final statement compiles.
@@ -26756,6 +26839,86 @@ void main() {
     ASSERT_GL_NO_ERROR();
 }
 
+// Test shifts of int and uint by int amounts.
+TEST_P(GLSLTest_ES3, ScalarBySignedAmount)
+{
+    testShiftStatements(R"(
+    ok = ok && (i << amount) == 12;
+    ok = ok && (iv.x >> amount) == -2;
+    ok = ok && (u << amount) == 4u;
+    ok = ok && (u >> amount) == 0x20000000u;
+    ok = ok && (u >> i) == 0x10000000u;)");
+}
+
+// Test shifts of ivec and uvec by int and uint amounts.
+TEST_P(GLSLTest_ES3, VectorByScalarAmount)
+{
+    testShiftStatements(R"(
+    ok = ok && (iv << amount) == ivec4(-32, -4, 12, 16);
+    ok = ok && (uv >> amount) == uvec4(0u, 0u, 0x20000000u, 0u);
+    ok = ok && (iv >> uint(amount)) == ivec4(-2, -1, 0, 1);
+    ok = ok && (uv << uint(i - amount)) == uvec4(2u, 4u, 0u, 6u);)");
+}
+
+// Test shifts of ivec and uvec by ivec and uvec amounts.
+TEST_P(GLSLTest_ES3, VectorByVectorAmount)
+{
+    testShiftStatements(R"(
+    ok = ok && (uv << amounts) == uvec4(1u, 4u, 0u, 0x80000000u);
+    ok = ok && (iv >> amounts) == ivec4(-8, -1, 0, 0);
+    ok = ok && (iv << uvec4(amounts.xyz, 0)) == ivec4(-8, -2, 24, 4);)");
+}
+
+// Test the shift assignments by signed amounts, as statements and in expressions.
+TEST_P(GLSLTest_ES3, AssignBySignedAmount)
+{
+    testShiftStatements(R"(
+    int r0 = i;
+    r0 <<= amount;
+    ok = ok && r0 == 12;
+    ivec4 r1 = iv;
+    r1 >>= amount;
+    ok = ok && r1 == ivec4(-2, -1, 0, 1);
+    uvec4 r2 = uv;
+    r2 <<= amounts;
+    ok = ok && r2 == uvec4(1u, 4u, 0u, 0x80000000u);
+    uint r3 = u;
+    r3 >>= amount;
+    ok = ok && r3 == 0x20000000u;
+    int r4 = i;
+    int s4 = (r4 <<= amount) + 1;
+    ok = ok && r4 == 12 && s4 == 13;
+    uvec4 r5 = uv;
+    uvec4 s5 = (r5 >>= amount) + 1u;
+    ok = ok && r5 == uvec4(0u, 0u, 0x20000000u, 0u) && s5 == uvec4(1u, 1u, 0x20000001u, 1u);)");
+}
+
+// Test shifts by constant signed amounts.
+TEST_P(GLSLTest_ES3, ConstantSignedAmount)
+{
+    testShiftStatements(R"(
+    ok = ok && (i << 2) == 12;
+    ok = ok && (u >> 1) == 0x40000000u;
+    ok = ok && (iv >> ivec4(0, 1, 2, 3)) == ivec4(-8, -1, 0, 0);
+    ok = ok && (uv << 1) == uvec4(2u, 4u, 0u, 6u);
+    int r0 = i;
+    r0 <<= 1;
+    ok = ok && r0 == 6;)");
+}
+
+// Test shifts by constant amounts that are out of range. The results are undefined, so this only
+// tests that the shader compiles and runs.
+TEST_P(GLSLTest_ES3, ConstantAmountOutOfRange)
+{
+    testShiftStatements(R"(
+    int r0 = i << 32;
+    uint r1 = u >> 33u;
+    ivec4 r2 = iv << ivec4(0, 1, 32, -1);
+    uvec4 r3 = uv;
+    r3 >>= -1;
+    ok = ok || (r0 + int(r1) + r2.x + int(r3.x)) == 0;)");
+}
+
 // Test that inactive fragment inout variable compiles fine, with inout locations start from
 // non-zero
 TEST_P(GLSLTest_ES31, InactiveFragmentInout)
@@ -30020,7 +30183,8 @@ ANGLE_INSTANTIATE_TEST_ES3_AND(
     ES3_VULKAN().disable(Feature::SupportsSPIRV14),
     ES3_VULKAN().enable(Feature::EmulatedPrerotation90),
     ES3_VULKAN().enable(Feature::EmulatedPrerotation180),
-    ES3_VULKAN().enable(Feature::EmulatedPrerotation270));
+    ES3_VULKAN().enable(Feature::EmulatedPrerotation270),
+    ES3_WEBGPU());
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GLSLMaxVaryingDerivativesTest_ES3);
 ANGLE_INSTANTIATE_TEST_ES3_AND(

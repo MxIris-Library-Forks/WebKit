@@ -61,6 +61,7 @@
 #include "LibWebRTCProvider.h"
 #include "LoadParameters.h"
 #include "Logging.h"
+#include "LoginDetectionMethod.h"
 #include "MediaKeySystemPermissionRequestManager.h"
 #include "MediaPlaybackState.h"
 #include "MessageSenderInlines.h"
@@ -656,6 +657,9 @@ static RefPtr<Frame> frameFromIdentifier(std::optional<FrameIdentifier> identifi
 WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
     : m_internals(makeUniqueRef<Internals>())
     , m_identifier(pageID)
+#if ENABLE(WEBDRIVER_BIDI)
+    , m_bidiPreloadScripts(WTF::move(parameters.bidiPreloadScripts))
+#endif
     , m_viewSize(parameters.viewSize)
     , m_drawingArea(DrawingArea::create(*this, parameters))
     , m_webPageTesting(WebPageTesting::create(*this))
@@ -1765,7 +1769,7 @@ void WebPage::gpuProcessConnectionDidBecomeAvailable(GPUProcessConnection& gpuPr
     gpuProcessConnection.createVisibilityPropagationContextForPage(*this);
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     if (!mediaPlaybackEnvironment().isEmpty())
         gpuProcessConnection.setMediaPlaybackEnvironment(identifier(), mediaPlaybackEnvironment());
 
@@ -1851,6 +1855,10 @@ static void addRootFramesToNewDrawingArea(WebFrame& frame, DrawingArea& drawingA
 void WebPage::reinitializeWebPage(WebPageCreationParameters&& parameters)
 {
     ASSERT(m_drawingArea);
+
+#if ENABLE(WEBDRIVER_BIDI)
+    setBidiPreloadScripts(WTF::move(parameters.bidiPreloadScripts));
+#endif
 
     setSize(parameters.viewSize);
     m_shouldDispatchFakeMouseMoveEvents = parameters.shouldDispatchFakeMouseMoveEvents;
@@ -2000,7 +2008,7 @@ WebPage::~WebPage()
     for (auto& completionHandler : std::exchange(m_markLayersAsVolatileCompletionHandlers, { }))
         completionHandler(false);
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     setMediaPlaybackEnvironment({ });
     setDisplayCaptureEnvironment({ });
 #endif
@@ -3048,13 +3056,9 @@ void WebPage::stopLoadingInRootFrames(AbortOngoingNavigation abortOngoingNavigat
 
 void WebPage::stopLoadingDueToProcessSwap(WebCore::NavigationIdentifier navigationID)
 {
-    RefPtr localMainFrame = m_page->localMainFrame();
-    RefPtr documentLoader = localMainFrame ? localMainFrame->loader().provisionalDocumentLoader() : nullptr;
-    if (!documentLoader || documentLoader->navigationID() != navigationID)
-        return;
-
     SetForScope isStoppingLoadingDueToProcessSwap(m_isStoppingLoadingDueToProcessSwap, true);
-    stopLoadingInRootFrames(AbortOngoingNavigation::No);
+    if (m_mainFrame->cancelProvisionalLoadDueToProcessSwap(navigationID))
+        stopLoadingInRootFrames(AbortOngoingNavigation::No);
 }
 
 void WebPage::keepBlobURLAliveForNewWindowNavigation(URL&& blobURL, std::optional<SecurityOriginData>&& topOrigin)
@@ -3121,8 +3125,8 @@ void WebPage::goToBackForwardItem(GoToBackForwardItemParameters&& parameters, Co
     m_sandboxExtensionTracker.beginLoad(WTF::move(parameters.sandboxExtensionHandle));
 
     m_lastNavigationWasAppInitiated = parameters.lastNavigationWasAppInitiated;
-    if (auto* localMainFrame = corePage()->localMainFrame()) {
-        if (auto* documentLoader = localMainFrame->loader().documentLoader())
+    if (RefPtr localMainFrame = corePage()->localMainFrame()) {
+        if (RefPtr documentLoader = localMainFrame->loader().documentLoader())
             documentLoader->setLastNavigationWasAppInitiated(parameters.lastNavigationWasAppInitiated);
     }
 
@@ -4992,6 +4996,20 @@ void WebPage::setControlledByAutomation(bool controlled)
 {
     m_page->setControlledByAutomation(controlled);
 }
+
+#if ENABLE(WEBDRIVER_BIDI)
+void WebPage::setBidiPreloadScripts(BidiPreloadScripts&& scripts)
+{
+    if (scripts.revision > m_bidiPreloadScripts.revision)
+        m_bidiPreloadScripts = WTF::move(scripts);
+}
+
+void WebPage::clearBidiPreloadScripts(const String& sessionIdentifier)
+{
+    if (m_bidiPreloadScripts.sessionIdentifier == sessionIdentifier)
+        m_bidiPreloadScripts.functionDeclarations.clear();
+}
+#endif
 
 void WebPage::setNetworkInterception(Inspector::NetworkInterception&& configuration, CompletionHandler<void()>&& completionHandler)
 {
@@ -9889,13 +9907,31 @@ void WebPage::requestStorageAccess(RegistrableDomain&& subFrameDomain, Registrab
     });
 }
 
-void WebPage::setLoginStatus(RegistrableDomain&& domain, IsLoggedIn loggedInStatus, CompletionHandler<void()>&& completionHandler)
+void WebPage::setLoginStatus(WebCore::LocalFrame& frame, RegistrableDomain&& domain, IsLoggedIn loggedInStatus, CompletionHandler<void()>&& completionHandler)
 {
     RefPtr page = corePage();
     if (!page)
         return completionHandler();
+    if (loggedInStatus == IsLoggedIn::LoggedIn)
+        didDetectPossibleLogin(frame, LoginDetectionMethod::LoginStatus);
     auto lastAuthentication = page->lastAuthentication() ? std::optional(*page->lastAuthentication()) : std::nullopt;
     protect(WebProcess::singleton().ensureNetworkProcessConnection().connection())->sendWithAsyncReply(Messages::NetworkConnectionToWebProcess::SetLoginStatus(WTF::move(domain), loggedInStatus, lastAuthentication), WTF::move(completionHandler));
+}
+
+void WebPage::didDetectPossibleLogin(WebCore::LocalFrame& frame, LoginDetectionMethod method)
+{
+    RefPtr document = frame.document();
+    if (!document)
+        return;
+
+    RefPtr webFrame = WebFrame::fromCoreFrame(frame);
+    if (!webFrame)
+        return;
+
+    if (!m_notifiedLoginDetectionDocuments.add(*document).isNewEntry)
+        return;
+
+    send(Messages::WebPageProxy::DidDetectPossibleLogin(webFrame->frameID(), method));
 }
 
 void WebPage::isLoggedIn(RegistrableDomain&& domain, CompletionHandler<void(bool)>&& completionHandler)

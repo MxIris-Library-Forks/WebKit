@@ -31,7 +31,18 @@ namespace WebCore {
 
 class Element;
 class RenderElement;
+class RenderImage;
+class RenderMathMLFraction;
+class RenderMathMLMenclose;
+class RenderMathMLPadded;
+class RenderMathMLScripts;
+class RenderMathMLSpace;
+class RenderMathMLUnderOver;
+class RenderMeter;
+class RenderProgress;
 class RenderTableCell;
+class RenderTableCol;
+class RenderTextControlMultiLine;
 
 // Transfers element state that renderers depend on from the DOM to the render tree. Renderers don't read the DOM.
 class RenderTreeUpdater::ElementState {
@@ -39,7 +50,20 @@ public:
     static void update(const Element&, RenderElement&);
 
 private:
+    static void updateTextArea(const Element&, RenderTextControlMultiLine&);
+#if ENABLE(MATHML)
+    static void updateMathMLSpace(const Element&, RenderMathMLSpace&);
+    static void updateMathMLPadded(const Element&, RenderMathMLPadded&);
+    static void updateMathMLFraction(const Element&, RenderMathMLFraction&);
+    static void updateMathMLScripts(const Element&, RenderMathMLScripts&);
+    static void updateMathMLUnderOver(const Element&, RenderMathMLUnderOver&);
+    static void updateMathMLMenclose(const Element&, RenderMathMLMenclose&);
+#endif
+    static void updateImage(const Element&, RenderImage&);
+    static void updateMeter(const Element&, RenderMeter&);
+    static void updateProgress(const Element&, RenderProgress&);
     static void updateTableCell(const Element&, RenderTableCell&);
+    static void updateTableCol(const Element&, RenderTableCol&);
 };
 
 } // namespace WebCore

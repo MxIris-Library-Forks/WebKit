@@ -32,6 +32,7 @@
 #include "APIUIClient.h"
 #include "AuthenticatorManager.h"
 #include "AuxiliaryProcessMessages.h"
+#include "BidiPreloadScripts.h"
 #include "DownloadProxyMap.h"
 #include "DrawingAreaProxy.h"
 #include "GPUProcessConnectionParameters.h"
@@ -335,10 +336,33 @@ Vector<Ref<WebPageProxy>> WebProcessProxy::mainPages() const
     });
 }
 
+void WebProcessProxy::forEachWebPage(NOESCAPE const Function<void(WebPageProxy&, PageIdentifier)>& function)
+{
+    for (Ref page : mainPages())
+        function(page.get(), page->webPageIDInMainFrameProcess());
+    for (Ref provisionalPage : m_provisionalPages) {
+        if (RefPtr page = provisionalPage->page())
+            function(*page, provisionalPage->webPageID());
+    }
+    // This includes remote pages in suspended browsing context groups, which
+    // reuse their WebPages when restored from the back-forward cache.
+    for (Ref remotePage : m_remotePages) {
+        if (RefPtr page = remotePage->page())
+            function(*page, remotePage->pageID());
+    }
+}
+
 unsigned WebProcessProxy::provisionalPageCount() const
 {
     return m_provisionalPages.computeSize();
 }
+
+#if ENABLE(WEBDRIVER_BIDI)
+void WebProcessProxy::setBidiPreloadScripts(PageIdentifier pageID, const BidiPreloadScripts& scripts, CompletionHandler<void()>&& completionHandler)
+{
+    sendWithAsyncReply(Messages::WebProcess::SetBidiPreloadScripts(pageID, scripts), WTF::move(completionHandler), 0, IPC::SendOption::DispatchMessageEvenWhenWaitingForUnboundedSyncReply);
+}
+#endif
 
 bool WebProcessProxy::hasVisiblePage() const
 {
@@ -2706,14 +2730,14 @@ void WebProcessProxy::prepareToDropLastAssertion(CompletionHandler<void()>&& com
 void WebProcessProxy::updateAudibleMediaAssertions()
 {
     bool hasAudibleMainPage = std::ranges::any_of(mainPages(), [](auto& page) {
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
         if (page->preferences().mediaCapabilityGrantsEnabled())
             return false;
 #endif
         return page->mainFrameMediaState().contains(MediaProducerMediaState::IsPlayingAudio);
     });
     bool hasAudibleRemotePage = std::ranges::any_of(remotePages(), [](auto& remotePage) {
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
         if (RefPtr page = remotePage ? protect(remotePage->page()) : nullptr) {
             if (page->preferences().mediaCapabilityGrantsEnabled())
                 return false;
@@ -2996,14 +3020,6 @@ void WebProcessProxy::didCollectPrewarmInformation(IPC::Untrusted<WebCore::Regis
     EXTRACT_WITH_MESSAGE_CHECK(domain, untrustedDomain, ProcessSpeaksForDomain { *this });
     MESSAGE_CHECK(!domain.isEmpty());
     protect(processPool())->didCollectPrewarmInformation(domain, prewarmInformation);
-}
-
-void WebProcessProxy::didCompleteAutofill(IPC::Untrusted<WebCore::Site>&& untrustedSite)
-{
-    EXTRACT_WITH_MESSAGE_CHECK(site, untrustedSite, ProcessSpeaksForDomain { *this });
-    MESSAGE_CHECK(!site.isEmpty());
-    if (RefPtr dataStore = websiteDataStore())
-        protect(dataStore->isolatedSiteStore())->addSite(site, IsolatedSiteStore::Signal::Autofill);
 }
 
 void WebProcessProxy::didObserveFirstPartyUserGesture(IPC::Untrusted<WebCore::Site>&& untrustedSite)

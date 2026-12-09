@@ -824,6 +824,7 @@ list(APPEND TestWebKit_SOURCES
 
     Tests/WebKit/WKWebView/Challenge.swift
     Tests/WebKit/WKWebView/CodingTests.swift
+    Tests/WebKit/WKWebView/CompressionDictionaryTests.swift
     Tests/WebKit/WKWebView/ContentAutoSizing.swift
     Tests/WebKit/WKWebView/CopyHTML.swift
     Tests/WebKit/WKWebView/CopyRTF.swift
@@ -845,8 +846,10 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/ProcessSwapNavigationAPITests.swift
     Tests/WebKit/WKWebView/ProcessSwapStaleNavigationTests.swift
     Tests/WebKit/WKWebView/ProcessSwapWebInspectorTests.swift
+    Tests/WebKit/WKWebView/ProvisionalNavigationPageStateTests.swift
     Tests/WebKit/WKWebView/SessionStorageTests.swift
     Tests/WebKit/WKWebView/SiteIsolationAnimationControlTests.swift
+    Tests/WebKit/WKWebView/SiteIsolationAppPrivacyReportTests.swift
     Tests/WebKit/WKWebView/SiteIsolationAutocorrectionTests.swift
     Tests/WebKit/WKWebView/SiteIsolationBackForwardTests.swift
     Tests/WebKit/WKWebView/SiteIsolationBrowsingContextGroupTests.swift

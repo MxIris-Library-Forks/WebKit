@@ -90,7 +90,9 @@
 #import <WebCore/ValidationBubble.h>
 #import <pal/spi/ios/MobileGestaltSPI.h>
 #import <pal/system/ios/UserInterfaceIdiom.h>
+#import <wtf/Box.h>
 #import <wtf/RuntimeApplicationChecks.h>
+#import <wtf/cocoa/Entitlements.h>
 #import <wtf/cocoa/RuntimeApplicationChecksCocoa.h>
 #import <wtf/cocoa/SpanCocoa.h>
 #import <wtf/cocoa/VectorCocoa.h>
@@ -300,7 +302,7 @@ void WebPageProxy::setDeviceOrientation(IntDegrees deviceOrientation)
     });
 
     // Update device orientation for all web processes
-    forEachWebContentProcess([deviceOrientation](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([deviceOrientation](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetDeviceOrientation(deviceOrientation), pageID);
     });
 }
@@ -1178,6 +1180,36 @@ std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawToPDFiOS(FrameIde
     return replyID;
 }
 
+void WebPageProxy::drawToPDFWhenPrintProcessIsReady(FrameIdentifier frameID, const PrintInfo& printInfo, size_t pageCount, CompletionHandler<void(RefPtr<WebCore::SharedBuffer>&&)>&& completionHandler)
+{
+    static constexpr auto printProcessReadyTimeout = 3_s;
+
+    RefPtr frame = WebFrameProxy::webFrame(frameID);
+    if (!hasRunningProcess() || !shouldLaunchPrintProcess(frame.get())) {
+        drawToPDFiOS(frameID, printInfo, pageCount, WTF::move(completionHandler));
+        return;
+    }
+
+    Ref processPool = configuration().processPool();
+    auto lockdownMode = protect(frame->process())->lockdownMode();
+    auto draw = Box<CompletionHandler<void()>>::create([weakThis = WeakPtr { *this }, frameID, printInfo, pageCount, completionHandler = WTF::move(completionHandler), printProcessUseToken = processPool->ensurePrintProcess(lockdownMode)] mutable {
+        RefPtr protectedThis = weakThis;
+        if (!protectedThis) {
+            completionHandler({ });
+            return;
+        }
+        protectedThis->drawToPDFiOS(frameID, printInfo, pageCount, WTF::move(completionHandler));
+    });
+    auto drawOnce = [draw] {
+        if (auto callback = std::exchange(*draw, { }))
+            callback();
+    };
+    processPool->whenPrintProcessReady(lockdownMode, [drawOnce](WebProcessProxy*) {
+        drawOnce();
+    });
+    RunLoop::mainSingleton().dispatchAfter(printProcessReadyTimeout, WTF::move(drawOnce));
+}
+
 std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawToImage(FrameIdentifier frameID, const PrintInfo& printInfo, CompletionHandler<void(std::optional<WebCore::ShareableBitmap::Handle>&&)>&& completionHandler)
 {
     if (!hasRunningProcess()) {
@@ -1207,9 +1239,7 @@ std::optional<IPC::Connection::AsyncReplyID> WebPageProxy::drawToImage(FrameIden
 void WebPageProxy::contentSizeCategoryDidChange(const String& contentSizeCategory)
 {
     m_contentSizeCategory = contentSizeCategory;
-    if (RefPtr provisionalPage = m_provisionalPage)
-        provisionalPage->send(Messages::WebPage::ContentSizeCategoryDidChange(contentSizeCategory));
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::ContentSizeCategoryDidChange(contentSizeCategory), pageID);
     });
 }
@@ -1294,7 +1324,7 @@ void WebPageProxy::hardwareKeyboardAvailabilityChanged(HardwareKeyboardState har
         pageClient->hardwareKeyboardAvailabilityChanged();
 
     updateCurrentModifierState();
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::HardwareKeyboardAvailabilityChanged(hardwareKeyboardState), pageID);
     });
 }
@@ -1525,6 +1555,13 @@ const String& WebPageProxy::Internals::paymentCoordinatorCTDataConnectionService
 {
     return page->websiteDataStore().configuration().dataConnectionServiceType();
 }
+
+#if ENABLE(APPLE_PAY_REFERENCE_SESSION)
+bool WebPageProxy::Internals::paymentCoordinatorHostAppHasWebBrowserEntitlement(const WebPaymentCoordinatorProxy&)
+{
+    return WTF::processHasEntitlement("com.apple.developer.web-browser"_s);
+}
+#endif
 
 #endif
 
@@ -1779,7 +1816,7 @@ void WebPageProxy::setScreenIsBeingCaptured(bool captured)
     if (!hasRunningProcess())
         return;
 
-    forEachWebContentProcess([&](auto& process, auto pageID) {
+    forEachWebContentProcessIncludingProvisionalPage([&](auto& process, auto pageID) {
         process.send(Messages::WebPage::SetScreenIsBeingCaptured(captured), pageID);
     });
 }

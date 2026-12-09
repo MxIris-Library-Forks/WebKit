@@ -482,15 +482,16 @@ DidCacheOutgoingDocument WebFrame::loadDidCommitInAnotherProcess(WebCore::Proces
         return WebCore::RemoteFrame::createMainFrame(*corePage, WTF::move(clientCreator), m_frameID, nullptr, WTF::move(frameTreeSyncData));
     }();
     newFrame->setHostingProcessIdentifier(hostingProcessID);
-    m_coreFrame = newFrame.get();
 
     if (corePage->focusController().focusedFrame() == localFrame.get())
         corePage->focusController().setFocusedFrame(newFrame.ptr(), WebCore::BroadcastFocusedFrame::No);
 
-    if (parent)
+    if (parent) {
         parent->tree().replaceChild(*localFrame, newFrame);
-    else {
+        m_coreFrame = newFrame.get();
+    } else {
         localFrame->willBeReplacedByRemoteFrame();
+        m_coreFrame = newFrame.get();
         corePage->setMainFrame(newFrame.copyRef());
         if (RefPtr page = m_page.get())
             page->updateRemoteMainFrameViewDelegatedScrolling();
@@ -576,10 +577,17 @@ void WebFrame::destroyProvisionalFrame()
 // there, so the frame keeps its document and only drops the provisional load, without reporting it as failed.
 void WebFrame::stopLoadingDueToProcessSwap(WebCore::NavigationIdentifier navigationID)
 {
+    cancelProvisionalLoadDueToProcessSwap(navigationID);
+}
+
+bool WebFrame::cancelProvisionalLoadDueToProcessSwap(WebCore::NavigationIdentifier navigationID)
+{
     RefPtr localFrame = coreLocalFrame() ? coreLocalFrame() : m_provisionalFrame.get();
     RefPtr documentLoader = localFrame ? localFrame->loader().provisionalDocumentLoader() : nullptr;
-    if (documentLoader && documentLoader->navigationID() == navigationID)
-        documentLoader->cancelMainResourceLoad({ }, LoadWillContinueInAnotherProcess::Yes);
+    if (!documentLoader || documentLoader->navigationID() != navigationID)
+        return false;
+    documentLoader->cancelMainResourceLoad({ }, LoadWillContinueInAnotherProcess::Yes);
+    return true;
 }
 
 void WebFrame::updateSandboxFlags(SandboxFlags sandboxFlags)
@@ -621,6 +629,20 @@ void WebFrame::didAddHistoryItemToBackForwardItem(BackForwardFrameItemIdentifier
     setBackForwardItemIdentifier(*currentItem, itemID);
 }
 
+// Frames in this process refer to the main frame without keeping it alive, so they must not outlive it.
+static void detachDescendantsOfReplacedMainFrame(RemoteFrame& mainFrame)
+{
+    Vector<Ref<WebFrame>> descendants;
+    for (RefPtr descendant = mainFrame.tree().firstChild(); descendant; descendant = descendant->tree().traverseNext(&mainFrame)) {
+        if (RefPtr webFrame = WebFrame::fromCoreFrame(*descendant))
+            descendants.append(webFrame.releaseNonNull());
+    }
+    for (Ref descendant : descendants)
+        descendant->destroyProvisionalFrame();
+
+    mainFrame.detachLocalDescendants();
+}
+
 void WebFrame::commitProvisionalFrame()
 {
     RefPtr localFrame = std::exchange(m_provisionalFrame, nullptr);
@@ -640,6 +662,9 @@ void WebFrame::commitProvisionalFrame()
         ASSERT_NOT_REACHED();
         return;
     }
+
+    if (remoteFrame->isMainFrame())
+        detachDescendantsOfReplacedMainFrame(*remoteFrame);
 
     if (RefPtr frame = WebProcess::singleton().webFrame(std::exchange(m_frameIDBeforeProvisionalNavigation, { }))) {
         if (RefPtr coreFrame = frame->coreFrame())
@@ -1881,7 +1906,7 @@ void WebFrame::findFocusableElementDescendingIntoRemoteFrame(WebCore::FocusDirec
         if (RefPtr localFrame = dynamicDowncast<LocalFrame>(m_coreFrame.get())) {
             if (RefPtr page = localFrame->page()) {
                 auto result = page->focusController().findFocusableElementStartingWithLocalFrame(direction, focusEventData, *localFrame, shouldFocusElement);
-                if (result.element)
+                if (result.element || result.continuedSearchInRemoteFrame == WebCore::ContinuedSearchInRemoteFrame::Yes)
                     foundElementInRemoteFrame = WebCore::FoundElementInRemoteFrame::Yes;
             }
         }
@@ -1890,15 +1915,13 @@ void WebFrame::findFocusableElementDescendingIntoRemoteFrame(WebCore::FocusDirec
     completionHandler(foundElementInRemoteFrame);
 }
 
-void WebFrame::findFocusableElementContinuingFromFrame(WebCore::FocusDirection direction, WebCore::FrameIdentifier frameID, const WebCore::FocusEventData& focusEventData, WebCore::ShouldFocusElement shouldFocusElement)
+void WebFrame::findFocusableElementContinuingFromFrame(WebCore::FocusDirection direction, WebCore::FrameIdentifier frameID, const WebCore::FocusEventData& focusEventData, WebCore::ShouldFocusElement shouldFocusElement, CompletionHandler<void()>&& completionHandler)
 {
-    if (!m_coreFrame)
-        return;
-
     if (RefPtr localFrame = dynamicDowncast<LocalFrame>(m_coreFrame.get())) {
         if (RefPtr page = localFrame->page())
             page->focusController().findFocusableElementContinuingFromFrame(direction, frameID, focusEventData, *localFrame, shouldFocusElement);
     }
+    completionHandler();
 }
 
 void WebFrame::scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options)

@@ -2106,7 +2106,6 @@ layout/formattingContexts/grid/GridItemAligner.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridItemPlacer.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridItemSizer.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridItemSizingFunctions.cpp
-layout/formattingContexts/grid/GridLayout.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridLayoutUtils.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/GridSizer.cpp @header:RenderStyleGetters
 layout/formattingContexts/grid/ImplicitGrid.cpp @header:RenderStyleGetters
@@ -3322,6 +3321,7 @@ rendering/updating/RenderTreeUpdater.cpp @header:RenderStyleGetters
 rendering/updating/RenderTreeUpdaterElementState.cpp
 rendering/updating/RenderTreeUpdaterGeneratedContent.cpp @header:RenderStyleGetters
 rendering/updating/RenderTreeUpdaterViewTransition.cpp @header:RenderStyleGetters
+rendering/updating/StyleChangeInvalidation.cpp @header:RenderStyleGetters
 storage/Storage.cpp
 storage/StorageEvent.cpp
 storage/StorageEventDispatcher.cpp

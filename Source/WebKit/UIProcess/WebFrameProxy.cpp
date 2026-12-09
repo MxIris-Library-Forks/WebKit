@@ -105,11 +105,8 @@
 #include <WebCore/ParentalControlsURLFilterParameters.h>
 #endif
 
-#if HAVE(BROWSERENGINEKIT_WEBCONTENTFILTER)
-#include "WebParentalControlsURLFilter.h"
-#if HAVE(WEBCONTENTRESTRICTIONS_ASK_TO)
+#if HAVE(BROWSERENGINEKIT_WEBCONTENTFILTER) && HAVE(WEBCONTENTRESTRICTIONS_ASK_TO)
 #include <WebCore/CocoaView.h>
-#endif
 #endif
 
 #define MESSAGE_CHECK(assertion) MESSAGE_CHECK_BASE(assertion, process().connection())
@@ -584,10 +581,6 @@ bool WebFrameProxy::didHandleContentFilterUnblockNavigation(const ResourceReques
             return true;
         }
     }
-#endif
-
-#if HAVE(BROWSERENGINEKIT_WEBCONTENTFILTER) && !HAVE(WEBCONTENTRESTRICTIONS_PATH_SPI) && PLATFORM(IOS)
-    WebParentalControlsURLFilter::setSharedParentalControlsURLFilterIfNecessary();
 #endif
 
     SUPPRESS_FORWARD_DECL_ARG m_contentFilterUnblockHandler.requestUnblockAsync([page](bool unblocked) {
@@ -1275,12 +1268,33 @@ void WebFrameProxy::findFocusableElementDescendingIntoRemoteFrame(WebCore::Focus
         return;
     }
 
-    sendWithAsyncReply(Messages::WebFrame::FindFocusableElementDescendingIntoRemoteFrame(direction, focusEventData, shouldFocusElement), WTF::move(completionHandler));
+    Ref targetProcess = process();
+    targetProcess->startResponsivenessTimer();
+    page->crossProcessFocusSearchWillStart();
+    sendWithAsyncReply(Messages::WebFrame::FindFocusableElementDescendingIntoRemoteFrame(direction, focusEventData, shouldFocusElement), [protectedThis = Ref { *this }, weakTargetProcess = WeakPtr { targetProcess.get() }, shouldFocusElement, completionHandler = WTF::move(completionHandler)](WebCore::FoundElementInRemoteFrame foundElement) mutable {
+        if (RefPtr targetProcess = weakTargetProcess)
+            targetProcess->stopResponsivenessTimer();
+        completionHandler(foundElement);
+        RefPtr page = protectedThis->page();
+        if (!page)
+            return;
+        bool frameWillBeFocused = foundElement == WebCore::FoundElementInRemoteFrame::No && shouldFocusElement == WebCore::ShouldFocusElement::Yes;
+        page->crossProcessFocusSearchDidFinish(frameWillBeFocused ? protectedThis.ptr() : nullptr);
+    });
 }
 
 void WebFrameProxy::findFocusableElementContinuingFromFrame(WebCore::FocusDirection direction, WebCore::FrameIdentifier frameID, const WebCore::FocusEventData& focusEventData, WebCore::ShouldFocusElement shouldFocusElement)
 {
-    send(Messages::WebFrame::FindFocusableElementContinuingFromFrame(direction, frameID, focusEventData, shouldFocusElement));
+    Ref targetProcess = process();
+    targetProcess->startResponsivenessTimer();
+    if (RefPtr page = m_page)
+        page->crossProcessFocusSearchWillStart();
+    sendWithAsyncReply(Messages::WebFrame::FindFocusableElementContinuingFromFrame(direction, frameID, focusEventData, shouldFocusElement), [weakPage = m_page, weakTargetProcess = WeakPtr { targetProcess.get() }] {
+        if (RefPtr targetProcess = weakTargetProcess)
+            targetProcess->stopResponsivenessTimer();
+        if (RefPtr page = weakPage)
+            page->crossProcessFocusSearchDidFinish(nullptr);
+    });
 }
 
 void WebFrameProxy::scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options)

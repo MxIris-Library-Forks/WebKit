@@ -1907,9 +1907,15 @@ inline SelectorCompilationStatus SelectorCodeGenerator::compile(JSC::MacroAssemb
 {
     switch (m_functionType) {
     case FunctionType::SimpleSelectorChecker:
-    case FunctionType::SelectorCheckerWithCheckingContext:
+    case FunctionType::SelectorCheckerWithCheckingContext: {
+        computeBacktrackingMemoryRequirements(m_selectorFragments);
+        // We do not want unbounded stack allocation for backtracking. Going down 8 entry points would already be incredibly inefficient.
+        constexpr unsigned maximumBacktrackingAllocations = 8;
+        if (m_selectorFragments.stackRequirements > maximumBacktrackingAllocations)
+            return SelectorCompilationStatus::CannotCompile;
         generateSelectorChecker();
         break;
+    }
     case FunctionType::CannotMatchAnything:
         if (!JSC::Options::useJITCage())
             m_assembler.tagReturnAddress();
@@ -2427,19 +2433,9 @@ void SelectorCodeGenerator::generateSelectorChecker()
             m_assembler.store32(Assembler::TrustedImm32(specificity), Assembler::Address(JSC::GPRInfo::argumentGPR1));
     }
 
-    computeBacktrackingMemoryRequirements(m_selectorFragments);
     unsigned availableRegisterCount = m_registerAllocator.reserveCallerSavedRegisters(m_selectorFragments.registerRequirements);
 
     dataLogFIf(shouldDumpCSSJITDisassembly(), "Compiling with minimum required register count %u, minimum stack space %u\n", m_selectorFragments.registerRequirements, m_selectorFragments.stackRequirements);
-
-    // We do not want unbounded stack allocation for backtracking. Going down 8 enry points would already be incredibly inefficient.
-    unsigned maximumBacktrackingAllocations = 8;
-    if (m_selectorFragments.stackRequirements > maximumBacktrackingAllocations) {
-        m_assembler.move(Assembler::TrustedImm32(0), returnRegister);
-        popMacroAssemblerRegisters(m_stackAllocator);
-        generateReturn();
-        return;
-    }
 
     bool needsEpilogue = generatePrologue();
 
@@ -3358,13 +3354,6 @@ static inline bool canMatchAnimatableSVGAttribute(const SelectorFragment& fragme
         const QualifiedName& candidateForLocalName = SVGElement::animatableAttributeForName(selectorAttributeName.localName());
         if (Attribute::nameMatchesFilter(candidateForLocalName, selectorAttributeName.prefix(), selectorAttributeName.localName(), selectorAttributeName.namespaceURI()))
             return true;
-
-        const AtomString& canonicalLocalName = attributeSelector.attribute().localNameLowercase();
-        if (selectorAttributeName.localName() != canonicalLocalName) {
-            const QualifiedName& candidateForCanonicalLocalName = SVGElement::animatableAttributeForName(selectorAttributeName.localName());
-            if (Attribute::nameMatchesFilter(candidateForCanonicalLocalName, selectorAttributeName.prefix(), selectorAttributeName.localName(), selectorAttributeName.namespaceURI()))
-                return true;
-        }
     }
     return false;
 }
@@ -4648,6 +4637,12 @@ void SelectorCodeGenerator::generateNthFilterTest(Assembler::JumpList& failureCa
     if (!a)
         failureCases.append(m_assembler.branch32(Assembler::NotEqual, Assembler::TrustedImm32(b), counter));
     else if (a > 0) {
+        // Normalize a negative b to [0, a) so counter - b cannot overflow.
+        if (b < 0) {
+            b %= a;
+            if (b)
+                b += a;
+        }
         if (a == 2 && b == 1) {
             // This is the common case 2n+1 (or "odd"), we can test for odd values without doing the arithmetic.
             failureCases.append(m_assembler.branchTest32(Assembler::Zero, counter, Assembler::TrustedImm32(1)));

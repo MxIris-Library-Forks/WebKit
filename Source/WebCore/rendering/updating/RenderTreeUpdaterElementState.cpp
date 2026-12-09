@@ -26,25 +26,148 @@
 #include "config.h"
 #include "RenderTreeUpdaterElementState.h"
 
+#include "ElementInlines.h"
+#include "HTMLImageElement.h"
+#include "HTMLInputElement.h"
+#include "HTMLMeterElement.h"
+#include "HTMLNames.h"
+#include "HTMLProgressElement.h"
 #include "HTMLTableCellElement.h"
+#include "HTMLTableColElement.h"
+#include "HTMLTextAreaElement.h"
+#include "RenderImage.h"
+#include "RenderMeter.h"
+#include "RenderProgress.h"
 #include "RenderTableCell.h"
+#include "RenderTableCol.h"
+#include "RenderTextControlMultiLine.h"
+#include "StyleComputedStyle+GettersInlines.h"
 
 #if ENABLE(MATHML)
 #include "MathMLElement.h"
+#include "MathMLFractionElement.h"
+#include "MathMLMencloseElement.h"
+#include "MathMLPaddedElement.h"
+#include "MathMLScriptsElement.h"
+#include "MathMLSpaceElement.h"
+#include "MathMLUnderOverElement.h"
+#include "RenderMathMLFraction.h"
+#include "RenderMathMLMenclose.h"
+#include "RenderMathMLPadded.h"
+#include "RenderMathMLScripts.h"
+#include "RenderMathMLSpace.h"
+#include "RenderMathMLUnderOver.h"
 #endif
 
 namespace WebCore {
 
 void RenderTreeUpdater::ElementState::update(const Element& element, RenderElement& renderer)
 {
-    if (CheckedPtr tableCell = dynamicDowncast<RenderTableCell>(renderer))
+    if (CheckedPtr tableCell = dynamicDowncast<RenderTableCell>(renderer)) {
         updateTableCell(element, *tableCell);
+        return;
+    }
+    if (CheckedPtr tableCol = dynamicDowncast<RenderTableCol>(renderer)) {
+        updateTableCol(element, *tableCol);
+        return;
+    }
+    if (CheckedPtr progress = dynamicDowncast<RenderProgress>(renderer)) {
+        updateProgress(element, *progress);
+        return;
+    }
+    if (CheckedPtr meter = dynamicDowncast<RenderMeter>(renderer)) {
+        updateMeter(element, *meter);
+        return;
+    }
+    if (CheckedPtr image = dynamicDowncast<RenderImage>(renderer)) {
+        updateImage(element, *image);
+        return;
+    }
+    if (CheckedPtr textArea = dynamicDowncast<RenderTextControlMultiLine>(renderer)) {
+        updateTextArea(element, *textArea);
+        return;
+    }
+#if ENABLE(MATHML)
+    if (CheckedPtr space = dynamicDowncast<RenderMathMLSpace>(renderer)) {
+        updateMathMLSpace(element, *space);
+        return;
+    }
+    if (CheckedPtr padded = dynamicDowncast<RenderMathMLPadded>(renderer)) {
+        updateMathMLPadded(element, *padded);
+        return;
+    }
+    if (CheckedPtr fraction = dynamicDowncast<RenderMathMLFraction>(renderer)) {
+        updateMathMLFraction(element, *fraction);
+        return;
+    }
+    if (CheckedPtr underOver = dynamicDowncast<RenderMathMLUnderOver>(renderer)) {
+        updateMathMLUnderOver(element, *underOver);
+        return;
+    }
+    if (CheckedPtr scripts = dynamicDowncast<RenderMathMLScripts>(renderer)) {
+        updateMathMLScripts(element, *scripts);
+        return;
+    }
+    if (CheckedPtr menclose = dynamicDowncast<RenderMathMLMenclose>(renderer)) {
+        updateMathMLMenclose(element, *menclose);
+        return;
+    }
+#endif
+}
+
+void RenderTreeUpdater::ElementState::updateImage(const Element& element, RenderImage& image)
+{
+    if (RefPtr imageElement = dynamicDowncast<HTMLImageElement>(element)) {
+        image.setAltText(imageElement->altText(), imageElement->hasAttributeWithoutSynchronization(HTMLNames::altAttr));
+        image.setCurrentPixelDensity(imageElement->currentPixelDensity());
+        return;
+    }
+    if (RefPtr inputElement = dynamicDowncast<HTMLInputElement>(element)) {
+        image.setAltText(inputElement->altText(), false);
+        return;
+    }
+    image.setAltText({ }, false);
+}
+
+static MeterPart::GaugeRegion gaugeRegion(HTMLMeterElement::GaugeRegion gaugeRegion)
+{
+    switch (gaugeRegion) {
+    case HTMLMeterElement::GaugeRegion::Optimum:
+        return MeterPart::GaugeRegion::Optimum;
+    case HTMLMeterElement::GaugeRegion::Suboptimal:
+        return MeterPart::GaugeRegion::Suboptimal;
+    case HTMLMeterElement::GaugeRegion::EvenLessGood:
+        return MeterPart::GaugeRegion::EvenLessGood;
+    }
+    ASSERT_NOT_REACHED();
+    return MeterPart::GaugeRegion::Optimum;
+}
+
+void RenderTreeUpdater::ElementState::updateMeter(const Element& element, RenderMeter& meter)
+{
+    RefPtr meterElement = dynamicDowncast<HTMLMeterElement>(element);
+    if (!meterElement)
+        return;
+    meter.setValues({
+        .value = meterElement->value(),
+        .minimum = meterElement->min(),
+        .maximum = meterElement->max(),
+        .valueRatio = meterElement->valueRatio(),
+        .gaugeRegion = gaugeRegion(meterElement->gaugeRegion()),
+    });
+}
+
+void RenderTreeUpdater::ElementState::updateProgress(const Element& element, RenderProgress& progress)
+{
+    if (RefPtr progressElement = dynamicDowncast<HTMLProgressElement>(element))
+        progress.setPosition(progressElement->position());
 }
 
 void RenderTreeUpdater::ElementState::updateTableCell(const Element& element, RenderTableCell& tableCell)
 {
     if (RefPtr cellElement = dynamicDowncast<HTMLTableCellElement>(element)) {
         tableCell.setSpans(cellElement->colSpan(), cellElement->rowSpan());
+        tableCell.setHasNowrapAttribute(cellElement->hasAttributeWithoutSynchronization(HTMLNames::nowrapAttr));
         return;
     }
 #if ENABLE(MATHML)
@@ -54,5 +177,74 @@ void RenderTreeUpdater::ElementState::updateTableCell(const Element& element, Re
     }
 #endif
 }
+
+void RenderTreeUpdater::ElementState::updateTableCol(const Element& element, RenderTableCol& tableCol)
+{
+    RefPtr colElement = dynamicDowncast<HTMLTableColElement>(element);
+    tableCol.setSpan(colElement ? colElement->span() : 1);
+}
+
+void RenderTreeUpdater::ElementState::updateTextArea(const Element& element, RenderTextControlMultiLine& textArea)
+{
+    Ref textAreaElement = downcast<HTMLTextAreaElement>(element);
+    textArea.setColsAndRows(textAreaElement->cols(), textAreaElement->rows());
+}
+
+#if ENABLE(MATHML)
+void RenderTreeUpdater::ElementState::updateMathMLSpace(const Element& element, RenderMathMLSpace& space)
+{
+    Ref spaceElement = downcast<MathMLSpaceElement>(element);
+    space.setLengths({
+        .width = spaceElement->width(),
+        .height = spaceElement->height(),
+        .depth = spaceElement->depth(),
+    });
+}
+
+void RenderTreeUpdater::ElementState::updateMathMLPadded(const Element& element, RenderMathMLPadded& padded)
+{
+    Ref paddedElement = downcast<MathMLPaddedElement>(element);
+    padded.setLengths({
+        .width = paddedElement->width(),
+        .height = paddedElement->height(),
+        .depth = paddedElement->depth(),
+        .lspace = paddedElement->lspace(),
+        .voffset = paddedElement->voffset(),
+    });
+}
+
+void RenderTreeUpdater::ElementState::updateMathMLFraction(const Element& element, RenderMathMLFraction& fraction)
+{
+    Ref fractionElement = downcast<MathMLFractionElement>(element);
+    fraction.setAttributes({
+        .lineThickness = fractionElement->lineThickness(),
+        .numeratorAlignment = fractionElement->numeratorAlignment(),
+        .denominatorAlignment = fractionElement->denominatorAlignment(),
+    });
+}
+
+void RenderTreeUpdater::ElementState::updateMathMLScripts(const Element& element, RenderMathMLScripts& scripts)
+{
+    Ref scriptsElement = downcast<MathMLScriptsElement>(element);
+    scripts.setScriptShifts({
+        .subscriptShift = scriptsElement->subscriptShift(),
+        .superscriptShift = scriptsElement->superscriptShift(),
+    });
+}
+
+void RenderTreeUpdater::ElementState::updateMathMLUnderOver(const Element& element, RenderMathMLUnderOver& underOver)
+{
+    Ref underOverElement = downcast<MathMLUnderOverElement>(element);
+    underOver.setAccents({
+        .accent = underOverElement->accent(),
+        .accentUnder = underOverElement->accentUnder(),
+    });
+}
+
+void RenderTreeUpdater::ElementState::updateMathMLMenclose(const Element& element, RenderMathMLMenclose& menclose)
+{
+    menclose.setNotationFlags(downcast<MathMLMencloseElement>(element).notationFlags());
+}
+#endif
 
 } // namespace WebCore

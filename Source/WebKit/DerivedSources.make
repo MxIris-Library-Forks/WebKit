@@ -707,6 +707,7 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Platform/cocoa/MediaPlaybackTargetContextSerialized.serialization.in \
 	Shared/Automation/BidiScriptResultOwnership.serialization.in \
 	Shared/AuxiliaryProcessCreationParameters.serialization.in \
+	Shared/Automation/BidiPreloadScripts.serialization.in \
 	Shared/JavaScriptEvaluationResult.serialization.in \
 	Shared/API/APIArray.serialization.in \
 	Shared/API/APIData.serialization.in \
@@ -842,6 +843,7 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/JavaScriptCore.serialization.in \
 	Shared/LayerTreeContext.serialization.in \
 	Shared/LoadParameters.serialization.in \
+	Shared/LoginDetectionMethod.serialization.in \
 	Shared/MediaPlaybackState.serialization.in \
 	Shared/Model.serialization.in \
 	Shared/ModelProcessConnectionParameters.serialization.in \

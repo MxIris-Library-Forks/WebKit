@@ -172,16 +172,14 @@ void RenderImage::collectSelectionGeometries(Vector<SelectionGeometry>& geometri
 
 using namespace HTMLNames;
 
-RenderImage::RenderImage(Type type, Element& element, UniqueRef<Style::ComputedStyle>&& style, OptionSet<ReplacedFlag> flags, Style::Image* styleImage, float currentPixelDensity)
+RenderImage::RenderImage(Type type, Element& element, UniqueRef<Style::ComputedStyle>&& style, OptionSet<ReplacedFlag> flags, Style::Image* styleImage)
     : RenderReplaced(type, element, WTF::move(style), IntSize(), flags | ReplacedFlag::IsImage)
     , m_imageResource(makeUnique<RenderImageResource>(styleImage))
     , m_hasImageOverlay([&] {
         auto* htmlElement = dynamicDowncast<HTMLElement>(element);
         return htmlElement && ImageOverlay::hasOverlay(*htmlElement);
     }())
-    , m_currentPixelDensity(currentPixelDensity)
 {
-    updateAltText();
 #if ENABLE(SERVICE_CONTROLS)
     if (auto* image = dynamicDowncast<HTMLImageElement>(element))
         m_hasShadowControls = image->isImageMenuEnabled();
@@ -192,8 +190,8 @@ RenderImage::RenderImage(Type type, Element& element, UniqueRef<Style::ComputedS
 #endif
 }
 
-RenderImage::RenderImage(Type type, Element& element, UniqueRef<Style::ComputedStyle>&& style, Style::Image* styleImage, float currentPixelDensity)
-    : RenderImage(type, element, WTF::move(style), ReplacedFlag::IsImage, styleImage, currentPixelDensity)
+RenderImage::RenderImage(Type type, Element& element, UniqueRef<Style::ComputedStyle>&& style, Style::Image* styleImage)
+    : RenderImage(type, element, WTF::move(style), ReplacedFlag::IsImage, styleImage)
 {
 }
 
@@ -303,10 +301,7 @@ bool RenderImage::imageRepresentsNothing() const
     // Only an img can represent nothing. The alt attribute carries no meaning on the arbitrary
     // elements that CSS `content` can replace with an image, and images with no associated
     // element do not fall under the category of unwanted content.
-    RefPtr imageElement = dynamicDowncast<HTMLImageElement>(element());
-    if (!imageElement)
-        return false;
-    if (!imageElement->hasAttribute(HTMLNames::altAttr))
+    if (!m_hasImageElementAltAttribute)
         return false;
     if (!imageResource().errorOccurred() || !altText().isEmpty())
         return false;
@@ -650,7 +645,8 @@ void RenderImage::setCurrentPixelDensity(float density)
         return;
 
     m_currentPixelDensity = density;
-    intrinsicSizeChanged();
+    if (parent())
+        intrinsicSizeChanged();
 }
 
 bool RenderImage::isShowingMissingOrImageError() const
@@ -815,7 +811,7 @@ void RenderImage::paintMissingImageState(PaintInfo& paintInfo, const LayoutPoint
     }
 }
 
-void RenderImage::paintReplaced(PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+void RenderImage::paintReplaced(PaintInfo& paintInfo, const LayoutPoint& paintOffset) const
 {
     ASSERT(!isSkippedContentRoot(*this));
 
@@ -899,7 +895,7 @@ void RenderImage::paintReplaced(PaintInfo& paintInfo, const LayoutPoint& paintOf
     }
 }
 
-void RenderImage::paintAreaElementFocusRing(PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+void RenderImage::paintAreaElementFocusRing(PaintInfo& paintInfo, const LayoutPoint& paintOffset) const
 {
     RefPtr areaElement = dynamicDowncast<HTMLAreaElement>(document().focusedElement());
     if (!areaElement || areaElement->imageElement() != element())
@@ -976,12 +972,12 @@ RefPtr<NativeImage> RenderImage::createNativeImageAsPainted(float deviceScaleFac
     return ImageBuffer::sinkIntoNativeImage(WTF::move(imageBuffer));
 }
 
-ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect& rect)
+ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect& rect) const
 {
     return paintIntoRect(paintInfo, rect, concreteObjectSizeForPainting());
 }
 
-ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect& rect, const ConcreteObjectSize& concreteObjectSize)
+ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect& rect, const ConcreteObjectSize& concreteObjectSize) const
 {
     if (isShowingMissingOrImageError() || rect.width() <= 0 || rect.height() <= 0)
         return ImageDrawResult::DidNothing;
@@ -1084,7 +1080,7 @@ bool RenderImage::foregroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect,
     return cachedImage() && protect(cachedImage())->currentFrameKnownToBeOpaque();
 }
 
-bool RenderImage::computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset)
+bool RenderImage::computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset) const
 {
     if (!hasBackground())
         return false;
@@ -1106,21 +1102,19 @@ RefPtr<HTMLMapElement> RenderImage::imageMap() const
     return imageElement ? imageElement->associatedMapElement() : nullptr;
 }
 
-void RenderImage::updateAltText()
+void RenderImage::setAltText(const String& elementAltText, bool hasImageElementAltAttribute)
 {
-    if (!element())
+    // We check isNull() and not isEmpty() because we don't want to override empty-string
+    // alt text provided by the element.
+    auto altText = elementAltText.isNull() ? style().content().altText() : elementAltText;
+    if (m_altText == altText && m_hasImageElementAltAttribute == hasImageElementAltAttribute)
         return;
+    m_altText = WTF::move(altText);
+    m_hasImageElementAltAttribute = hasImageElementAltAttribute;
 
-    if (RefPtr input = dynamicDowncast<HTMLInputElement>(*element()))
-        m_altText = input->altText();
-    else if (RefPtr image = dynamicDowncast<HTMLImageElement>(*element()))
-        m_altText = image->altText();
-
-    if (m_altText.isNull()) {
-        // We check isNull() and not isEmpty() because we don't want to override empty-string
-        // alt text provided by either of the above branches.
-        m_altText = style().content().altText();
-    }
+    // The alt text affects the size and painting of a broken image.
+    if (parent() && imageResource().errorOccurred())
+        repaintOrMarkForLayout(setImageSizeForAltText(protect(cachedImage())));
 }
 
 String RenderImage::altText() const

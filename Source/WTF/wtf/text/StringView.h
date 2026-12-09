@@ -302,6 +302,8 @@ WTF_EXPORT_PRIVATE StringViewWithUnderlyingString normalizedNFC(StringView);
 WTF_EXPORT_PRIVATE String normalizedNFC(const String&);
 
 WTF_EXPORT_PRIVATE Vector<uint8_t> utf8Bytes(StringView);
+// Fails with UTF8ConversionError::OutOfMemory if the UTF-8 is too long to fit in a Vector.
+WTF_EXPORT_PRIVATE std::expected<Vector<uint8_t>, UTF8ConversionError> tryUTF8Bytes(StringView);
 
 LIFETIME_FOR_SWIFT_6_5(immortal) inline StringView nullStringView() { return { }; }
 LIFETIME_FOR_SWIFT_6_5(immortal) inline StringView emptyStringView() { return ""_span; }
@@ -323,7 +325,7 @@ WTF_EXPORT_PRIVATE UTF8CString makeUTF8CString(StringView, ConversionMode = Conv
 WTF_EXPORT_PRIVATE UTF8CString makeUTF8CString(std::span<const Latin1Character>);
 WTF_EXPORT_PRIVATE UTF8CString makeUTF8CString(std::span<const char16_t>, ConversionMode = ConversionMode::Lenient);
 
-WTF_EXPORT_PRIVATE ASCIICString makeLossyASCIICString(StringView);
+WTF_EXPORT_PRIVATE ASCIICString makeASCIICString(StringView);
 WTF_EXPORT_PRIVATE Latin1CString makeLatin1CString(StringView);
 
 template<typename Func>
@@ -1699,12 +1701,13 @@ using WTF::convertToUTF8;
 using WTF::tryGetUTF8;
 using WTF::makeUTF8CString;
 using WTF::tryMakeUTF8CString;
-using WTF::makeLossyASCIICString;
+using WTF::makeASCIICString;
 using WTF::makeLatin1CString;
 using WTF::nullStringView;
 using WTF::emptyStringView;
 using WTF::codePointCompare;
 using WTF::codePointCompareLessThan;
 using WTF::utf8Bytes;
+using WTF::tryUTF8Bytes;
 
 #include <wtf/text/StringImplFunctions.h>

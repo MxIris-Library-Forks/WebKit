@@ -62,6 +62,7 @@
 #include "LegacyRenderSVGResourceClipper.h"
 #include "LocalFrame.h"
 #include "LocalFrameViewInlines.h"
+#include "NodeName.h"
 #include "Page.h"
 #include "PaintInfo.h"
 #include "PositionedLayoutConstraints.h"
@@ -1052,17 +1053,18 @@ LayoutRoundedRect::Radii RenderBox::borderRadii() const
     return borderShape.deprecatedRoundedRect().radii();
 }
 
+LayoutRect RenderBox::localInteractionBounds() const
+{
+    // FIXME: want borders or not?
+    if (style().isOverflowVisible())
+        return layoutOverflowRect();
+    return LayoutRect(borderLeft(), borderTop(), paddingBoxWidth(), paddingBoxHeight());
+}
+
 IntRect absoluteInteractionBounds(const RenderObject& renderer)
 {
-    if (CheckedPtr box = dynamicDowncast<RenderBox>(renderer)) {
-        FloatRect rect;
-        // FIXME: want borders or not?
-        if (box->style().isOverflowVisible())
-            rect = box->layoutOverflowRect();
-        else
-            rect = LayoutRect(box->borderLeft(), box->borderTop(), box->paddingBoxWidth(), box->paddingBoxHeight());
-        return box->localToAbsoluteQuad(rect).enclosingBoundingBox();
-    }
+    if (CheckedPtr box = dynamicDowncast<RenderBox>(renderer))
+        return box->localToAbsoluteQuad(FloatRect(box->localInteractionBounds())).enclosingBoundingBox();
 
     auto borderWidths = renderer.usedStyle().borderWidths<float>();
 
@@ -2022,7 +2024,7 @@ bool RenderBox::foregroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect, u
     return false;
 }
 
-bool RenderBox::computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset)
+bool RenderBox::computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset) const
 {
     ASSERT(!isSkippedContentRoot(*this));
     // Test to see if the children trivially obscure the background.
@@ -2850,8 +2852,12 @@ LayoutUnit RenderBox::computeSizingKeywordLogicalWidthUsing(const Style::FlexBas
 template<typename SizeType> LayoutUnit RenderBox::computeLogicalWidthUsingGeneric(const SizeType& logicalWidth, LayoutUnit availableLogicalWidth, const RenderBoxModelObject& containingBlock) const
 {
     if constexpr (std::same_as<SizeType, Style::MinimumSize>) {
-        if (logicalWidth.isAuto())
+        if (logicalWidth.isAuto()) {
+            // "For min-width/min-height, specifies an automatic minimum size. Unless otherwise defined by the relevant layout module, however, it resolves to a used value of 0." https://drafts.csswg.org/css-sizing-3/#valdef-width-auto
+            if (logicalWidth.isCalcSize())
+                return resolveCalcSizeLogicalWidth(logicalWidth.calcSize(), { }, availableLogicalWidth) + borderAndPaddingLogicalWidth();
             return borderAndPaddingLogicalWidth();
+        }
     }
 
     if (logicalWidth.isSpecified()) {
@@ -2986,7 +2992,19 @@ bool RenderBox::sizesLogicalWidthToFitContent() const
     // stretching column flexbox.
     // FIXME: Think about block-flow here.
     // https://bugs.webkit.org/show_bug.cgi?id=46473
-    if (logicalWidth.isAuto() && !isStretchingColumnFlexItem() && isAnyOf<HTMLInputElement, HTMLSelectElement, HTMLButtonElement, HTMLTextAreaElement, HTMLLegendElement>(element()))
+    auto isIntrinsicWidthElement = [&] {
+        switch (elementName()) {
+        case ElementName::HTML_button:
+        case ElementName::HTML_input:
+        case ElementName::HTML_legend:
+        case ElementName::HTML_select:
+        case ElementName::HTML_textarea:
+            return true;
+        default:
+            return false;
+        }
+    };
+    if (logicalWidth.isAuto() && !isStretchingColumnFlexItem() && isIntrinsicWidthElement())
         return true;
 
     if (isHorizontalWritingMode() != containingBlock()->isHorizontalWritingMode())
@@ -3758,7 +3776,7 @@ NODELETE static bool tableCellShouldHaveZeroInitialSize(const RenderTableCell& t
         return false;
     if (child.isBlockLevelReplacedOrAtomicInline())
         return false;
-    if (is<HTMLFormControlElement>(child.element()) && !is<HTMLFieldSetElement>(child.element()))
+    if (child.isFormControlElementRenderer() && !child.isFieldset())
         return false;
     return true;
 }
@@ -3912,7 +3930,7 @@ void RenderBox::constrainIntrinsicLogicalWidthContributionsByMinMax(LayoutUnit& 
 {
     auto& minLogicalWidth = style().logicalMinWidth();
     auto& maxLogicalWidth = style().logicalMaxWidth();
-    if (minLogicalWidth.isAuto() && maxLogicalWidth.isNone())
+    if (minLogicalWidth.isAuto() && !minLogicalWidth.isCalcSize() && maxLogicalWidth.isNone())
         return;
 
     // min-width and max-width apply to the content box.
@@ -4002,6 +4020,9 @@ void RenderBox::constrainIntrinsicLogicalWidthContributionsByMinMax(LayoutUnit& 
                 keywordLogicalWidth = resolveCalcSizeLogicalWidth(minLogicalWidth.calcSize(), keywordLogicalWidth, 0_lu);
             return keywordLogicalWidth;
         }
+
+        if (minLogicalWidth.isAuto() && minLogicalWidth.isCalcSize())
+            return resolveCalcSizeLogicalWidth(minLogicalWidth.calcSize(), { }, { });
 
         return { };
     }();
@@ -4578,7 +4599,7 @@ bool RenderBox::avoidsFloats() const
 
 bool RenderBox::avoidsFloats(const RenderBox& box, const Style::ComputedStyle& style)
 {
-    if (is<RenderReplaced>(box) || box.isLegend() || (box.element() && box.element()->isFormControlElement()))
+    if (is<RenderReplaced>(box) || box.isLegend() || box.isFormControlElementRenderer())
         return true;
 
 #if ENABLE(MATHML)
@@ -4908,7 +4929,7 @@ bool RenderBox::hasUnsplittableScrollingOverflow() const
 bool RenderBox::isUnsplittableForPagination() const
 {
     return isBlockLevelReplacedOrAtomicInline()
-        || (is<HTMLFormControlElement>(element()) && !is<HTMLFieldSetElement>(element()))
+        || (isFormControlElementRenderer() && !isFieldset())
         || hasUnsplittableScrollingOverflow()
         || (parent() && isWritingModeRoot())
         || (isFloating() && style().pseudoElementType() == PseudoElementType::FirstLetter && style().initialLetter().drop() > 0)

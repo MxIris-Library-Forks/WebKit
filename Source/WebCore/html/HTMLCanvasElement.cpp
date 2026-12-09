@@ -465,6 +465,8 @@ ExceptionOr<std::optional<RenderingContext>> HTMLCanvasElement::getContext(JSC::
         auto settings = convert<IDLDictionary<CanvasRenderingContext2DSettings>>(state, options);
         if (settings.hasException(scope)) [[unlikely]]
             return Exception { ExceptionCode::ExistingExceptionError };
+        if (!isPredefinedColorSpaceEnabled(settings.returnValue().colorSpace, document()))
+            return unsupportedPredefinedColorSpaceException();
 
         if (m_context)
             return getExistingContext();
@@ -864,13 +866,6 @@ void HTMLCanvasElement::paint(GraphicsContext& context, const LayoutRect& r)
         InspectorInstrumentation::didFinishRecordingCanvasFrame(*renderingContext);
 }
 
-static String toEncodingMimeType(const String& mimeType)
-{
-    if (!MIMETypeRegistry::isSupportedImageMIMETypeForEncoding(mimeType))
-        return "image/png"_s;
-    return mimeType.convertToASCIILowercase();
-}
-
 // https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
 NODELETE static std::optional<double> qualityFromJSValue(JSC::JSValue qualityValue)
 {
@@ -895,7 +890,7 @@ ExceptionOr<UncachedString> HTMLCanvasElement::toDataURL(const String& mimeType,
     if (document->settings().webAPIStatisticsEnabled())
         ResourceLoadObserver::singleton().logCanvasRead(document);
 
-    auto encodingMIMEType = toEncodingMimeType(mimeType);
+    auto encodingMIMEType = MIMETypeRegistry::imageMIMETypeForEncoding(mimeType);
     auto quality = qualityFromJSValue(qualityValue);
 
     if (document->requiresScriptTrackingPrivacyProtection(ScriptTrackingPrivacyCategory::Canvas))
@@ -934,7 +929,7 @@ ExceptionOr<void> HTMLCanvasElement::toBlob(Ref<BlobCallback>&& callback, const 
     if (document->settings().webAPIStatisticsEnabled())
         ResourceLoadObserver::singleton().logCanvasRead(document);
 
-    auto encodingMIMEType = toEncodingMimeType(mimeType);
+    auto encodingMIMEType = MIMETypeRegistry::imageMIMETypeForEncoding(mimeType);
     auto quality = qualityFromJSValue(qualityValue);
     Vector<uint8_t> blobData;
     if (document->requiresScriptTrackingPrivacyProtection(ScriptTrackingPrivacyCategory::Canvas))

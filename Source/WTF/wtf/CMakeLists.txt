@@ -852,6 +852,9 @@ WEBKIT_COPY_FILES(WTF_CopyHeaders
     FILES ${WTF_PUBLIC_HEADERS}
 )
 
+# Targets that only depend on WTF_CopyHeaders (e.g. LLIntSettingsExtractor) include the generated AtomStrings.h too.
+add_dependencies(WTF_CopyHeaders WTF_GenerateAtomStrings)
+
 # module.modulemap's Core submodule has `umbrella "."`, and Swift imports the module on every
 # platform that builds Swift.
 WEBKIT_ADD_UMBRELLA_INVALIDATION_HEADER(WTF_CopyHeaders
@@ -928,6 +931,9 @@ if (SWIFT_REQUIRED)
             find_library(WTF_${_wtf_swift_library}_LIBRARY ${_wtf_swift_library} PATHS "${_wtf_swift_library_dir}" NO_DEFAULT_PATH REQUIRED)
             list(APPEND WTF_LIBRARIES "${WTF_${_wtf_swift_library}_LIBRARY}")
         endforeach ()
+        # Unoptimized (-Onone) Swift code also uses the generic specializations in SwiftOnoneSupport.
+        find_library(WTF_swiftSwiftOnoneSupport_LIBRARY swiftSwiftOnoneSupport PATHS "${_wtf_swift_library_dir}" NO_DEFAULT_PATH REQUIRED)
+        list(APPEND WTF_LIBRARIES "$<$<CONFIG:Debug>:${WTF_swiftSwiftOnoneSupport_LIBRARY}>")
         find_file(WTF_SWIFTRT_OBJECT ${_wtf_swiftrt} PATHS "${_wtf_swiftrt_dir}" NO_DEFAULT_PATH REQUIRED)
         list(APPEND WTF_LIBRARIES "$<$<NOT:$<LINK_LANGUAGE:Swift>>:${WTF_SWIFTRT_OBJECT}>")
     endif ()

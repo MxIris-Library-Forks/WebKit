@@ -228,22 +228,32 @@ class GitHubMixin(object):
     NUM_PAGE_LIMIT = 10
 
     @defer.inlineCallbacks
-    def fetch_data_from_url_with_authentication_github(self, url):
+    def fetch_data_from_url_with_authentication_github(self, url, retry=0):
         headers = {'Accept': ['application/vnd.github.v3+json']}
         username, access_token = GitHub.credentials(user=GitHub.user_for_queue(self.getProperty('buildername', '')))
         if username and access_token:
             headers['Authorization'] = [f'Bearer {access_token}']
 
-        response = yield TwistedAdditions.request(
-            url, type=b'GET',
-            headers=headers,
-            logger=lambda content: self._addToLog('stdio', content),
-        )
-        if response and response.status_code // 100 != 2:
-            yield self._addToLog('stdio', f'Accessed {url} with unexpected status code {response.status_code}.\n')
-            defer.returnValue(False if response.status_code // 100 == 4 else None)
-        else:
-            defer.returnValue(response)
+        for attempt in range(retry + 1):
+            response = yield TwistedAdditions.request(
+                url, type=b'GET',
+                headers=headers,
+                logger=lambda content: self._addToLog('stdio', content),
+            )
+            if response and response.status_code // 100 == 2:
+                return defer.returnValue(response)
+            if response:
+                yield self._addToLog('stdio', f'Accessed {url} with unexpected status code {response.status_code}.\n')
+                if response.status_code in (404, 410):
+                    return defer.returnValue(False)
+                # Rate limits (403, 429) outlast this backoff, and retrying while limited makes them worse.
+                if response.status_code // 100 != 5:
+                    return defer.returnValue(None)
+            if attempt < retry:
+                wait_for = (attempt + 1) * 15
+                yield self._addToLog('stdio', f'\nBacking off for {wait_for} seconds before retrying.\n')
+                yield task.deferLater(reactor, wait_for, lambda: None)
+        return defer.returnValue(None)
 
     @defer.inlineCallbacks
     def query_graph_ql(self, payload):
@@ -301,25 +311,18 @@ class GitHubMixin(object):
             return defer.returnValue(None)
 
         pr_url = f'{api_url}/pulls/{pr_number}'
-        content = yield self.fetch_data_from_url_with_authentication_github(pr_url)
+        content = yield self.fetch_data_from_url_with_authentication_github(pr_url, retry=retry)
         if not content:
             return defer.returnValue(content)
 
-        for attempt in range(retry + 1):
-            try:
-                pr_json = content.json()
-                if pr_json and len(pr_json):
-                    return defer.returnValue(pr_json)
-            except Exception as e:
-                yield self._addToLog('stdio', f'Failed to get pull request data from {pr_url}, error: {e}')
+        try:
+            pr_json = content.json()
+            if pr_json:
+                return defer.returnValue(pr_json)
+        except Exception as e:
+            yield self._addToLog('stdio', f'Failed to get pull request data from {pr_url}, error: {e}')
 
-            yield self._addToLog('stdio', f'Unable to fetch pull request {pr_number}.\n')
-            if attempt >= retry:
-                return defer.returnValue(None)
-            wait_for = (attempt + 1) * 15
-            yield self._addToLog('stdio', f'\nBacking off for {wait_for} seconds before retrying.\n')
-            yield task.deferLater(reactor, wait_for, lambda: None)
-
+        yield self._addToLog('stdio', f'Unable to fetch pull request {pr_number}.\n')
         return defer.returnValue(None)
 
     @defer.inlineCallbacks
@@ -361,7 +364,7 @@ class GitHubMixin(object):
 
     @defer.inlineCallbacks
     def _is_pr_closed(self, pr_json):
-        # If pr_json is "False", we received a 400 family error, which likely means the PR was deleted
+        # If pr_json is "False", GitHub returned 404 or 410, which means the PR was deleted
         if pr_json is False:
             return defer.returnValue(1)
         if not pr_json or not pr_json.get('state'):
@@ -373,7 +376,7 @@ class GitHubMixin(object):
 
     @defer.inlineCallbacks
     def _is_hash_outdated(self, pr_json):
-        # If pr_json is "False", we received a 400 family error, which likely means the PR was deleted
+        # If pr_json is "False", GitHub returned 404 or 410, which means the PR was deleted
         if pr_json is False:
             return defer.returnValue(1)
         pr_sha = (pr_json or {}).get('head', {}).get('sha', '')
@@ -683,15 +686,37 @@ class ResultsDBReportMixin(abc.ABC):
             build_url=f'{self.master.config.buildbotURL}#/builders/{self.build._builderid}/builds/{self.build.number}',
         )
 
-    @defer.inlineCallbacks
-    def resolve_identifier_for_results_db(self, configuration: dict, has_failures: bool) -> Generator[Any, Any, tuple]:
+    def feature_branch_point_identifier(self):
+        """
+        The identifier on the default branch that the feature branch a change targets was branched from,
+        e.g. 1234@main for 1234.56@feature-branch. None if the change doesn't target a feature branch, or
+        the build has no usable identifier.
+        """
+        branch = self.getProperty('github.base.ref', DEFAULT_BRANCH)
         identifier = self.getProperty('identifier', None)
+        if not is_feature_branch(branch) or not isinstance(identifier, str):
+            return None
+        match = re.match(r'^(?P<branch_point>\d+)(\.\d+@(?P<branch>.+)|@(?P<default_branch>.+))$', identifier)
+        if not match:
+            return None
+        if match.group('default_branch') == DEFAULT_BRANCH or match.group('branch') == branch:
+            return f"{match.group('branch_point')}@{DEFAULT_BRANCH}"
+        return None
+
+    def should_check_results_db(self):
+        # Changes to a feature branch are compared against the default branch's history at the branch point.
+        return self.getProperty('github.base.ref', DEFAULT_BRANCH) == DEFAULT_BRANCH or bool(self.feature_branch_point_identifier())
+
+    @defer.inlineCallbacks
+    def resolve_identifier_for_results_db(self, configuration: dict, has_failures: bool, falls_back_to_tip_of_tree=True) -> Generator[Any, Any, tuple]:
+        identifier = self.feature_branch_point_identifier() or self.getProperty('identifier', None)
         yield self._addToLog(self.results_db_log_name, f'Checking Results database for failing tests. Identifier: {identifier}, configuration: {configuration}\n')
         has_commit = False
         if has_failures and identifier:
             has_commit = yield ResultsDatabase.has_commit(commit=identifier)
             if not has_commit:
-                yield self._addToLog(self.results_db_log_name, f"'{identifier}' could not be found on the results database, falling back to tip-of-tree\n")
+                fallback = 'falling back to tip-of-tree' if falls_back_to_tip_of_tree else 'treating every failure as new'
+                yield self._addToLog(self.results_db_log_name, f"'{identifier}' could not be found on the results database, {fallback}\n")
         defer.returnValue((identifier, has_commit))
 
     def merged_results(self, test_filter, runs):
@@ -840,7 +865,17 @@ class ResultsDBReportMixin(abc.ABC):
                 f"Not consulting the results database for {len(tests_modified_by_change)} failing test(s) modified by this change: {', '.join(tests_modified_by_change)}\n",
             )
 
-        identifier, has_commit = yield self.resolve_identifier_for_results_db(configuration, bool(candidates))
+        # Tip-of-tree can fail tests that a feature branch never inherited.
+        is_feature_branch_change = bool(self.feature_branch_point_identifier())
+        identifier, has_commit = yield self.resolve_identifier_for_results_db(configuration, bool(candidates), falls_back_to_tip_of_tree=not is_feature_branch_change)
+        if candidates and not has_commit and is_feature_branch_change:
+            defer.returnValue(LayoutTestResultsDBVerdicts(
+                failing_tests_filtered=list(failing_tests),
+                pre_existing_failures=[],
+                flakiness=FlakinessVerdicts(flaky={}, unsupported=[], unknown=[], excused=set()),
+                tests_modified_by_change=tests_modified_by_change,
+            ))
+            return
 
         tests = candidates[:self.MAX_FAILURES_TO_CHECK_RESULTS_DB]
         unexplained = set()
@@ -1620,15 +1655,17 @@ class CheckOutPullRequest(steps.ShellSequence, ShellMixin):
         return super().getResultSummary()
 
 
-class AnalyzeChange(buildstep.BuildStep, AddToLogMixin):
-    flunkOnFailure = True
-    haltOnFailure = True
-
+class ChangedFilesMixin(object):
     def _get_changed_files(self):
         sourcestamp = self.build.getSourceStamp(self.getProperty('codebase', ''))
         if sourcestamp and sourcestamp.changes:
             return '\n'.join(sourcestamp.changes[0].files).encode('utf-8')
         return None
+
+
+class AnalyzeChange(buildstep.BuildStep, AddToLogMixin, ChangedFilesMixin):
+    flunkOnFailure = True
+    haltOnFailure = True
 
     def getResultSummary(self):
         if self.results in [FAILURE, SKIPPED]:
@@ -1772,11 +1809,87 @@ class FindModifiedLayoutTests(shell.ShellCommand, AnalyzeChange):
     DIRECTORIES_TO_IGNORE = ['reference', 'reftest', 'resources', 'support', 'script-tests', 'tools']
     SUFFIXES_TO_IGNORE = ['-expected', '-expected-mismatch', '-ref', '-notref']
     MAX_MODIFIED_TESTS = 100
+    LAYOUT_TESTS_PREFIX = 'LayoutTests/'
+    EXPECTATIONS_FILE = 'new-expectations.txt'
+    # Keep each stdin payload well below Twisted PB's 640 KB message limit.
+    MAX_STDIN_BYTES = 256 * 1024
+    # Reads candidate test paths (one per line, relative to LayoutTests/) from stdin and prints the
+    # ones that appear under a "Tests to run" section of new-expectations.txt. Exits non-zero if
+    # the file is missing or has no "Tests to run" section, so the caller can fall back.
+    FILTER_TESTS_TO_RUN_SCRIPT = '\n'.join([
+        'import sys',
+        'candidates = {line.strip() for line in sys.stdin if line.strip()}',
+        'in_tests_to_run = False',
+        'saw_tests_to_run = False',
+        'matched = set()',
+        'try:',
+        '    with open(sys.argv[1], encoding="utf-8", errors="replace") as expectations:',
+        '        for line in expectations:',
+        '            stripped = line.strip()',
+        '            if not stripped:',
+        '                continue',
+        '            if stripped.startswith(("Tests to run (", "Tests to run for ")) and stripped.endswith(")"):',
+        '                in_tests_to_run = True',
+        '                saw_tests_to_run = True',
+        '            elif stripped.startswith("Tests to skip (") and stripped.endswith(")"):',
+        '                in_tests_to_run = False',
+        '            elif in_tests_to_run:',
+        '                test = stripped.split()[0].split("?", 1)[0].split("#", 1)[0]',
+        '                if test in candidates:',
+        '                    matched.add(test)',
+        'except OSError:',
+        '    sys.exit(2)',
+        'if not saw_tests_to_run:',
+        '    sys.exit(2)',
+        'for test in sorted(matched):',
+        '    print(test)',
+    ])
 
     def __init__(self, skipBuildIfNoResult=True):
         self.skipBuildIfNoResult = skipBuildIfNoResult
         self.command = ['bash', '-c', f'diff -u -w base-expectations.txt new-expectations.txt | grep "^+[^+]" | grep -v "\\[.SKIP.\\]" | head -n {self.MAX_MODIFIED_TESTS * 10} || true']
         super().__init__(logEnviron=False)
+
+    @classmethod
+    def _strip_layout_tests_prefix(cls, test):
+        return test[len(cls.LAYOUT_TESTS_PREFIX):] if test.startswith(cls.LAYOUT_TESTS_PREFIX) else test
+
+    @classmethod
+    def _chunk_lines(cls, lines, max_bytes=None):
+        if max_bytes is None:
+            max_bytes = cls.MAX_STDIN_BYTES
+        chunk = []
+        chunk_bytes = 0
+        for line in lines:
+            line_bytes = len(line.encode('utf-8')) + 1
+            if chunk and chunk_bytes + line_bytes > max_bytes:
+                yield '\n'.join(chunk) + '\n'
+                chunk = []
+                chunk_bytes = 0
+            chunk.append(line)
+            chunk_bytes += line_bytes
+        if chunk:
+            yield '\n'.join(chunk) + '\n'
+
+    @defer.inlineCallbacks
+    def _filter_tests_in_expectations(self, tests):
+        """
+        Returns the subset of `tests` (each a LayoutTests/... path) that appear under a "Tests to run"
+        section of new-expectations.txt on the worker, or None if the file cannot be used.
+        """
+        relative_paths = sorted({self._strip_layout_tests_prefix(test) for test in tests})
+        matched = set()
+        for stdin_chunk in self._chunk_lines(relative_paths):
+            command = yield self.makeRemoteShellCommand(
+                command=['python3', '-c', self.FILTER_TESTS_TO_RUN_SCRIPT, self.EXPECTATIONS_FILE],
+                collectStdout=True,
+                initialStdin=stdin_chunk,
+            )
+            yield self.runCommand(command)
+            if command.results() != SUCCESS:
+                defer.returnValue(None)
+            matched.update(line.strip() for line in command.stdout.splitlines() if line.strip())
+        defer.returnValue([test for test in tests if self._strip_layout_tests_prefix(test) in matched])
 
     @defer.inlineCallbacks
     def run(self):
@@ -1802,7 +1915,23 @@ class FindModifiedLayoutTests(shell.ShellCommand, AnalyzeChange):
 
         yield self._addToLog('stdio', '\nLooking for layout test changes...\n')
         tests_from_changed_files = self.find_test_names_from_changed_files(changed_files)
-        modified_tests += tests_from_changed_files
+        if tests_from_changed_files:
+            # Changed files can include tests that this queue excludes (e.g. WPT on a non-WPT queue) or
+            # skips. GetUpdatedTestExpectations already ran run-webkit-tests --print-expectations with
+            # this queue's additionalArguments, so keep only tests it listed under "Tests to run".
+            runnable_tests = yield self._filter_tests_in_expectations(tests_from_changed_files)
+            if runnable_tests is None:
+                yield self._addToLog('stdio', f'\nCould not read runnable tests from {self.EXPECTATIONS_FILE}; keeping all modified layout tests.\n')
+            else:
+                runnable_set = set(runnable_tests)
+                tests_not_run = [test for test in tests_from_changed_files if test not in runnable_set]
+                if tests_not_run:
+                    yield self._addToLog('stdio', '\nIgnoring {} modified layout test(s) that this queue does not run: {}\n'.format(len(tests_not_run), tests_not_run[:self.MAX_MODIFIED_TESTS]))
+                tests_from_changed_files = runnable_tests
+
+        for test in tests_from_changed_files:
+            if test not in modified_tests:
+                modified_tests.append(test)
 
         if modified_tests:
             total_tests = len(modified_tests)
@@ -2903,6 +3032,32 @@ class RevertAppliedChanges(steps.ShellSequence):
         return super().run()
 
 
+# A tester that will skip a change still waits for a free worker before CheckChangeRelevance can skip it.
+# loadConfig gives each such tester a '-fast' copy of its Triggerable scheduler with a higher priority,
+# so the next free worker skips the change first.
+FAST_SKIP_SCHEDULER_SUFFIX = '-fast'
+
+
+def partition_triggers_by_relevance(triggers, changed_files, master_config):
+    if not changed_files or not master_config:
+        return list(triggers), []
+
+    schedulers = master_config.schedulers or {}
+    builders_by_name = {builder.name: builder for builder in (master_config.builders or [])}
+    relevant_triggers = []
+    fast_skip_triggers = []
+    for trigger_name in triggers:
+        scheduler = schedulers.get(trigger_name)
+        builder_names = getattr(scheduler, 'builderNames', None) or []
+        builder = builders_by_name.get(builder_names[0]) if len(builder_names) == 1 else None
+        rule = getattr(builder.factory, 'changeRelevance', None) if builder else None
+        if rule and trigger_name + FAST_SKIP_SCHEDULER_SUFFIX in schedulers and not rule.is_relevant(changed_files):
+            fast_skip_triggers.append(trigger_name + FAST_SKIP_SCHEDULER_SUFFIX)
+        else:
+            relevant_triggers.append(trigger_name)
+    return relevant_triggers, fast_skip_triggers
+
+
 class Trigger(trigger.Trigger):
     # By default, set updateSourceStamp=False so that the triggered build uses the sourcestamp of the triggering build.
     def __init__(self, schedulerNames, include_revision=True, triggers=None, pull_request=False, updateSourceStamp=False, **kwargs):
@@ -3298,7 +3453,7 @@ class BuildLogLineObserver(ParseByLineLogObserver):
             self.error_context_buffer = []
 
 
-class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin):
+class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin, ChangedFilesMixin):
     name = 'compile-webkit'
     description = ['compiling']
     descriptionDone = ['Compiled WebKit']
@@ -3444,8 +3599,10 @@ class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin):
                 else:
                     steps_to_add.extend([UploadBuiltProduct()])
                 if triggers:
+                    relevant_triggers, fast_skip_triggers = partition_triggers_by_relevance(triggers, self._get_changed_files(), self.master.config)
+                    # Each Triggerable scheduler sets the priority of the build requests it creates.
                     steps_to_add.append(Trigger(
-                        schedulerNames=triggers,
+                        schedulerNames=relevant_triggers + fast_skip_triggers,
                         pull_request=bool(self.getProperty('github.number')),
                     ))
 
@@ -4419,7 +4576,7 @@ class RunWebKitTests(shell.Test, ResultsDBReportMixin, AddToLogMixin, ShellMixin
         logTextJson = self.log_observer_json.getStdout().rstrip()
 
         first_results = LayoutTestFailures.results_from_string(logTextJson)
-        is_main = self.getProperty('github.base.ref', DEFAULT_BRANCH) == DEFAULT_BRANCH
+        should_check_results_db = self.should_check_results_db()
 
         if first_results:
             self.setProperty('first_results_exceed_failure_limit', first_results.did_exceed_test_failure_limit)
@@ -4430,7 +4587,7 @@ class RunWebKitTests(shell.Test, ResultsDBReportMixin, AddToLogMixin, ShellMixin
             if first_results.failing_tests:
                 yield self._addToLog(self.test_failures_log_name, '\n'.join(first_results.failing_tests))
 
-            if is_main and first_results.failing_tests and not first_results.did_exceed_test_failure_limit:
+            if should_check_results_db and first_results.failing_tests and not first_results.did_exceed_test_failure_limit:
                 yield self.filter_failures_using_results_db(first_results.failing_tests)
                 self.setProperty('first_run_failures_filtered', sorted(self.failing_tests_filtered))
                 self.setProperty('results-db_' + self.prefix + 'pre_existing', sorted(self.pre_existing_failures_in_results_db))
@@ -4439,7 +4596,7 @@ class RunWebKitTests(shell.Test, ResultsDBReportMixin, AddToLogMixin, ShellMixin
 
             yield self.report_to_results_db(first_results.flaky_results, flaky_type='WithinStepDirtyTree', stage='first-run')
 
-        yield self.process_wk1_results('first_run', 'first_results', stage='first-run', flaky_type='WithinStepDirtyTree', check_results_db=is_main)
+        yield self.process_wk1_results('first_run', 'first_results', stage='first-run', flaky_type='WithinStepDirtyTree', check_results_db=should_check_results_db)
         self._parseRunWebKitTestsOutput(logText)
 
     @defer.inlineCallbacks
@@ -4610,6 +4767,9 @@ class RunWebKitTestsInStressMode(RunWebKitTests):
     name = 'run-layout-tests-in-stress-mode'
     suffix = 'stress-mode'
     EXIT_AFTER_FAILURES = '10'
+    # The queue's test paths and exclusions are not repeated: the tests to stress are listed explicitly,
+    # and a path such as imported/w3c/web-platform-tests would add its whole directory to the run.
+    # The child process count still applies, see setLayoutTestCommand.
     ENABLE_ADDITIONAL_ARGUMENTS = False
     STRESS_MODE = True
     FAILURE_MSG_IN_STRESS_MODE = 'Found test failures in stress mode'
@@ -4620,6 +4780,24 @@ class RunWebKitTestsInStressMode(RunWebKitTests):
         self.layout_test_class = layout_test_class
         super().__init__()
 
+    @staticmethod
+    def child_processes_arguments(additional_arguments):
+        """Extracts --child-processes (with attached or separate value) from a queue's additionalArguments."""
+        result = []
+        arguments = list(additional_arguments or [])
+        index = 0
+        while index < len(arguments):
+            argument = arguments[index]
+            index += 1
+            if argument.startswith('--child-processes='):
+                if argument.partition('=')[2]:
+                    result.append(argument)
+            elif argument == '--child-processes' and index < len(arguments):
+                if arguments[index] and not arguments[index].startswith('-'):
+                    result += [argument, arguments[index]]
+                    index += 1
+        return result
+
     def setLayoutTestCommand(self):
         if self.layout_test_class == RunWebKit1Tests:
             self.layout_test_driver = 'DumpRenderTree'
@@ -4627,6 +4805,7 @@ class RunWebKitTestsInStressMode(RunWebKitTests):
             self.layout_test_driver = 'WebKitTestRunner'
         RunWebKitTests.setLayoutTestCommand(self)
 
+        self.command += self.child_processes_arguments(self.getProperty('additionalArguments'))
         self.command += ['--iterations', self.num_iterations]
         modified_tests = self.getProperty('modified_tests')
         if modified_tests:
@@ -4814,7 +4993,7 @@ class ReRunWebKitTests(RunWebKitTests):
         logTextJson = self.log_observer_json.getStdout().rstrip()
 
         second_results = LayoutTestFailures.results_from_string(logTextJson)
-        is_main = self.getProperty('github.base.ref', DEFAULT_BRANCH) == DEFAULT_BRANCH
+        should_check_results_db = self.should_check_results_db()
 
         if second_results:
             self.setProperty('second_results_exceed_failure_limit', second_results.did_exceed_test_failure_limit)
@@ -4824,7 +5003,7 @@ class ReRunWebKitTests(RunWebKitTests):
             if second_results.failing_tests:
                 yield self._addToLog(self.test_failures_log_name, '\n'.join(second_results.failing_tests))
 
-            if is_main and second_results.failing_tests and not second_results.did_exceed_test_failure_limit:
+            if should_check_results_db and second_results.failing_tests and not second_results.did_exceed_test_failure_limit:
                 yield self.filter_failures_using_results_db(second_results.failing_tests)
                 self.setProperty('second_run_failures_filtered', sorted(self.failing_tests_filtered))
                 self.setProperty('results-db_' + self.prefix + 'pre_existing', sorted(self.pre_existing_failures_in_results_db))
@@ -4842,7 +5021,7 @@ class ReRunWebKitTests(RunWebKitTests):
                     results = self.merged_results(unique_fails, {'first-run': 'first_run_results', 'second-run': 'second_run_results'})
                     yield self.report_to_results_db(results, flaky_type='BetweenStepsDirtyTree')
 
-        second_wk1_results = yield self.process_wk1_results('second_run', 'second_results', stage='second-run', flaky_type='WithinStepDirtyTree', check_results_db=is_main)
+        second_wk1_results = yield self.process_wk1_results('second_run', 'second_results', stage='second-run', flaky_type='WithinStepDirtyTree', check_results_db=should_check_results_db)
         if second_wk1_results and (first_run_wk1_failures := self.getProperty('first_run_wk1_failures', None)) is not None:
             if self.getProperty('first_results_wk1_exceed_failure_limit', False) or second_wk1_results.did_exceed_test_failure_limit:
                 yield self._addToLog(self.results_db_log_name, 'A WK1 run exceeded the failure limit, so the two WK1 runs are not comparable\n')
@@ -5281,8 +5460,7 @@ class AnalyzeLayoutTestsResults(ResultsDBReportMixin, buildstep.BuildStep, AddTo
             failures_introduced_by_change = first_results_failing_tests.intersection(second_results_failing_tests) - clean_tree_results_failing_tests - clean_tree_results_flaky_tests
             # Completed runs already consulted the results database.
             both_runs_exceeded_failure_limit = first_results_did_exceed_test_failure_limit and second_results_did_exceed_test_failure_limit
-            is_main = self.getProperty('github.base.ref', DEFAULT_BRANCH) == DEFAULT_BRANCH
-            if failures_introduced_by_change and both_runs_exceeded_failure_limit and is_main:
+            if failures_introduced_by_change and both_runs_exceeded_failure_limit and self.should_check_results_db():
                 yield self.filter_failures_using_results_db(sorted(failures_introduced_by_change))
                 failures_introduced_by_change = set(self.failing_tests_filtered)
             if failures_introduced_by_change:

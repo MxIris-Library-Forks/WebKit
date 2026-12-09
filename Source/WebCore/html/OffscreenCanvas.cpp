@@ -272,6 +272,8 @@ ExceptionOr<std::optional<OffscreenRenderingContext>> OffscreenCanvas::getContex
         auto settings = convert<IDLDictionary<CanvasRenderingContext2DSettings>>(state, options);
         if (settings.hasException(scope)) [[unlikely]]
             return Exception { ExceptionCode::ExistingExceptionError };
+        if (RefPtr context = scriptExecutionContext(); context && !isPredefinedColorSpaceEnabled(settings.returnValue().colorSpace, *context))
+            return unsupportedPredefinedColorSpaceException();
 
         if (m_detached)
             return Exception { ExceptionCode::InvalidStateError };
@@ -408,13 +410,6 @@ ExceptionOr<Ref<ImageBitmap>> OffscreenCanvas::transferToImageBitmap()
     return ImageBitmap::create(buffer.releaseNonNull(), bitmapOriginClean);
 }
 
-static String toEncodingMimeType(const String& mimeType)
-{
-    if (!MIMETypeRegistry::isSupportedImageMIMETypeForEncoding(mimeType))
-        return "image/png"_s;
-    return mimeType.convertToASCIILowercase();
-}
-
 NODELETE static std::optional<double> qualityFromDouble(double qualityNumber)
 {
     if (!(qualityNumber >= 0 && qualityNumber <= 1))
@@ -438,7 +433,7 @@ void OffscreenCanvas::convertToBlob(ImageEncodeOptions&& options, Ref<DeferredPr
         return;
     }
 
-    auto encodingMIMEType = toEncodingMimeType(options.type);
+    auto encodingMIMEType = MIMETypeRegistry::imageMIMETypeForEncoding(options.type);
     auto quality = qualityFromDouble(options.quality);
 
     RefPtr context = canvasBaseScriptExecutionContext();

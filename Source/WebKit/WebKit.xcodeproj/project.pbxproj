@@ -1124,13 +1124,14 @@
 		3A05FCDA2C8909A2005EF8CB /* _WKWebPushSubscriptionData.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A05FCD32C890946005EF8CB /* _WKWebPushSubscriptionData.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		3A061A313017E09F00F8873B /* IsolatedSiteStore.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A061A2F3017E09F00F8873B /* IsolatedSiteStore.h */; };
 		3A061A423017E09F00F8873B /* IsolatedSitePersistence.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A061A403017E09F00F8873B /* IsolatedSitePersistence.h */; };
+		3A061B053017E09F00F8873B /* LoginDetectionMethod.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A061B013017E09F00F8873B /* LoginDetectionMethod.h */; };
+		3A061B063017E09F00F8873B /* OAuthFlowDetector.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A061B033017E09F00F8873B /* OAuthFlowDetector.h */; };
 		3A12CDBB29D4D30200D57EAE /* WebSWRegistrationStore.h in Headers */ = {isa = PBXBuildFile; fileRef = 3AC4C04529D35D1500402716 /* WebSWRegistrationStore.h */; };
 		3A18A2EF2AFF004C00DB976C /* _WKArchiveConfiguration.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A18A2EE2AFF004C00DB976C /* _WKArchiveConfiguration.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		3A18A2F52B02969900DB976C /* _WKArchiveExclusionRule.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A18A2F32B02969800DB976C /* _WKArchiveExclusionRule.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		3A4DC9CA2E9463AE0083A531 /* LegacyWebArchiveCallbackAggregator.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A4DC9C92E9463AE0083A531 /* LegacyWebArchiveCallbackAggregator.h */; };
 		3A7D62D629D38DD300D57DAC /* ServiceWorkerStorageManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A7D62D429D38DD300D57DAC /* ServiceWorkerStorageManager.h */; };
 		3A8801412FB2C9D600DBBD50 /* TimeBasedEvictionMode.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A88013F2FB2C9D600DBBD50 /* TimeBasedEvictionMode.h */; };
-		3A9BF25A2EC53ED4007D1C46 /* WebParentalControlsURLFilter.h in Headers */ = {isa = PBXBuildFile; fileRef = 3A9BF2572EC53ED4007D1C46 /* WebParentalControlsURLFilter.h */; };
 		3AE104C029CBC8BB00661165 /* OriginQuotaManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 3AE104BE29CBC8BB00661165 /* OriginQuotaManager.h */; };
 		3CAECB6627465AE400AB78D0 /* UnifiedSource113.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3CAECB5E27465AE300AB78D0 /* UnifiedSource113.cpp */; };
 		3F87B9BE158940190090FF62 /* WebColorChooser.h in Headers */ = {isa = PBXBuildFile; fileRef = 3F87B9BB15893F630090FF62 /* WebColorChooser.h */; };
@@ -2058,6 +2059,7 @@
 		99C607EB26FA9D4900A0953F /* _WKInspectorIBActions.h in Headers */ = {isa = PBXBuildFile; fileRef = 99C607EA26FA9D4800A0953F /* _WKInspectorIBActions.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		99C81D5A1C20E7E2005C4C82 /* AutomationClient.h in Headers */ = {isa = PBXBuildFile; fileRef = 99C81D551C20DFBE005C4C82 /* AutomationClient.h */; };
 		99C81D5D1C21F38B005C4C82 /* APIAutomationClient.h in Headers */ = {isa = PBXBuildFile; fileRef = 99C81D5B1C20E817005C4C82 /* APIAutomationClient.h */; };
+		CFB8850381354E68AA59B709 /* BidiPreloadScripts.h in Headers */ = {isa = PBXBuildFile; fileRef = CFB8850181354E68AA59B709 /* BidiPreloadScripts.h */; };
 		99D808292E85F04200A3EFCC /* WebAutomationSessionMacros.h in Headers */ = {isa = PBXBuildFile; fileRef = 99D808272E85F04200A3EFCC /* WebAutomationSessionMacros.h */; };
 		99D8082C2E85F04200A3EFCC /* BidiScriptResultOwnership.h in Headers */ = {isa = PBXBuildFile; fileRef = 99D8082A2E85F04200A3EFCC /* BidiScriptResultOwnership.h */; };
 		99E714C51C124A0400665B3A /* _WKAutomationDelegate.h in Headers */ = {isa = PBXBuildFile; fileRef = 99E714C11C1249E600665B3A /* _WKAutomationDelegate.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -5681,6 +5683,10 @@
 		3A061A303017E09F00F8873B /* IsolatedSiteStore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = IsolatedSiteStore.cpp; sourceTree = "<group>"; };
 		3A061A403017E09F00F8873B /* IsolatedSitePersistence.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IsolatedSitePersistence.h; sourceTree = "<group>"; };
 		3A061A413017E09F00F8873B /* IsolatedSitePersistence.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = IsolatedSitePersistence.cpp; sourceTree = "<group>"; };
+		3A061B013017E09F00F8873B /* LoginDetectionMethod.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LoginDetectionMethod.h; sourceTree = "<group>"; };
+		3A061B023017E09F00F8873B /* LoginDetectionMethod.serialization.in */ = {isa = PBXFileReference; lastKnownFileType = text; path = LoginDetectionMethod.serialization.in; sourceTree = "<group>"; };
+		3A061B033017E09F00F8873B /* OAuthFlowDetector.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = OAuthFlowDetector.h; sourceTree = "<group>"; };
+		3A061B043017E09F00F8873B /* OAuthFlowDetector.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = OAuthFlowDetector.cpp; sourceTree = "<group>"; };
 		3A068FF32F98A6AC0038FAC7 /* WKXRControllerManager.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKXRControllerManager.mm; sourceTree = "<group>"; };
 		3A068FF42F98A6AC0038FAC7 /* WKXRTrackingManager.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKXRTrackingManager.mm; sourceTree = "<group>"; };
 		3A18A2EE2AFF004C00DB976C /* _WKArchiveConfiguration.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = _WKArchiveConfiguration.h; sourceTree = "<group>"; };
@@ -5699,8 +5705,6 @@
 		3A88013F2FB2C9D600DBBD50 /* TimeBasedEvictionMode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimeBasedEvictionMode.h; sourceTree = "<group>"; };
 		3A8801402FB2C9D600DBBD50 /* TimeBasedEvictionMode.serialization.in */ = {isa = PBXFileReference; lastKnownFileType = text; path = TimeBasedEvictionMode.serialization.in; sourceTree = "<group>"; };
 		3A8997E029B25E8E00AB88B6 /* WebCookieCacheCocoa.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WebCookieCacheCocoa.mm; sourceTree = "<group>"; };
-		3A9BF2572EC53ED4007D1C46 /* WebParentalControlsURLFilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = WebParentalControlsURLFilter.h; path = ios/WebParentalControlsURLFilter.h; sourceTree = "<group>"; };
-		3A9BF2582EC53ED4007D1C46 /* WebParentalControlsURLFilter.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = WebParentalControlsURLFilter.mm; path = ios/WebParentalControlsURLFilter.mm; sourceTree = "<group>"; };
 		3AA50E2C28D37F8700D024E4 /* ProcessAssertionCocoa.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = ProcessAssertionCocoa.mm; sourceTree = "<group>"; };
 		3AA994092B0B15CD00253533 /* WKExtrinsicButton.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WKExtrinsicButton.h; sourceTree = "<group>"; };
 		3AA9940A2B0B15CE00253533 /* WKExtrinsicButton.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WKExtrinsicButton.mm; sourceTree = "<group>"; };
@@ -7877,6 +7881,8 @@
 		99C81D561C20DFBE005C4C82 /* AutomationClient.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = AutomationClient.mm; sourceTree = "<group>"; };
 		99C81D5B1C20E817005C4C82 /* APIAutomationClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = APIAutomationClient.h; sourceTree = "<group>"; };
 		99CA66C8203668220074F35E /* EnterFullscreen.js */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.javascript; path = EnterFullscreen.js; sourceTree = "<group>"; };
+		CFB8850181354E68AA59B709 /* BidiPreloadScripts.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BidiPreloadScripts.h; sourceTree = "<group>"; };
+		CFB8850281354E68AA59B709 /* BidiPreloadScripts.serialization.in */ = {isa = PBXFileReference; lastKnownFileType = text; path = BidiPreloadScripts.serialization.in; sourceTree = "<group>"; };
 		99D808272E85F04200A3EFCC /* WebAutomationSessionMacros.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WebAutomationSessionMacros.h; sourceTree = "<group>"; };
 		99D8082A2E85F04200A3EFCC /* BidiScriptResultOwnership.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BidiScriptResultOwnership.h; sourceTree = "<group>"; };
 		99D8082B2E85F04200A3EFCC /* BidiScriptResultOwnership.serialization.in */ = {isa = PBXFileReference; lastKnownFileType = text; path = BidiScriptResultOwnership.serialization.in; sourceTree = "<group>"; };
@@ -10737,6 +10743,8 @@
 				5C37A5BE2970DB6000D222A0 /* LoadedWebArchive.h */,
 				2D10875F1D2C573E00B85F82 /* LoadParameters.h */,
 				46B9E2372B04228A008346A5 /* LoadParameters.serialization.in */,
+				3A061B013017E09F00F8873B /* LoginDetectionMethod.h */,
+				3A061B023017E09F00F8873B /* LoginDetectionMethod.serialization.in */,
 				E326F4D92CA6C44F00182187 /* LogStream.h */,
 				E326F4DA2CA6C44F00182187 /* LogStream.mm */,
 				E3DC5B1A2C9AE09700D73BB3 /* LogStreamIdentifier.h */,
@@ -12839,8 +12847,6 @@
 				86D1967F29A50FDE0083B077 /* WebAutocorrectionData.serialization.in */,
 				2DA944991884E4F000ED86DB /* WebIOSEventFactory.h */,
 				2DA9449A1884E4F000ED86DB /* WebIOSEventFactory.mm */,
-				3A9BF2572EC53ED4007D1C46 /* WebParentalControlsURLFilter.h */,
-				3A9BF2582EC53ED4007D1C46 /* WebParentalControlsURLFilter.mm */,
 				C19D23DE25E6F02400FA03F3 /* WebPreferencesDefaultValuesIOS.h */,
 				F4AC655E22A3140E00A05607 /* WebPreferencesDefaultValuesIOS.mm */,
 			);
@@ -16002,6 +16008,8 @@
 		99D808282E85F04200A3EFCC /* Automation */ = {
 			isa = PBXGroup;
 			children = (
+				CFB8850181354E68AA59B709 /* BidiPreloadScripts.h */,
+				CFB8850281354E68AA59B709 /* BidiPreloadScripts.serialization.in */,
 				99D8082A2E85F04200A3EFCC /* BidiScriptResultOwnership.h */,
 				99D8082B2E85F04200A3EFCC /* BidiScriptResultOwnership.serialization.in */,
 				99D808272E85F04200A3EFCC /* WebAutomationSessionMacros.h */,
@@ -16606,6 +16614,8 @@
 				93425898255B534B0059EEDD /* MediaPermissionUtilities.h */,
 				5E55104200000000000C0001 /* MemoryFootprintMonitor.cpp */,
 				5E55104200000000000C0002 /* MemoryFootprintMonitor.h */,
+				3A061B043017E09F00F8873B /* OAuthFlowDetector.cpp */,
+				3A061B033017E09F00F8873B /* OAuthFlowDetector.h */,
 				1C5A104E287BB1E90034FDA4 /* OverrideLanguages.cpp */,
 				1C5A104F287BB1E90034FDA4 /* OverrideLanguages.h */,
 				D2FB53952E13020F00AF9D5C /* PageClient.cpp */,
@@ -18694,6 +18704,7 @@
 				692693C7A1078ED75489C9D8 /* BidiInputAgent.h in Headers */,
 				9C1CEEB44DB296ADA0A864E6 /* BidiNetworkAgent.h in Headers */,
 				997EB9DA2E5544FC002CFED7 /* BidiPermissionsAgent.h in Headers */,
+				CFB8850381354E68AA59B709 /* BidiPreloadScripts.h in Headers */,
 				F3272B832DB997C6007B3A9A /* BidiScriptAgent.h in Headers */,
 				99D8082C2E85F04200A3EFCC /* BidiScriptResultOwnership.h in Headers */,
 				5EEC72522DC1B32300D012DD /* BidiSessionAgent.h in Headers */,
@@ -19002,6 +19013,7 @@
 				4659F25F275FF6B200BBB369 /* LockdownModeObserver.h in Headers */,
 				E3C788F22D035CED00D6C13D /* LogClient.h in Headers */,
 				51A7F2F3125BF820008AEB1D /* Logging.h in Headers */,
+				3A061B053017E09F00F8873B /* LoginDetectionMethod.h in Headers */,
 				0FDCD7F71D47E92A009F08BC /* LogInitialization.h in Headers */,
 				E326F4DD2CA6C44F00182187 /* LogStream.h in Headers */,
 				E38034DC2C63D6670095F1E0 /* LogStreamMessages.h in Headers */,
@@ -19120,6 +19132,7 @@
 				1C20936022318CB000026A39 /* NSAttributedString.h in Headers */,
 				1C2184022233872800BAC700 /* NSAttributedStringPrivate.h in Headers */,
 				3754D5451B3A29FD003A4C7F /* NSInvocationSPI.h in Headers */,
+				3A061B063017E09F00F8873B /* OAuthFlowDetector.h in Headers */,
 				3AE104C029CBC8BB00661165 /* OriginQuotaManager.h in Headers */,
 				93085DCA26E29775000EC6A7 /* OriginStorageManager.h in Headers */,
 				F4EB4AFD269CD7F300D297AE /* OSStateSPI.h in Headers */,
@@ -19691,7 +19704,6 @@
 				0201B9522C238F4800227220 /* WebPageProxyTesting.h in Headers */,
 				0201B9552C238FA800227220 /* WebPageTesting.h in Headers */,
 				C0CE72A11A47E71D00BC0EC4 /* WebPageTestingMessages.h in Headers */,
-				3A9BF25A2EC53ED4007D1C46 /* WebParentalControlsURLFilter.h in Headers */,
 				512127C41908239A00DAF35C /* WebPasteboardOverrides.h in Headers */,
 				7C4694D11A51E36800AD5845 /* WebPasteboardProxy.h in Headers */,
 				7C4694CA1A4B4EA100AD5845 /* WebPasteboardProxyMessages.h in Headers */,

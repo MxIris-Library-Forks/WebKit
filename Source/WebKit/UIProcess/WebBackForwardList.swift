@@ -744,7 +744,7 @@ final class WebBackForwardList {
         }
 
         for (i, entry) in entries.enumerated() {
-            #if compiler(>=6.5) && !SWIFT_WEBKIT_TOOLCHAIN
+            #if compiler(>=6.5)
             let hasFilter = Bool(fromCxx: filter.pointee)
             #else
             let hasFilter = filter.pointee.__convertToBool()
@@ -1152,6 +1152,8 @@ final class WebBackForwardList {
 
         try messageCheckItemURLs(frameState: navigatedFrameState, process: process)
 
+        WebKit.WebBackForwardListFrameItem.setHostingSite(navigatedFrameState.ptr(), process.ptr(), browsingContextGroup)
+
         let navigatedFrameID = navigatedFrameState.ptr().frameID
         let targetFrame = WebKit.WebFrameProxy.webFrame(navigatedFrameID)
 
@@ -1240,6 +1242,10 @@ final class WebBackForwardList {
             return
         }
 
+        if let page = page.get() {
+            WebKit.WebBackForwardListFrameItem.setHostingSite(frameState.ptr(), process.ptr(), page.browsingContextGroup())
+        }
+
         if let frameItem = WebKit.WebBackForwardListFrameItem.itemForID(item.identifier(), frameItemID) {
             frameItem.setChild(consuming: frameState)
         }
@@ -1296,6 +1302,7 @@ final class WebBackForwardList {
             contentsMatch(webPageProxy.identifier(), item.pageID()) && contentsMatch(itemID, item.identifier())
         }
         let oldFrameID = frameItem.frameID()
+        WebKit.WebBackForwardListFrameItem.setHostingSite(frameState.ptr(), process.ptr(), webPageProxy.browsingContextGroup())
         frameItem.updateFrameStatePayload(consuming: frameState)
         let newFrameID = frameItem.frameID()
         if let oldFrameID = Optional(fromCxx: oldFrameID) {

@@ -30,6 +30,7 @@
 #include "CSSSelectorInlines.h"
 #include "CSSSelectorList.h"
 #include "CommonAtomStrings.h"
+#include "CompiledSelector.h"
 #include "HTMLNames.h"
 #include "MutableCSSSelector.h"
 #include "SelectorPseudoTypeMap.h"
@@ -849,10 +850,20 @@ auto CSSSelector::RareData::create(AtomString&& value) -> Ref<RareData>
 
 bool CSSSelector::RareData::matchNth(int count)
 {
-    if (a > 0)
-        return count >= b && !((count - b) % a);
-    if (a < 0)
-        return count <= b && !((b - count) % -a);
+    if (a > 0) {
+        // Normalize a negative b to [0, a) so count - b cannot overflow.
+        int offset = b;
+        if (offset < 0) {
+            offset %= a;
+            if (offset)
+                offset += a;
+        }
+        return count >= offset && !((count - offset) % a);
+    }
+    if (a < 0) {
+        // % a, not % -a, since -a overflows for INT_MIN.
+        return count <= b && !((b - count) % a);
+    }
     return count == b;
 }
 
@@ -903,6 +914,26 @@ CSSSelector::CSSSelector(const CSSSelector& other, MutableSelectorCopyTag)
     m_isFirstInComplexSelector = true;
     m_isLastInComplexSelector = true;
 }
+
+#if ENABLE(CSS_SELECTOR_JIT)
+CompiledSelector& CSSSelector::compiledHasArgumentSelector(unsigned index) const
+{
+    ASSERT(isHasPseudoClass());
+    auto& compiledSelectors = m_data.rareData->compiledHasArgumentSelectors;
+    if (compiledSelectors.isEmpty())
+        compiledSelectors = FixedVector<CompiledSelector>(selectorList()->size());
+    return compiledSelectors[index];
+}
+
+void CSSSelector::releaseCompiledHasArgumentSelectors() const
+{
+    visitSimpleSelectors([](auto& selector) {
+        if (selector.isHasPseudoClass())
+            selector.m_data.rareData->compiledHasArgumentSelectors = { };
+        return false;
+    }, VisitFunctionalPseudoClasses::Yes);
+}
+#endif
 
 bool CSSSelector::visitSimpleSelectors(NOESCAPE const VisitFunctor& functor, VisitFunctionalPseudoClasses visitFunctionalPseudoClasses, VisitOnlySubject visitOnlySubject) const
 {

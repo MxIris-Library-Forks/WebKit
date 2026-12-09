@@ -64,10 +64,13 @@
 #include <JavaScriptCore/InspectorFrontendRouter.h>
 #include <JavaScriptCore/MathCommon.h>
 #include <WebCore/FrameLoaderTypes.h>
+#include <WebCore/ImageUtilities.h>
 #include <WebCore/InspectorResourceUtilities.h>
 #include <WebCore/MIMETypeRegistry.h>
+#include <WebCore/NativeImage.h>
 #include <WebCore/NetworkInterception.h>
 #include <WebCore/PointerEventTypeNames.h>
+#include <WebCore/ShareableBitmap.h>
 #include <algorithm>
 #include <cmath>
 #include <wtf/Borrow.h>
@@ -78,6 +81,7 @@
 #include <wtf/MainThread.h>
 #include <wtf/URL.h>
 #include <wtf/UUID.h>
+#include <wtf/text/Base64.h>
 #include <wtf/text/MakeString.h>
 
 #if ENABLE(WEBDRIVER_KEYBOARD_GRAPHEME_CLUSTERS)
@@ -1940,6 +1944,11 @@ void WebAutomationSession::wheelEventsFlushedForPage(const WebPageProxy& page)
 }
 
 #if ENABLE(WEBDRIVER_BIDI)
+BidiPreloadScripts WebAutomationSession::preloadScriptsForPage(const WebPageProxy& page) const
+{
+    return m_bidiProcessor->scriptAgent().preloadScriptsForPage(page);
+}
+
 void WebAutomationSession::didCreatePage(WebPageProxy& page)
 {
     m_bidiProcessor->browserAgent().didCreatePage(page);
@@ -1983,11 +1992,6 @@ void WebAutomationSession::navigationCommittedForFrame(const WebFrameProxy& fram
         m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::NavigationCommitted, bidiSubscriptionScopeForFrame(frame), [&] {
             m_bidiProcessor->browsingContextDomainNotifier().navigationCommitted(frameHandle, navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string());
         });
-    }
-
-    if (RefPtr page = frame.page()) {
-        auto pageHandle = handleForWebPageProxy(*page);
-        m_bidiProcessor->scriptAgent().executePreloadScriptsForContext(pageHandle, frame.isMainFrame() ? emptyString() : frameHandle);
     }
 
     // A command waiting on the frame completes when its navigation commits, and so does every command on the frame
@@ -2518,21 +2522,6 @@ void WebAutomationSession::handleRunOpenPanel(const WebPageProxy& page, const We
 
 void WebAutomationSession::evaluateJavaScriptFunction(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, const String& function, Ref<JSON::Array>&& arguments, std::optional<bool>&& expectsImplicitCallbackArgument, std::optional<bool>&& forceUserGesture, std::optional<double>&& callbackTimeout, Inspector::CommandCallback<String>&& callback)
 {
-    evaluateJavaScriptFunction(browsingContextHandle, frameHandle, function, WTF::move(arguments), WTF::move(expectsImplicitCallbackArgument), WTF::move(forceUserGesture), WTF::move(callbackTimeout), UserPromptEndsEvaluation::Yes, WTF::move(callback));
-}
-
-void WebAutomationSession::evaluateJavaScriptFunctionForBidi(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, const String& function, Ref<JSON::Array>&& arguments, std::optional<bool>&& forceUserGesture, Inspector::CommandCallback<String>&& callback)
-{
-    evaluateJavaScriptFunction(browsingContextHandle, frameHandle, function, WTF::move(arguments), false, WTF::move(forceUserGesture), std::nullopt, UserPromptEndsEvaluation::No, WTF::move(callback));
-}
-
-HashMap<uint64_t, Inspector::CommandCallback<String>>& WebAutomationSession::evaluateJavaScriptFunctionCallbacks(UserPromptEndsEvaluation userPromptEndsEvaluation)
-{
-    return userPromptEndsEvaluation == UserPromptEndsEvaluation::Yes ? m_evaluateJavaScriptFunctionCallbacks : m_evaluateJavaScriptFunctionForBidiCallbacks;
-}
-
-void WebAutomationSession::evaluateJavaScriptFunction(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, const String& function, Ref<JSON::Array>&& arguments, std::optional<bool>&& expectsImplicitCallbackArgument, std::optional<bool>&& forceUserGesture, std::optional<double>&& callbackTimeout, UserPromptEndsEvaluation userPromptEndsEvaluation, Inspector::CommandCallback<String>&& callback)
-{
     auto page = webPageProxyForHandle(browsingContextHandle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
 
@@ -2545,10 +2534,10 @@ void WebAutomationSession::evaluateJavaScriptFunction(const Inspector::Protocol:
     });
 
     uint64_t callbackID = m_nextEvaluateJavaScriptCallbackID++;
-    evaluateJavaScriptFunctionCallbacks(userPromptEndsEvaluation).set(callbackID, WTF::move(callback));
+    m_evaluateJavaScriptFunctionCallbacks.set(callbackID, WTF::move(callback));
 
-    page->sendWithAsyncReplyToProcessContainingFrameWithoutDestinationIdentifier(frameID, Messages::WebAutomationSessionProxy::EvaluateJavaScriptFunction(page->webPageIDInProcessForFrame(frameID), frameID, function, argumentsVector, expectsImplicitCallbackArgument.value_or(false), forceUserGesture.value_or(false), WTF::move(callbackTimeout)), CompletionHandler<void(String&&, String&&)> { [protectedThis = Ref { *this }, callbackID, userPromptEndsEvaluation](String&& result, String&& errorType) {
-        auto callback = protectedThis->evaluateJavaScriptFunctionCallbacks(userPromptEndsEvaluation).take(callbackID);
+    page->sendWithAsyncReplyToProcessContainingFrameWithoutDestinationIdentifier(frameID, Messages::WebAutomationSessionProxy::EvaluateJavaScriptFunction(page->webPageIDInProcessForFrame(frameID), frameID, function, argumentsVector, expectsImplicitCallbackArgument.value_or(false), forceUserGesture.value_or(false), WTF::move(callbackTimeout)), CompletionHandler<void(String&&, String&&)> { [protectedThis = Ref { *this }, callbackID](String&& result, String&& errorType) {
+        auto callback = protectedThis->m_evaluateJavaScriptFunctionCallbacks.take(callbackID);
         if (!callback)
             return;
 
@@ -4447,7 +4436,21 @@ void WebAutomationSession::takeScreenshot(const Inspector::Protocol::Automation:
 }
 
 #if ENABLE(WEBDRIVER_BIDI)
-void WebAutomationSession::captureBidiScreenshot(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, bool documentOrigin, std::optional<WebCore::FloatRect>&& clip, std::optional<double>&& maxWidth, std::optional<double>&& maxHeight, CommandCallback<String>&& callback)
+// https://w3c.github.io/webdriver-bidi/#encode-a-canvas-as-base64
+static std::optional<String> base64EncodedBidiScreenshotData(const RefPtr<WebCore::NativeImage>& image, const String& mimeType, std::optional<double> quality)
+{
+    const auto data = WebCore::encodeData(image, mimeType, quality);
+    if (data.isEmpty())
+        return std::nullopt;
+
+    auto base64EncodedData = WTF::base64EncodeToStringReturnNullIfOverflow(std::as_bytes(data.span()));
+    if (base64EncodedData.isNull())
+        return std::nullopt;
+
+    return base64EncodedData;
+}
+
+void WebAutomationSession::captureBidiScreenshot(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, bool documentOrigin, std::optional<WebCore::FloatRect>&& clip, std::optional<double>&& maxWidth, std::optional<double>&& maxHeight, const String& mimeType, std::optional<double>&& quality, CommandCallback<String>&& callback)
 {
     // https://w3c.github.io/webdriver-bidi/#get-a-navigable fails with "no such frame".
     auto page = webPageProxyForHandle(handle);
@@ -4461,29 +4464,34 @@ void WebAutomationSession::captureBidiScreenshot(const Inspector::Protocol::Auto
     // bitmap size. WebPageProxy::takeSnapshot() then paints the navigable's own document, rather than what the top-level page
     // shows of it, and with Site Isolation, it has the frames hosted by other processes drawn too. As with classic screenshots,
     // the two steps aren't atomic, so the page can scroll or navigate in between.
-    CompletionHandler<void(std::optional<String>&&, WebCore::IntRect&&, WebCore::IntSize&&)> completionHandler = [page = protect(*page), frameID, callback = WTF::move(callback)](std::optional<String>&& optionalError, WebCore::IntRect&& rect, WebCore::IntSize&& bitmapSize) mutable {
+    CompletionHandler<void(std::optional<String>&&, WebCore::IntRect&&, WebCore::IntSize&&)> completionHandler = [page = protect(*page), frameID, mimeType = String { mimeType }, quality = WTF::move(quality), callback = WTF::move(callback)](std::optional<String>&& optionalError, WebCore::IntRect&& rect, WebCore::IntSize&& bitmapSize) mutable {
         ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF_SET(optionalError);
 
         // An empty reply with no error means the WebContent process went away before answering.
         ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(rect.isEmpty() || bitmapSize.isEmpty(), InternalError);
 
+        // The capture is encoded the way a canvas serializes its bitmap, so image/jpeg reads the quality and has
+        // transparent pixels composited onto black.
 #if PLATFORM(COCOA)
-        page->takeSnapshot(frameID, rect, bitmapSize, SnapshotOption::Shareable, [callback = WTF::move(callback)](CGImageRef image) mutable {
+        page->takeSnapshot(frameID, rect, bitmapSize, SnapshotOption::Shareable, [mimeType = WTF::move(mimeType), quality, callback = WTF::move(callback)](CGImageRef image) mutable {
             ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!image, ScreenshotError);
 
-            std::optional<String> base64EncodedData = platformGetBase64EncodedPNGData(image);
+            auto base64EncodedData = base64EncodedBidiScreenshotData(WebCore::NativeImage::create(RetainPtr { image }), mimeType, quality);
             ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!base64EncodedData, ScreenshotError);
 
-            callback(base64EncodedData.value());
+            callback(WTF::move(*base64EncodedData));
         });
 #else
-        page->takeSnapshotLegacy(frameID, rect, bitmapSize, SnapshotOption::Shareable, [callback = WTF::move(callback)](std::optional<ShareableBitmap::Handle>&& imageDataHandle) mutable {
+        page->takeSnapshotLegacy(frameID, rect, bitmapSize, SnapshotOption::Shareable, [mimeType = WTF::move(mimeType), quality, callback = WTF::move(callback)](std::optional<ShareableBitmap::Handle>&& imageDataHandle) mutable {
             ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!imageDataHandle, ScreenshotError);
 
-            std::optional<String> base64EncodedData = platformGetBase64EncodedPNGData(WTF::move(*imageDataHandle));
+            RefPtr bitmap = ShareableBitmap::create(WTF::move(*imageDataHandle), SharedMemory::Protection::ReadOnly);
+            ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!bitmap, ScreenshotError);
+
+            auto base64EncodedData = base64EncodedBidiScreenshotData(bitmap->createNativeImage(), mimeType, quality);
             ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!base64EncodedData, ScreenshotError);
 
-            callback(base64EncodedData.value());
+            callback(WTF::move(*base64EncodedData));
         });
 #endif
     };

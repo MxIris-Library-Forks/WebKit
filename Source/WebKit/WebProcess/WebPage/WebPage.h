@@ -26,6 +26,7 @@
 #pragma once
 
 #include "APIObject.h"
+#include "BidiPreloadScripts.h"
 #include "MessageReceiver.h"
 #include "MessageSender.h"
 #include "RemoteSnapshotIdentifier.h"
@@ -445,6 +446,8 @@ using TextSuggestionID = WTF::UUID;
 } // namespace WebCore
 
 namespace WebKit {
+
+enum class LoginDetectionMethod : uint8_t;
 
 class CallbackID;
 class ContextMenuContextData;
@@ -1818,6 +1821,11 @@ public:
 
     NODELETE bool isControlledByAutomation() const;
     NODELETE void setControlledByAutomation(bool);
+#if ENABLE(WEBDRIVER_BIDI)
+    const BidiPreloadScripts& bidiPreloadScripts() const LIFETIME_BOUND { return m_bidiPreloadScripts; }
+    void setBidiPreloadScripts(BidiPreloadScripts&&);
+    void clearBidiPreloadScripts(const String& sessionIdentifier);
+#endif
     void setNetworkInterception(Inspector::NetworkInterception&&, CompletionHandler<void()>&&);
     void resolveNetworkInterception(WebCore::ResourceLoaderIdentifier, Inspector::NetworkInterceptOwner, Inspector::NetworkInterceptionPhase, Inspector::NetworkInterceptionResolution&&);
     void setResourceCachingDisabledByAutomation(bool);
@@ -1916,8 +1924,9 @@ public:
 
     void hasStorageAccess(WebCore::RegistrableDomain&& subFrameDomain, WebCore::RegistrableDomain&& topFrameDomain, WebFrame&, CompletionHandler<void(bool)>&&);
     void requestStorageAccess(WebCore::RegistrableDomain&& subFrameDomain, WebCore::RegistrableDomain&& topFrameDomain, WebFrame&, WebCore::StorageAccessScope, WebCore::HasUserGestureOrNoUserGestureRequired, CompletionHandler<void(WebCore::RequestStorageAccessResult)>&&);
-    void setLoginStatus(WebCore::RegistrableDomain&&, WebCore::IsLoggedIn, CompletionHandler<void()>&&);
+    void setLoginStatus(WebCore::LocalFrame&, WebCore::RegistrableDomain&&, WebCore::IsLoggedIn, CompletionHandler<void()>&&);
     void isLoggedIn(WebCore::RegistrableDomain&&, CompletionHandler<void(bool)>&&);
+    void didDetectPossibleLogin(WebCore::LocalFrame&, LoginDetectionMethod);
     bool hasPageLevelStorageAccess(const WebCore::RegistrableDomain& topLevelDomain, const WebCore::RegistrableDomain& resourceDomain) const;
     void addDomainWithPageLevelStorageAccess(const WebCore::RegistrableDomain& topLevelDomain, const WebCore::RegistrableDomain& resourceDomain);
     void clearPageLevelStorageAccess();
@@ -2230,7 +2239,7 @@ public:
     const Vector<RendererBufferFormat>& preferredBufferFormats() const LIFETIME_BOUND { return m_preferredBufferFormats; }
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     const String& mediaPlaybackEnvironment() const LIFETIME_BOUND { return m_mediaPlaybackEnvironment; }
     void setMediaPlaybackEnvironment(const String&);
     const String& displayCaptureEnvironment() const LIFETIME_BOUND { return m_displayCaptureEnvironment; }
@@ -3001,6 +3010,9 @@ private:
     const UniqueRef<Internals> m_internals;
 
     const WebCore::PageIdentifier m_identifier;
+#if ENABLE(WEBDRIVER_BIDI)
+    BidiPreloadScripts m_bidiPreloadScripts;
+#endif
 
     RefPtr<WebCore::Page> m_page;
 
@@ -3052,6 +3064,8 @@ private:
 
     bool m_alwaysShowsHorizontalScroller { false };
     bool m_alwaysShowsVerticalScroller { false };
+
+    WeakHashSet<WebCore::Document, WebCore::WeakPtrImplWithEventTargetData> m_notifiedLoginDetectionDocuments;
 
 #if !PLATFORM(COCOA)
     bool m_shouldRenderDOMInGPUProcess { false };
@@ -3605,7 +3619,7 @@ private:
     WeakHashSet<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> m_elementsToExcludeFromRemoveBackground;
 #endif
 
-#if ENABLE(EXTENSION_CAPABILITIES)
+#if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     String m_mediaPlaybackEnvironment;
     String m_displayCaptureEnvironment;
 #endif

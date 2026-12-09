@@ -330,6 +330,16 @@ enum class PredefinedColorSpaceTag : uint8_t {
 #if ENABLE(PREDEFINED_COLOR_SPACE_DISPLAY_P3)
     DisplayP3Linear = 3,
 #endif
+#if ENABLE(PREDEFINED_COLOR_SPACE_REC2100)
+    Rec2100HLG = 4,
+    Rec2100PQ = 5,
+    Rec2100Linear = 6,
+#endif
+};
+
+enum class ImageDataPixelFormatTag : uint8_t {
+    RgbaUnorm8 = 0,
+    RgbaFloat16 = 1,
 };
 
 enum ColorSpaceTag {
@@ -1209,6 +1219,7 @@ public:
             write(dataLength);
             write(protect(data->data().arrayBufferView())->span());
             write(data->colorSpace());
+            write(data->pixelFormat());
             return true;
         }
         if (obj->inherits<JSMessagePort>()) {
@@ -1471,6 +1482,31 @@ private:
             break;
         case PredefinedColorSpace::DisplayP3Linear:
             JSC::StructuredCloneInternal::writeLittleEndian<uint8_t>(m_buffer, static_cast<uint8_t>(PredefinedColorSpaceTag::DisplayP3Linear));
+            break;
+#endif
+#if ENABLE(PREDEFINED_COLOR_SPACE_REC2100)
+        case PredefinedColorSpace::Rec2100HLG:
+            JSC::StructuredCloneInternal::writeLittleEndian<uint8_t>(m_buffer, static_cast<uint8_t>(PredefinedColorSpaceTag::Rec2100HLG));
+            break;
+        case PredefinedColorSpace::Rec2100PQ:
+            JSC::StructuredCloneInternal::writeLittleEndian<uint8_t>(m_buffer, static_cast<uint8_t>(PredefinedColorSpaceTag::Rec2100PQ));
+            break;
+        case PredefinedColorSpace::Rec2100Linear:
+            JSC::StructuredCloneInternal::writeLittleEndian<uint8_t>(m_buffer, static_cast<uint8_t>(PredefinedColorSpaceTag::Rec2100Linear));
+            break;
+#endif
+        }
+    }
+
+    void write(ImageDataPixelFormat pixelFormat)
+    {
+        switch (pixelFormat) {
+        case ImageDataPixelFormat::RgbaUnorm8:
+            JSC::StructuredCloneInternal::writeLittleEndian<uint8_t>(m_buffer, static_cast<uint8_t>(ImageDataPixelFormatTag::RgbaUnorm8));
+            break;
+#if ENABLE(PIXEL_FORMAT_RGBA16F)
+        case ImageDataPixelFormat::RgbaFloat16:
+            JSC::StructuredCloneInternal::writeLittleEndian<uint8_t>(m_buffer, static_cast<uint8_t>(ImageDataPixelFormatTag::RgbaFloat16));
             break;
 #endif
         }
@@ -2187,6 +2223,39 @@ private:
         case PredefinedColorSpaceTag::DisplayP3Linear:
             result = PredefinedColorSpace::DisplayP3Linear;
             return true;
+#endif
+#if ENABLE(PREDEFINED_COLOR_SPACE_REC2100)
+        case PredefinedColorSpaceTag::Rec2100HLG:
+            result = PredefinedColorSpace::Rec2100HLG;
+            return true;
+        case PredefinedColorSpaceTag::Rec2100PQ:
+            result = PredefinedColorSpace::Rec2100PQ;
+            return true;
+        case PredefinedColorSpaceTag::Rec2100Linear:
+            result = PredefinedColorSpace::Rec2100Linear;
+            return true;
+#endif
+        default:
+            return false;
+        }
+    }
+
+    NODELETE bool read(ImageDataPixelFormat& result)
+    {
+        uint8_t tag;
+        if (!read(tag))
+            return false;
+
+        switch (static_cast<ImageDataPixelFormatTag>(tag)) {
+        case ImageDataPixelFormatTag::RgbaUnorm8:
+            result = ImageDataPixelFormat::RgbaUnorm8;
+            return true;
+        case ImageDataPixelFormatTag::RgbaFloat16:
+#if ENABLE(PIXEL_FORMAT_RGBA16F)
+            result = ImageDataPixelFormat::RgbaFloat16;
+            return true;
+#else
+            return false;
 #endif
         default:
             return false;
@@ -3413,8 +3482,14 @@ public:
                     return JSValue();
             }
 
+            auto resultPixelFormat = ImageDataPixelFormat::RgbaUnorm8;
+            if (m_majorVersion >= 17) {
+                if (!read(resultPixelFormat))
+                    return JSValue();
+            }
+
             if (length) {
-                auto area = IntSize(width, height).area<RecordOverflow>() * 4;
+                auto area = IntSize(width, height).area<RecordOverflow>() * static_cast<int>(PixelBuffer::bytesPerPixel(toPixelFormat(resultPixelFormat)));
                 if (area.hasOverflowed() || area.value() != length) {
                     SERIALIZE_TRACE("FAIL deserialize");
                     fail();
@@ -3425,7 +3500,7 @@ public:
             if (!m_isDOMGlobalObject)
                 return jsNull();
 
-            auto result = ImageData::create(width, height, resultColorSpace, { }, bufferStart.first(length));
+            auto result = ImageData::create(width, height, resultColorSpace, ImageDataSettings { .colorSpace = std::nullopt, .pixelFormat = resultPixelFormat }, bufferStart.first(length));
             if (result.hasException()) {
                 SERIALIZE_TRACE("FAIL deserialize");
                 fail();

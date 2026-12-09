@@ -36,6 +36,7 @@ class ConcreteObjectSize;
 class GraphicsContext;
 class ImageBuffer;
 class NativeImage;
+class RenderTreeUpdater;
 class ShareableBitmap;
 
 struct DrawableImage;
@@ -64,8 +65,9 @@ class RenderImage : public RenderReplaced {
     WTF_MAKE_TZONE_ALLOCATED(RenderImage);
     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(RenderImage);
     friend class Paint::ReplacedPainter;
+    friend class RenderTreeUpdater;
 public:
-    RenderImage(Type, Element&, UniqueRef<Style::ComputedStyle>&&, Style::Image* = nullptr, float currentPixelDensity = 1);
+    RenderImage(Type, Element&, UniqueRef<Style::ComputedStyle>&&, Style::Image* = nullptr);
     RenderImage(Type, Document&, UniqueRef<Style::ComputedStyle>&&, Style::Image* = nullptr);
     virtual ~RenderImage();
 
@@ -74,8 +76,6 @@ public:
     CachedImage* cachedImage() const { return imageResource().cachedImage(); }
 
     ImageSizeChangeType setImageSizeForAltText(CachedImage* newImage = nullptr);
-
-    void updateAltText();
 
     RefPtr<HTMLMapElement> imageMap() const;
     void areaElementFocusChanged(HTMLAreaElement*);
@@ -90,7 +90,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/images.html#current-pixel-density
     float currentPixelDensity() const { return m_currentPixelDensity; }
-    void setCurrentPixelDensity(float);
 
     void setHasShadowControls(bool hasShadowControls) { m_hasShadowControls = hasShadowControls; }
     void setHasImageOverlay() { m_hasImageOverlay = true; }
@@ -138,7 +137,7 @@ public:
     FloatSize preferredAspectRatioAsSize() const final;
 
 protected:
-    RenderImage(Type, Element&, UniqueRef<Style::ComputedStyle>&&, OptionSet<ReplacedFlag>, Style::Image* = nullptr, float currentPixelDensity = 1);
+    RenderImage(Type, Element&, UniqueRef<Style::ComputedStyle>&&, OptionSet<ReplacedFlag>, Style::Image* = nullptr);
     void willBeDestroyed() override;
 
 #if ENABLE(SMART_IMAGE_RESIZER)
@@ -154,8 +153,8 @@ protected:
     void imageChanged(const Style::Image&, const IntRect* = nullptr) override;
     void forEachStyleImage(NOESCAPE const ScopedLambda<void(Style::Image&)>&) override final;
 
-    ImageDrawResult paintIntoRect(PaintInfo&, const FloatRect&);
-    ImageDrawResult paintIntoRect(PaintInfo&, const FloatRect&, const ConcreteObjectSize&);
+    ImageDrawResult paintIntoRect(PaintInfo&, const FloatRect&) const;
+    ImageDrawResult paintIntoRect(PaintInfo&, const FloatRect&, const ConcreteObjectSize&) const;
     void layout() override;
 
     void intrinsicSizeChanged() override;
@@ -170,17 +169,21 @@ protected:
     virtual Ref<NativePromise<Ref<ShareableBitmap>, void>> createShareableBitmapAsync(const CreateShareableBitmapFromImageOptions& = { }) const;
 
 private:
+    // A null element alt text falls back to the alt text in the content property.
+    void setAltText(const String& elementAltText, bool hasImageElementAltAttribute);
+    void setCurrentPixelDensity(float);
+
     ASCIILiteral renderName() const override { return "RenderImage"_s; }
 
     bool canHaveChildren() const override;
 
     bool isImage() const override { return true; }
 
-    void paintReplaced(PaintInfo&, const LayoutPoint&) override;
+    void paintReplaced(PaintInfo&, const LayoutPoint&) const override;
     void paintIncompleteImageOutline(PaintInfo&, LayoutPoint, LayoutUnit) const;
     void paintMissingImageState(PaintInfo&, const LayoutPoint&) const;
 
-    bool computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset) final;
+    bool computeBackgroundIsKnownToBeObscured(const LayoutPoint& paintOffset) const final;
 
     LayoutUnit minimumReplacedHeight() const override;
 
@@ -192,7 +195,7 @@ private:
     // Update the size of the image to be rendered. Object-fit may cause this to be different from the CSS box's content rect.
     IntSize imageContainerSize() const;
 
-    void paintAreaElementFocusRing(PaintInfo&, const LayoutPoint& paintOffset);
+    void paintAreaElementFocusRing(PaintInfo&, const LayoutPoint& paintOffset) const;
 
     bool hasShadowContent() const { return m_hasShadowControls || m_hasImageOverlay; }
 
@@ -203,6 +206,7 @@ private:
     const std::unique_ptr<RenderImageResource> m_imageResource;
     bool m_needsToSetSizeForAltText { false };
     bool m_isGeneratedContent { false };
+    bool m_hasImageElementAltAttribute { false };
     bool m_hasShadowControls { false };
     bool m_hasImageOverlay { false };
     float m_currentPixelDensity { 1 };

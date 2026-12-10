@@ -101,7 +101,7 @@ NODELETE static MarkerSearchBoxType markerSearchBoxType(const RenderObject& box)
         return MarkerSearchBoxType::Opaque;
     if (auto* renderBox = dynamicDowncast<RenderBox>(box); renderBox && renderBox->isWritingModeRoot())
         return MarkerSearchBoxType::Opaque;
-    if (is<RenderListItem>(box.parent()) && box.document().inQuirksMode() && box.node() && isHTMLListElement(*box.node()))
+    if (is<RenderListItem>(box.parent()) && box.documentState().inQuirksMode() && box.node() && isHTMLListElement(*box.node()))
         return MarkerSearchBoxType::NestedListInQuirksMode;
     if (!is<RenderBlock>(box) || is<RenderTable>(box) || box.style().display() == Style::DisplayType::BlockRuby)
         return MarkerSearchBoxType::TableRubyOrReplaced;
@@ -531,8 +531,10 @@ RefPtr<Style::Image> RenderListItem::outsideMarkerImage(const Style::ComputedSty
 
 void RenderListItem::willBeDestroyed()
 {
-    if (RefPtr image = outsideMarkerImage(style()))
-        image->removeClient(protect(styleImageClient()));
+    if (RefPtr image = outsideMarkerImage(style())) {
+        if (RefPtr client = existingStyleImageClient())
+            image->removeClient(*client);
+    }
     RenderBlockFlow::willBeDestroyed();
 }
 

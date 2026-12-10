@@ -351,6 +351,7 @@ selectors = [
     { name = "_setIgnoredTopics:", class = "APSConnection" },
     { name = "_setNonWakingTopics:", class = "APSConnection" },
     { name = "_setOpportunisticTopics:", class = "APSConnection" },
+    { name = "canSendResponse", class = "BSAction" },
     { name = "emptySettings", class = "UNMutableNotificationSettings" },
     { name = "enabledTopics", class = "APSConnection" },
     { name = "hostProcess", class = "RBSProcessHandle" },
@@ -363,6 +364,7 @@ selectors = [
     { name = "invalidateURLTokenForInfo:completion:", class = "APSConnection" },
     { name = "nonWakingTopics", class = "APSConnection" },
     { name = "notificationWithRequest:date:", class = "UNNotification" },
+    { name = "objectForSetting:", class = "BSSettings" },
     { name = "openApplication:withOptions:completion:", class = "FBSOpenApplicationService" },
     { name = "openURL:configuration:completionHandler:", class = "LSApplicationWorkspace" },
     { name = "opportunisticTopics", class = "APSConnection" },
@@ -372,6 +374,7 @@ selectors = [
     { name = "requestURLTokenForInfo:completion:", class = "APSConnection" },
     { name = "responderWithHandler:", class = "BSActionResponder" },
     { name = "responseForError:", class = "BSActionResponse" },
+    { name = "sendResponse:", class = "BSAction" },
     { name = "setAllowURLOverrides:", class = "_LSOpenConfiguration" },
     { name = "setAuthorizationStatus:", class = "UNNotificationSettings" },
     { name = "setDefaultActionBundleIdentifier:", class = "UNMutableNotificationContent" },
@@ -717,6 +720,7 @@ selectors = [
     { name = "setAllowsTypeSelect:", class = "UIContextMenuConfiguration" },
 ]
 requires = ["HAVE_UICONTEXTMENUCONFIGURATION_ALLOWTYPESELECT_SUPPORT"]
+requires-sdk = ["iOS <= 27.3"]
 
 [[not-web-essential]]
 request = "rdar://171940190"
@@ -729,6 +733,7 @@ request = "rdar://166719636"
 symbols = [
     "SecTrustCreateAndVerifyQWACTLSBinding"
 ]
+requires-sdk = ["iOS <= 27.3"]
 
 [[not-web-essential]]
 request = "rdar://185838347"
@@ -966,6 +971,7 @@ selectors = [
     { name = "setIsInFixedPosition:", class = "?" },
     { name = "setIsLastOnLine:", class = "?" },
     { name = "setIsLineBreak:", class = "?" },
+    { name = "setWritingDirection:", class = "?" },
     { name = "webProcessPlugInBrowserContextController:didSameDocumentNavigationForFrame:", class = "?" },
 ]
 
@@ -1241,3 +1247,285 @@ request = "rdar://194647690"
 selectors = [
     { name = "_purgeDevice", class = "_MTLDevice" },
 ]
+
+# Used by WebKit's PDF viewer to load linearized PDFs incrementally. Other
+# browsers can implement equivalent optimizations with a public direct-access
+# data provider (CGDataProviderCreateDirect).
+[[equivalent-api]]
+request = "rdar://194680206"
+symbols = [
+    "CGDataProviderCreateMultiRangeDirectAccess",
+    "CGDataProviderSetProperty",
+]
+
+# Used to harden CoreGraphics' PDF code under Lockdown Mode in WebKit's PDF
+# viewer. Other browsers' PDF viewers apply their own hardening, and can check
+# Lockdown Mode with public os_lockdown_mode_enabled().
+[[not-web-essential]]
+request = "rdar://194669932"
+symbols = ["CGEnterLockdownModeForPDF"]
+
+# Used to identify XPC peers, mostly to attribute work done by WebKit's
+# auxiliary processes to the hosting app. Other browsers' extension processes
+# already belong to their app.
+[[not-web-essential]]
+request = "rdar://194648229"
+symbols = ["xpc_connection_get_audit_token"]
+
+# Used to exit WebKit's XPC services cleanly. Other browsers can use exit().
+[[not-web-essential]]
+request = "rdar://194648155"
+symbols = ["xpc_transaction_exit_clean"]
+
+# Used to pass a client certificate key proxy endpoint from the UI process to
+# the Network process. Other browsers can share client certificate identities
+# with their extensions through a keychain access group.
+[[not-web-essential]]
+request = "rdar://194648244"
+selectors = [
+    { name = "_endpoint", class = "?" },
+    { name = "_setEndpoint:", class = "?" },
+]
+
+# Used for Apple-specific features (AR Quick Look, USDZ viewing and Visual Look
+# Up) that other browser engines do not implement. Other browsers can build
+# similar features with public QLPreviewController and VisionKit API.
+[[not-web-essential]]
+request = "rdar://194668393"
+selectors = [
+    { name = "initWithDataProvider:contentType:previewTitle:", class = "?" },
+    { name = "setPreviewItemProviderProgress:", class = "?" },
+    { name = "setUseLoadingTimeout:", class = "?" },
+]
+
+# Used to donate Private Click Measurement attributions with an App Store app
+# destination. Private Click Measurement is a WebKit-specific feature that other
+# browser engines do not currently implement.
+[[not-web-essential]]
+request = "rdar://194667326"
+classes = [
+    "ASDInstallWebAttributionParamsConfig",
+    "ASDInstallWebAttributionService",
+]
+selectors = [
+    { name = "addInstallWebAttributionParamsWithConfig:completionHandler:", class = "?" },
+    { name = "setAdNetworkRegistrableDomain:", class = "?" },
+    { name = "setAppAdamId:", class = "?" },
+    { name = "setAttributionContext:", class = "?" },
+    { name = "setImpressionId:", class = "?" },
+    { name = "setSourceWebRegistrableDomain:", class = "?" },
+]
+
+# Only used to install click interaction drivers provided by tests.
+[[not-web-essential]]
+request = "rdar://194670933"
+selectors = [
+    { name = "presentationInteraction", class = "?" },
+    { name = "setOverrideDrivers:", class = "?" },
+]
+
+# Used for the legacy link preview path, only used for WKWebView clients linked
+# before context menus. Other browsers can use public UIContextMenuInteraction.
+[[not-web-essential]]
+request = "rdar://194670706"
+selectors = [
+    { name = "_setRequiresQuietImpulse:", class = "?" },
+    { name = "presentationGestureRecognizer", class = "?" },
+]
+
+# Used to track the host application of WKWebViews hosted in app extensions and
+# view services. A browser app is its own host application.
+[[not-web-essential]]
+request = "rdar://194671062"
+selectors = [
+    { name = "_hostApplicationBundleIdentifier", class = "?" },
+    { name = "_hostProcessIdentifier", class = "?" },
+]
+
+# Used for the headline font of JavaScript alert titles. Other browsers can use
+# the public UIAlertController title.
+[[not-web-essential]]
+request = "rdar://194670854"
+selectors = [
+    { name = "_setAttributedTitle:", class = "?" },
+]
+
+# Used to fine-tune scrolling and animated resizes. No web-visible effect.
+[[not-web-essential]]
+request = "rdar://194670775"
+selectors = [
+    { name = "_holdLiveResizeSnapshotForReason:", class = "?" },
+    { name = "_setAvoidsJumpOnInterruptedBounce:", class = "?" },
+    { name = "setTracksImmediatelyWhileDecelerating:", class = "?" },
+]
+
+# Used to load the spell checker without blocking. Performance optimization;
+# public -[UITextChecker init] gives the same results.
+[[not-web-essential]]
+request = "rdar://194670741"
+selectors = [
+    { name = "_doneLoading", class = "?" },
+    { name = "_initWithAsynchronousLoading:", class = "?" },
+]
+
+# Used by WebKit's Web Extensions to tell sheets from popovers. Public
+# -[UIViewController presentationController] can be used instead.
+[[not-web-essential]]
+request = "rdar://194670756"
+selectors = [
+    { name = "_existingPresentationControllerImmediate:effective:", class = "?" },
+]
+
+# Used for Safari's per-web-domain MDM integration (Managed Safari Web Domains).
+# The system applies managed open-in restrictions to managed browser apps.
+[[not-web-essential]]
+request = "rdar://194670805"
+selectors = [
+    { name = "_setIsContentManaged:", class = "?" },
+]
+
+# Used to bridge web content accessibility between processes. Other browsers can
+# use public UIAccessibility API and BrowserEngineKit's remote accessibility
+# elements and text marker API.
+[[equivalent-api]]
+request = "rdar://194670761"
+selectors = [
+    { name = "_accessibilityDidGetSelectionRects:withGranularity:atOffset:", class = "?" },
+    { name = "accessibilityConvertPointFromSceneReferenceCoordinates:", class = "?" },
+    { name = "accessibilityConvertRectToSceneReferenceCoordinates:", class = "?" },
+    { name = "accessibilityRelayNotification:notificationData:", class = "?" },
+    { name = "accessibilitySpeakSelectionSetContent:", class = "?" },
+]
+
+# Used to pick spell checking languages. Other browsers can use public
+# UITextInputMode.primaryLanguage and activeInputModes; there is no public list
+# of a multilingual keyboard's languages, but checking against all active
+# keyboards' languages gives the same result.
+[[equivalent-api]]
+request = "rdar://194671112"
+classes = [
+    "UIKeyboardInputModeController",
+]
+selectors = [
+    { name = "languageWithRegion", class = "?" },
+    { name = "multilingualLanguages", class = "?" },
+    { name = "sharedInputModeController", class = "?" },
+]
+
+# Used to detect and run code after animations. Other browsers can use public
+# +[UIView inheritedAnimationDuration] and +[CATransaction setCompletionBlock:].
+[[equivalent-api]]
+request = "rdar://194670815"
+selectors = [
+    { name = "_addCompletion:", class = "?" },
+    { name = "_isInAnimationBlock", class = "?" },
+]
+
+# Used to identify the window scene for system UI. Other browsers can use public
+# UISceneSession.persistentIdentifier and presentation anchor API.
+[[equivalent-api]]
+request = "rdar://194671127"
+selectors = [
+    { name = "_sceneIdentifier", class = "?" },
+]
+
+# Used to tell whether the device was locked (e.g. for media playback). Other
+# browsers can use public UIApplicationProtectedDataWillBecomeUnavailable, which
+# only changes on devices with a passcode.
+[[equivalent-api]]
+request = "rdar://194670825"
+selectors = [
+    { name = "isSuspendedUnderLock", class = "?" },
+]
+
+# DataDetectors: used to read the action provider of DataDetectors context menu
+# configurations. See the DataDetectors entry above.
+[[not-web-essential]]
+request = "rdar://194452876"
+selectors = [
+    { name = "actionProvider", class = "?" },
+]
+
+# Used to synthesize touch events (WebDriver automation, tests and a touch
+# compatibility quirk). Other browsers can inject input into their own event
+# handling instead.
+[[not-web-essential]]
+request = "rdar://194457590"
+selectors = [
+    { name = "_enqueueHIDEvent:", class = "?" },
+]
+symbols = [
+    "BKSHIDEventSetDigitizerInfo",
+]
+
+# Used by WebKit's PDF viewer to load linearized PDFs incrementally. Other
+# browsers can implement the same optimization with public CoreGraphics PDF API
+# and a direct-access data provider (CGPDFDocumentCreateWithProvider with
+# CGDataProviderCreateDirect), though not with public PDFKit API, or with their
+# own PDF viewer.
+[[equivalent-api]]
+request = "rdar://194663222"
+selectors = [
+    { name = "initWithProvider:", class = "PDFDocument" },
+    { name = "preloadDataOfPagesInRange:onQueue:completion:", class = "?" },
+    { name = "setHasHighLatencyDataProvider:", class = "?" },
+]
+
+# Used to expose PDF pages drawn by WebKit's PDF viewer to accessibility. Only
+# needed because WebKit draws PDF pages itself; PDFView and other browsers' PDF
+# viewers provide their own accessibility.
+[[not-web-essential]]
+request = "rdar://194663004"
+selectors = [
+    { name = "accessibilityElementsWithPlugin:", class = "?" },
+    { name = "accessibilityHitTest:withPlugin:", class = "?" },
+]
+
+# Used to mirror the hosting app's accessibility settings into the WebContent
+# process so that system frameworks running there honor them. Other browsers can
+# read these settings with public UIAccessibility API, forward them to their own
+# processes and apply them in their rendering.
+[[not-web-essential]]
+request = "rdar://194668925"
+symbols = [
+    "_AXSInvertColorsSetEnabledApp",
+    "_AXSSetDarkenSystemColorsApp",
+    "_AXSSetEnhanceTextLegibilityEnabledApp",
+    "_AXSSetIncreaseButtonLegibilityApp",
+    "_AXSSetReduceMotionEnabledApp",
+    "_AXSUpdateWebAccessibilitySettings",
+]
+
+# Used to track the application accessibility state for WebKit's accessibility
+# architecture (unblocking the accessibility server for WebContent processes).
+# Other browsers can use the public AXApplicationAccessibilityEnabled() and
+# expose accessible web content with public BrowserEngineKit API
+# (BEAccessibilityRemoteElement / BEAccessibilityRemoteHostElement).
+[[equivalent-api]]
+request = "rdar://194669049"
+symbols = [
+    "_AXSApplicationAccessibilityEnabled",
+    "_AXSApplicationAccessibilitySetEnabled",
+]
+
+# Used on iOS to include links and controls in keyboard navigation when Full
+# Keyboard Access is enabled. There is no public API returning the Full Keyboard
+# Access setting itself, but other browsers can detect that Full Keyboard Access
+# is in use when it queries their accessibility elements, with the public
+# AXRequest.currentRequest.technology (AXTechnologyFullKeyboardAccess).
+[[equivalent-api]]
+request = "rdar://194669220"
+symbols = ["_AXSFullKeyboardAccessEnabled"]
+
+# Used to receive temporary, device-wide overrides to security-related Web
+# Preferences (such as ForceEnhancedSecurity) from the system's Security
+# Overrides store. This is an Apple-specific management feature with no
+# web-visible effect beyond the preferences it sets; other browsers can manage
+# their own settings.
+[[not-web-essential]]
+request = "rdar://194770594"
+classes = ["SecurityOverridesManager"]
+selectors = [
+    { name = "overridesForCategory:completion:", class = "SecurityOverridesManager" },
+]
+requires = ["HAVE_SECURITY_OVERRIDES"]

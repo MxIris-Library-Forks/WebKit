@@ -38,7 +38,6 @@
 #include "NodeName.h"
 #include "NodeRenderStyle.h"
 #include "ReferrerPolicy.h"
-#include "RenderImageResource.h"
 #include "RenderSVGImage.h"
 #include "SVGElementInlines.h"
 #include "SVGElementTypeHelpers.h"
@@ -101,8 +100,9 @@ ImageOrientation SVGImageElement::orientationForSourceImage()
 ImageRenditionOptions SVGImageElement::renditionOptionsForSourceImage()
 {
     Ref document = this->document();
-    auto rendition = ImageRenditionOptions::forDocument(document);
-    if (CheckedPtr style = renderStyle() ? renderStyle() : computedStyle())
+    CheckedPtr style = renderStyle() ? renderStyle() : computedStyle();
+    auto rendition = ImageRenditionOptions::forStyle(document, style.get());
+    if (style)
         rendition.setImageURL(document, document->encodingParseURL(imageSourceURL()), { }, style->linkParametersOutOfLine());
     else
         rendition.setImageURL(document, document->encodingParseURL(imageSourceURL()));
@@ -228,13 +228,13 @@ void SVGImageElement::didAttachRenderers()
 {
     SVGGraphicsElement::didAttachRenderers();
 
-    if (CheckedPtr image = dynamicDowncast<RenderSVGImage>(renderer()); image && !image->imageResource().cachedImage()) {
-        image->imageResource().setCachedImage(protect(m_imageLoader->image()));
+    if (CheckedPtr image = dynamicDowncast<RenderSVGImage>(renderer()); image && !image->styleImage()) {
+        image->setImage(m_imageLoader->styleImage());
         return;
     }
 
-    if (CheckedPtr image = dynamicDowncast<LegacyRenderSVGImage>(renderer()); image && !image->imageResource().cachedImage()) {
-        image->imageResource().setCachedImage(protect(m_imageLoader->image()));
+    if (CheckedPtr image = dynamicDowncast<LegacyRenderSVGImage>(renderer()); image && !image->styleImage()) {
+        image->setImage(m_imageLoader->styleImage());
         return;
     }
 }

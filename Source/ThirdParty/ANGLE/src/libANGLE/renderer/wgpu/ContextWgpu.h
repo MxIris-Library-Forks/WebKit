@@ -15,6 +15,7 @@
 #include "common/MemoryBuffer.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/renderer/ContextImpl.h"
+#include "libANGLE/renderer/renderer_utils.h"
 #include "libANGLE/renderer/wgpu/DisplayWgpu.h"
 #include "libANGLE/renderer/wgpu/QueryWgpu.h"
 #include "libANGLE/renderer/wgpu/UtilsWgpu.h"
@@ -350,7 +351,11 @@ class ContextWgpu : public ContextImpl
     void setColorAttachmentFormat(size_t colorIndex, WGPUTextureFormat format);
     void setColorAttachmentFormats(const gl::DrawBuffersArray<WGPUTextureFormat> &formats);
     void setDepthStencilFormat(WGPUTextureFormat format);
-    void setVertexAttribute(size_t attribIndex, webgpu::PackedVertexAttribute newAttrib);
+    void setSampleCount(uint32_t sampleCount);
+    void updatePipelineMultisampleCoverage();
+    // The vertex attributes of the pipeline depend on the vertex array, the active attributes of
+    // the program and the current vertex attribute values. They are updated at the next draw call.
+    void invalidateVertexInputs() { mVertexInputsDirty = true; }
 
     void invalidateVertexBuffer(size_t slot);
     void invalidateVertexBuffers();
@@ -368,6 +373,15 @@ class ContextWgpu : public ContextImpl
     // Resizes |buffer| to |size| bytes, or generates GL_OUT_OF_MEMORY. Does nothing when |buffer|
     // has the size. The contents of the bytes that the resize adds are undefined.
     angle::Result resizeMemoryBuffer(angle::MemoryBuffer *buffer, size_t size);
+
+    // The TextureWgpu of the textures of the active texture units of the program executable, which
+    // setupDraw() updates before the bind groups when the sampler bindings are dirty. The
+    // incomplete textures (OpenGL ES 3.0 section 3.8.13) are replaced by textures that sample as
+    // (0, 0, 0, 1).
+    const gl::ActiveTextureArray<TextureWgpu *> &getActiveTextures() const
+    {
+        return mActiveTextures;
+    }
 
     // Driver uniforms are managed by ContextWgpu.
     webgpu::BindGroupLayoutHandle getDriverUniformBindGroupLayout()
@@ -451,6 +465,8 @@ class ContextWgpu : public ContextImpl
                             uint32_t *outFirstIndex,
                             uint32_t *indexCountOut);
 
+    angle::Result updateVertexInputs();
+
     angle::Result handleDirtyRenderPipelineDesc(DirtyBits::Iterator *dirtyBitsIterator);
     angle::Result handleDirtyRenderPipelineBinding(DirtyBits::Iterator *dirtyBitsIterator);
     angle::Result handleDirtyViewport(DirtyBits::Iterator *dirtyBitsIterator);
@@ -465,6 +481,10 @@ class ContextWgpu : public ContextImpl
     angle::Result handleDirtyDriverUniforms(DirtyBits::Iterator *dirtyBitsIterator);
 
     angle::Result handleDirtyRenderPass(DirtyBits::Iterator *dirtyBitsIterator);
+
+    // Updates mActiveTextures. Creating an incomplete texture uploads its contents, which ends the
+    // render pass, so this is called before the dirty bits that start a render pass are handled.
+    angle::Result updateActiveTextures(const gl::Context *context);
 
     // Whether the active GL occlusion query can be begun in the current render pass.
     bool canBeginOcclusionQueryInRenderPass() const;
@@ -489,7 +509,21 @@ class ContextWgpu : public ContextImpl
 
     webgpu::RenderPipelineDesc mRenderPipelineDesc;
     webgpu::RenderPipelineHandle mCurrentGraphicsPipeline;
+    // The vertex buffer slots that the vertex attributes of mRenderPipelineDesc read, the active
+    // attributes of the program. Vertex buffer slot N holds the data of the attribute N.
     gl::AttributesMask mCurrentRenderPipelineAllAttributes;
+
+    // Whether mRenderPipelineDesc needs updateVertexInputs().
+    bool mVertexInputsDirty = true;
+    // The active attributes whose vertex attribute array is disabled. They read the current vertex
+    // attribute value (OpenGL ES 3.0 section 2.9.3) from mDefaultAttribBuffers.
+    gl::AttributesMask mDefaultAttribs;
+    // The current vertex attribute values that changed after their default attribute buffer was
+    // created.
+    gl::AttributesMask mDirtyDefaultAttribValues = gl::AttributesMask().set();
+    // The current vertex attribute values, read with array stride 0. A changed value gets a new
+    // buffer, so that the draw calls recorded before keep reading the earlier value.
+    gl::AttribArray<webgpu::BufferSlice> mDefaultAttribBuffers;
 
     gl::DrawElementsType mCurrentIndexBufferType = gl::DrawElementsType::InvalidEnum;
 
@@ -503,6 +537,9 @@ class ContextWgpu : public ContextImpl
     webgpu::BindGroupHandle mDriverUniformsBindGroup;
 
     webgpu::UtilsWgpu mUtils;
+
+    IncompleteTextureSet mIncompleteTextures;
+    gl::ActiveTextureArray<TextureWgpu *> mActiveTextures = {};
 
     uint64_t mSubmitSerial = 0;
 

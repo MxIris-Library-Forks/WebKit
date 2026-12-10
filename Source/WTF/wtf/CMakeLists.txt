@@ -737,6 +737,7 @@ elseif (APPLE)
         darwin/DispatchExtras.h
         darwin/DispatchOSObject.h
         darwin/LibraryPathDiagnostics.h
+        darwin/MachOExtras.h
         darwin/NetworkOSObject.h
         darwin/OSLogPrintStream.h
         darwin/TypeCastsOSObject.h
@@ -879,6 +880,7 @@ endif ()
 
 if (SWIFT_REQUIRED)
     target_sources(WTF PRIVATE
+        ${WTF_DIR}/wtf/Isolated.swift
         ${WTF_DIR}/wtf/WTFCompletionHandler+Extras.swift
         ${WTF_DIR}/wtf/wtf.swift
     )

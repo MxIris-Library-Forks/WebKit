@@ -380,7 +380,7 @@ RenderLayer::RenderLayer(RenderLayerModelObject& renderer)
     , m_hasNotIsolatedBlendingDescendantsStatusDirty(false)
     , m_renderer(renderer)
 {
-    if (renderer.isSVGLayerAwareRenderer() && renderer.document().settings().layerBasedSVGEngineEnabled())
+    if (renderer.isSVGLayerAwareRenderer() && renderer.documentState().layerBasedSVGEngineEnabled)
         lazyInitialize(m_svgData, makeUnique<SVGData>());
 
     setIsNormalFlowOnly(shouldBeNormalFlowOnly());
@@ -639,7 +639,7 @@ static bool canCreateStackingContext(const RenderLayer& layer)
         || !renderer.style().usedZIndex().isAuto()
         || renderer.style().willChange().canCreateStackingContext()
         || layer.establishesTopLayer()
-        || (renderer.isSVGLayerAwareRenderer() && renderer.document().settings().layerBasedSVGEngineEnabled());
+        || (renderer.isSVGLayerAwareRenderer() && renderer.documentState().layerBasedSVGEngineEnabled);
 }
 
 bool RenderLayer::shouldBeNormalFlowOnly() const
@@ -1649,10 +1649,13 @@ void RenderLayer::recursiveUpdateLayerPositionsAfterScroll(OptionSet<UpdateLayer
     updateDescendantDependentFlags();
 
     // If we have no visible content and no visible descendants, there is no point recomputing
-    // our rectangles as they will be empty. If our visibility changes, we are expected to
-    // recompute all our positions anyway.
-    if (!m_hasVisibleDescendant && !m_hasVisibleContent)
+    // our rectangles as they will be empty. But a scroll can still move this subtree, such as
+    // a hidden sticky layer, so mark it for the next update rather than leave it stale.
+    if (!m_hasVisibleDescendant && !m_hasVisibleContent) {
+        if (flags.containsAny({ IsOverflowScroll, HasSeenViewportConstrainedAncestor }) || isViewportConstrained() || m_hasViewportConstrainedDescendant)
+            setSelfAndDescendantsNeedPositionUpdate();
         return;
+    }
 
     // A document scroll moves only fixed and sticky layers and their descendants, so skip subtrees
     // that contain none of these layers.
@@ -2499,7 +2502,7 @@ FloatPoint3D RenderLayer::transformOriginPixelSnappedIfNeeded() const
 
     auto origin = Style::TransformResolver::computeTransformOrigin(style, referenceBoxRect);
     if (rendererNeedsPixelSnapping(renderer()))
-        origin.setXY(roundPointToDevicePixels(LayoutPoint(origin.xy()), renderer().document().deviceScaleFactor()));
+        origin.setXY(roundPointToDevicePixels(LayoutPoint(origin.xy()), renderer().documentState().deviceScaleFactor));
     return origin;
 }
 
@@ -2970,7 +2973,7 @@ static LayoutRect transparencyClipBox(const RenderLayer& layer, const RenderLaye
 static FloatRect clipRectForTransparencyLayer(const LayoutRect& rect, const RenderLayerModelObject& renderer, const GraphicsContext& context)
 {
     if (rendererNeedsPixelSnapping(renderer))
-        return snapRectToDevicePixels(rect, renderer.document().deviceScaleFactor());
+        return snapRectToDevicePixels(rect, renderer.documentState().deviceScaleFactor);
 
     if (!renderer.hasMask() && !renderer.hasClipPath())
         return rect;
@@ -3179,7 +3182,7 @@ LayoutPoint RenderLayer::convertToLayerCoords(const RenderLayer* ancestorLayer, 
 
     // Pixel snap the whole SVG subtree as one "block" -- not individual layers down the SVG render tree.
     if (m_svgData && renderer().isRenderSVGRoot())
-        return LayoutPoint(roundPointToDevicePixels(locationInLayerCoords, renderer().document().deviceScaleFactor()));
+        return LayoutPoint(roundPointToDevicePixels(locationInLayerCoords, renderer().documentState().deviceScaleFactor));
 
     return locationInLayerCoords;
 }
@@ -3503,7 +3506,7 @@ void RenderLayer::clipToRect(GraphicsContext& context, GraphicsContextStateSaver
 
 void RenderLayer::applyAncestorClippingForBorderRadius(GraphicsContext& context, const LayerPaintingInfo& paintingInfo, OptionSet<PaintBehavior> paintBehavior, BorderRadiusClippingRule rule)
 {
-    float snappingScaleFactor = renderer().document().pixelSnappingScaleFactor();
+    float snappingScaleFactor = renderer().documentState().pixelSnappingScaleFactor;
 
     // If the clip rect has been tainted by a border radius, then we have to walk up our layer chain applying the clips from
     // any layers with overflow. The condition for being able to apply these clips is that the overflow object be in our
@@ -4302,7 +4305,7 @@ std::optional<TransformationMatrix> RenderLayer::effectiveTransformForPainting(c
     // This involves subtracting out the position of the layer in our current coordinate space, but preserving
     // the accumulated error for sub-pixel layout.
     // Note: The pixel-snapping logic is disabled for the whole SVG render tree, except the outermost <svg>.
-    float snappingScaleFactor = renderer().document().pixelSnappingScaleFactor();
+    float snappingScaleFactor = renderer().documentState().pixelSnappingScaleFactor;
     LayoutSize offsetFromParent = offsetFromAncestor(paintingInfo.rootLayer) + translationOffset;
     // Add the subpixel accumulation to the current layer's offset so that we can always snap the translateRight value to where the renderer() is supposed to be painting.
     LayoutSize offsetForThisLayer = offsetFromParent + paintingInfo.subpixelOffset;
@@ -4335,7 +4338,7 @@ std::optional<TransformationMatrix> RenderLayer::effectiveTransformForPainting(c
 
 void RenderLayer::paintLayerByApplyingTransform(GraphicsContext& context, const LayerPaintingInfo& paintingInfo, OptionSet<PaintLayerFlag> paintFlags, const LayoutSize& translationOffset)
 {
-    float snappingScaleFactor = renderer().document().pixelSnappingScaleFactor();
+    float snappingScaleFactor = renderer().documentState().pixelSnappingScaleFactor;
     LayoutSize adjustedSubpixelOffset;
     auto transform = effectiveTransformForPainting(paintingInfo, translationOffset, &adjustedSubpixelOffset);
     if (!transform)
@@ -6169,7 +6172,7 @@ IntRect RenderLayer::absoluteBoundingBox() const
 FloatRect RenderLayer::absoluteBoundingBoxForPainting() const
 {
     CheckedPtr rootLayer = root();
-    return snapRectToDevicePixels(boundingBox(rootLayer, offsetFromAncestor(rootLayer)), renderer().document().deviceScaleFactor());
+    return snapRectToDevicePixels(boundingBox(rootLayer, offsetFromAncestor(rootLayer)), renderer().documentState().deviceScaleFactor);
 }
 
 LayoutRect RenderLayer::overlapBounds() const
@@ -6589,15 +6592,11 @@ static bool rendererHasHDRContent(const RenderElement& renderer)
     CheckedRef style = renderer.style();
 
     if (CheckedPtr imageRenderer = dynamicDowncast<RenderImage>(renderer)) {
-        if (RefPtr cachedImage = imageRenderer->cachedImage()) {
-            if (cachedImage->hasHDRContent())
-                return true;
-        }
+        if (RefPtr image = imageRenderer->styleImage(); image && image->hasHDRContent())
+            return true;
     } else if (CheckedPtr imageRenderer = dynamicDowncast<LegacyRenderSVGImage>(renderer)) {
-        if (RefPtr cachedImage = imageRenderer->imageResource().cachedImage()) {
-            if (cachedImage->hasHDRContent())
-                return true;
-        }
+        if (RefPtr image = imageRenderer->styleImage(); image && image->hasHDRContent())
+            return true;
 #if ENABLE(PIXEL_FORMAT_RGBA16F)
     } else if (CheckedPtr canvasRenderer = dynamicDowncast<RenderHTMLCanvas>(renderer)) {
         if (RefPtr renderingContext = canvasRenderer->canvasElement().renderingContext()) {

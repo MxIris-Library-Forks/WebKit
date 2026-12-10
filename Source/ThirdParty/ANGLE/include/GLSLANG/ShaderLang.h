@@ -26,7 +26,7 @@
 
 // Version number for shader translation API.
 // It is incremented every time the API changes.
-#define ANGLE_SH_VERSION 433
+#define ANGLE_SH_VERSION 434
 
 enum ShShaderSpec
 {
@@ -1168,7 +1168,9 @@ enum ReservedIds
 // - 1 bit for whether alpha to coverage is enabled
 // - 1 bit for whether the framebuffer is layered
 // - 2 bits for the last pre-rasterization shader stage
-// - 7 bits unused
+// - 4 bits for the samples that sample coverage leaves covered, only filled by the WebGPU backend,
+//   which supports at most 4 samples
+// - 3 bits unused
 constexpr uint32_t kDriverUniformsMiscSwapXYMask                  = 0x1;
 constexpr uint32_t kDriverUniformsMiscAdvancedBlendEquationOffset = 1;
 constexpr uint32_t kDriverUniformsMiscAdvancedBlendEquationMask   = 0x1F;
@@ -1184,6 +1186,8 @@ constexpr uint32_t kDriverUniformsMiscLayeredFramebufferOffset    = 22;
 constexpr uint32_t kDriverUniformsMiscLayeredFramebufferMask      = 0x1;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageOffset = 23;
 constexpr uint32_t kDriverUniformsMiscLastPreRasterizationStageMask   = 0x3;
+constexpr uint32_t kDriverUniformsMiscSampleCoverageMaskOffset        = 25;
+constexpr uint32_t kDriverUniformsMiscSampleCoverageMaskMask          = 0xF;
 
 // Values of the last pre-rasterization stage field of the driver uniform's misc field.  Only the
 // gl_ClipDistance output of the last pre-rasterization stage is clipped against; the values written
@@ -1212,7 +1216,7 @@ extern const char kDepthWriteEnabledConstName[];
 extern const char kUseBarycentricCoordinatesForHelperInvocationsConstName[];
 
 // Specialization constant to enable sample mask output.
-extern const char kSampleMaskWriteEnabledConstName[];
+extern const char kCoverageMaskEnabledConstName[];
 }  // namespace mtl
 
 }  // namespace sh

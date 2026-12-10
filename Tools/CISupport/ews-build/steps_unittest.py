@@ -1463,6 +1463,113 @@ class TestCompileWebKit(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
         return self.run_step()
 
+    def test_success_cmake_mac_swift_org_toolchain(self):
+        self.setup_step(CompileWebKit())
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-tahoe')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('architecture', 'arm64')
+        self.setProperty('additionalArguments', ['--cmake'])
+        self.setProperty('builddir', 'BuildDir')
+        self.setProperty('swift_toolchain_identifier', 'org.swift.65202612071a')
+        self.setProperty('xcode_toolchain', '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain')
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        timeout=3600,
+                        log_environ=False,
+                        env={'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Applications/CMake.app/Contents/bin/:BuildDir', 'TOOLCHAINS': 'org.swift.65202612071a'},
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'perl Tools/Scripts/build-webkit --debug --cmake --architecture "arm64" --cmakeargs="-DCMAKE_C_COMPILER=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -DCMAKE_ASM_COMPILER=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -DCMAKE_CXX_COMPILER=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++ -DCMAKE_OBJC_COMPILER=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -DCMAKE_OBJCXX_COMPILER=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang++" 2>&1 | perl Tools/Scripts/filter-build-webkit -logfile build-log.txt'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
+        return self.run_step()
+
+    def test_swift_org_toolchain_ignored_without_cmake(self):
+        self.setup_step(CompileWebKit())
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-tahoe')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('swift_toolchain_identifier', 'org.swift.65202612071a')
+        self.setProperty('xcode_toolchain', '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain')
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        timeout=3600,
+                        log_environ=False,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'perl Tools/Scripts/build-webkit --debug -hideShellScriptEnvironment WK_VALIDATE_DEPENDENCIES=YES WK_ENABLE_SLOW_BUILD_VERIFICATION=YES 2>&1 | perl Tools/Scripts/filter-build-webkit -logfile build-log.txt'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
+        return self.run_step()
+
+    def test_swift_org_toolchain_with_space_in_xcode_path(self):
+        self.setup_step(CompileWebKit())
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-tahoe')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('additionalArguments', ['--cmake'])
+        self.setProperty('builddir', 'BuildDir')
+        self.setProperty('swift_toolchain_identifier', 'org.swift.65202612071a')
+        self.setProperty('xcode_toolchain', '/Applications/Xcode 27.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain')
+        xcode = '/Applications/Xcode 27.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin'
+        cmake_args = ' '.join(f"'-DCMAKE_{language}_COMPILER={xcode}/{compiler}'" for language, compiler in CompileWebKit.CMAKE_C_FAMILY_COMPILERS)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        timeout=3600,
+                        log_environ=False,
+                        env={'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Applications/CMake.app/Contents/bin/:BuildDir', 'TOOLCHAINS': 'org.swift.65202612071a'},
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', f'perl Tools/Scripts/build-webkit --debug --cmake --cmakeargs="{cmake_args}" 2>&1 | perl Tools/Scripts/filter-build-webkit -logfile build-log.txt'],
+                        )
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Compiled WebKit')
+        return self.run_step()
+
+    def run_failing_swift_org_toolchain_build(self, changed_files):
+        self.setup_step(CompileWebKit())
+        self.setProperty('platform', 'mac')
+        self.setProperty('fullPlatform', 'mac-tahoe')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('additionalArguments', ['--cmake'])
+        self.setProperty('builddir', 'BuildDir')
+        self.setProperty('github.number', 1234)
+        self.setProperty('swift_toolchain_identifier', 'org.swift.65202612071a')
+        self.setProperty('xcode_toolchain', '/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain')
+        self.build.sources[''] = Mock(changes=[Mock(files=changed_files)])
+        self.steps_added = []
+        self.patch(self.build, 'addStepsAfterCurrentStep', lambda steps: self.steps_added.extend(steps))
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir', timeout=3600, log_environ=False,
+                        env={'PATH': '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Applications/CMake.app/Contents/bin/:BuildDir', 'TOOLCHAINS': 'org.swift.65202612071a'},
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'perl Tools/Scripts/build-webkit --debug --cmake --cmakeargs="' + ' '.join(f'-DCMAKE_{language}_COMPILER=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/{compiler}' for language, compiler in CompileWebKit.CMAKE_C_FAMILY_COMPILERS) + '" 2>&1 | perl Tools/Scripts/filter-build-webkit -logfile build-log.txt'],
+                        )
+            .exit(2),
+        )
+        self.expect_outcome(result=FAILURE, state_string='Failed to compile WebKit')
+        return self.run_step()
+
+    @defer.inlineCallbacks
+    def test_toolchain_change_failure_is_not_rebuilt_without_change(self):
+        yield self.run_failing_swift_org_toolchain_build(['+++ Tools/CISupport/swift-toolchain-version', '+++ Source/WTF/wtf/Function.h'])
+        self.assertEqual([step.name for step in self.steps_added], [AnalyzeCompileWebKitResults.name])
+
+    @defer.inlineCallbacks
+    def test_toolchain_removal_failure_is_not_rebuilt_without_change(self):
+        yield self.run_failing_swift_org_toolchain_build(['--- Tools/CISupport/swift-toolchain-version'])
+        self.assertEqual([step.name for step in self.steps_added], [AnalyzeCompileWebKitResults.name])
+
+    @defer.inlineCallbacks
+    def test_install_script_change_failure_is_not_rebuilt_without_change(self):
+        yield self.run_failing_swift_org_toolchain_build(['+++ Tools/CISupport/install-swift-org-toolchain'])
+        self.assertEqual([step.name for step in self.steps_added], [AnalyzeCompileWebKitResults.name])
+
+    @defer.inlineCallbacks
+    def test_other_failure_is_rebuilt_without_change(self):
+        yield self.run_failing_swift_org_toolchain_build(['+++ Source/WTF/wtf/Function.h'])
+        self.assertIn(CompileWebKitWithoutChange.name, [step.name for step in self.steps_added])
+        self.assertEqual(self.steps_added[-1].name, AnalyzeCompileWebKitResults.name)
+
     def test_success_cmake_mac_build_only(self):
         self.setup_step(CompileWebKit())
         self.setProperty('platform', 'mac')
@@ -5089,7 +5196,7 @@ class TestLayoutTestsOnQueuesRunningBothDrivers(BuildStepMixinAdditions, unittes
         return self.tear_down_test_build_step()
 
     @staticmethod
-    def results_json(failures=(), interrupted=False):
+    def results_json(failures=(), interrupted=False, subdirectory=None):
         tests = {}
         for test in failures:
             node = tests
@@ -5097,7 +5204,8 @@ class TestLayoutTestsOnQueuesRunningBothDrivers(BuildStepMixinAdditions, unittes
             for directory in directories:
                 node = node.setdefault(directory, {})
             node[name] = {'report': 'REGRESSION', 'expected': 'PASS', 'actual': 'TEXT'}
-        return 'ADD_RESULTS({});'.format(json.dumps({'tests': tests, 'interrupted': interrupted}))
+        label = f"'{subdirectory}'," if subdirectory else ''
+        return f"ADD_RESULTS({label}{json.dumps({'tests': tests, 'interrupted': interrupted})});"
 
     def configureStep(self, step, pre_existing=(), additional_arguments=('-2', '-1')):
         self.setup_step(step)
@@ -5132,7 +5240,7 @@ class TestLayoutTestsOnQueuesRunningBothDrivers(BuildStepMixinAdditions, unittes
             **kwargs,
         )
         expected.log('json', stdout=self.results_json(wk2_failures, interrupted=wk2_interrupted))
-        expected.log('json-wk1', stdout=self.results_json(wk1_failures, interrupted=wk1_interrupted))
+        expected.log('json-wk1', stdout=self.results_json(wk1_failures, interrupted=wk1_interrupted, subdirectory='wk1'))
         failures = len(wk2_failures) + len(wk1_failures)
         if failures:
             expected.log('stdio', stdout=f'Regressions: Unexpected text-only failures ({failures})\n')
@@ -10082,7 +10190,7 @@ Testing completed, Exit status: 3
         self.setProperty('configuration', 'debug')
         self.setProperty('buildername', 'API-Tests-GTK-EWS')
         self.setProperty('buildnumber', '13529')
-        self.setProperty('workername', 'igalia4-gtk-wk2-ews')
+        self.setProperty('workername', 'igalia-ews161')
 
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
@@ -10124,7 +10232,7 @@ Ran 1296 tests of 1298 with 1293 successful
         self.setProperty('configuration', 'debug')
         self.setProperty('buildername', 'API-Tests-WPE-EWS')
         self.setProperty('buildnumber', '11529')
-        self.setProperty('workername', 'igalia14-wpe-ews')
+        self.setProperty('workername', 'igalia-ews241')
 
         self.expectRemoteCommands(
             ExpectShell(workdir='wkdir',
@@ -10166,7 +10274,7 @@ Ran 1296 tests of 1298 with 1293 successful
         self.setProperty('configuration', 'release')
         self.setProperty('buildername', 'API-Tests-GTK-EWS')
         self.setProperty('buildnumber', '164882')
-        self.setProperty('workername', 'igalia14-gtk-wk2-ews')
+        self.setProperty('workername', 'igalia-ews162')
         self.setProperty('api_first_run_failures', ['TestWebsiteData:/webkit/WebKitWebsiteData/compression-dictionary', 'TestWTF.WTF_DateMath.calculateLocalTimeOffset'])
         self.setProperty('api_second_run_failures', ['TestWebsiteData:/webkit/WebKitWebsiteData/compression-dictionary', 'TestWebsiteData:/webkit/WebKitWebsiteData/sizes'])
 
@@ -10842,6 +10950,55 @@ class TestRunAPITestsParallelSafetyFailureSummary(BuildStepMixinAdditions, unitt
         )
         self.expect_outcome(result=FAILURE, state_string='1 parallel safety test failed')
         yield self.run_step()
+        self.assertEqual(self.getProperty('build_summary'), 'Found 1 API test that failed when run in parallel: TestWebKitAPI.Suite.Unsafe. Fix it or add it to Tools/Scripts/webkitpy/api_tests/blocklist.txt')
+        self.assertEqual(self.getProperty('force_build_success'), False)
+        self.assertEqual(self.build.results, FAILURE)
+
+    @defer.inlineCallbacks
+    def test_a_background_failure_warns_without_failing_the_build(self):
+        self.setup_step(RunAPITestsParallelSafety())
+        self.setProperty('fullPlatform', 'mac-sonoma')
+        self.setProperty('platform', 'mac')
+        self.setProperty('configuration', 'release')
+        self.setProperty('modified_api_tests', ['TestWebKitAPI.Suite.Checked'])
+        self.setProperty('build_summary', 'Passed API tests')
+        self.setProperty('force_build_success', True)
+        self.build.results = SUCCESS
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir', log_environ=False,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output=api_test_results.json --skip-failing-tests --skip-blocklisted --test-parallel-safety TestWebKitAPI.Suite.Checked 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        logfiles={'json': 'api_test_results.json'}, timeout=20 * 60)
+            .log('stdio', stdout='worker/0 TestWebKitAPI.Suite.Checked Passed\nworker/1 TestWebKitAPI.Other.Background Failed\nRan 2 tests of 2 with 1 successful\n------------------------------\nTest suite failed\n')
+            .log('json', stdout='{"Failed": [{"name": "TestWebKitAPI.Other.Background"}]}')
+            .exit(1),
+        )
+        self.expect_outcome(result=WARNINGS, state_string='Passed parallel safety for 1 test(s), ignored 1 background failure(s)')
+        yield self.run_step()
+        self.assertEqual(self.get_nth_step(0).logs['background-failures'].stdout, 'Ignoring 1 failure(s) in tests that only ran as background load: TestWebKitAPI.Other.Background\n')
+        self.assertEqual(self.getProperty('build_summary'), 'Passed API tests')
+        self.assertEqual(self.getProperty('force_build_success'), True)
+        self.assertEqual(self.build.results, SUCCESS)
+
+    @defer.inlineCallbacks
+    def test_only_the_checked_test_is_blamed_when_background_tests_also_fail(self):
+        self.setup_step(RunAPITestsParallelSafety())
+        self.setProperty('fullPlatform', 'mac-sonoma')
+        self.setProperty('platform', 'mac')
+        self.setProperty('configuration', 'release')
+        self.setProperty('modified_api_tests', ['TestWebKitAPI.Suite.Unsafe'])
+        self.setProperty('build_summary', 'Passed API tests')
+        self.setProperty('force_build_success', True)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir', log_environ=False,
+                        command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'python3 Tools/Scripts/run-api-tests --timestamps --no-build --release --verbose --json-output=api_test_results.json --skip-failing-tests --skip-blocklisted --test-parallel-safety TestWebKitAPI.Suite.Unsafe 2>&1 | Tools/Scripts/filter-test-logs api'],
+                        logfiles={'json': 'api_test_results.json'}, timeout=20 * 60)
+            .log('stdio', stdout='worker/0 TestWebKitAPI.Suite.Unsafe Failed\nworker/1 TestWebKitAPI.Other.Background Failed\nworker/2 TestWebKitAPI.Other.Crashes Crashed\nRan 3 tests of 3 with 0 successful\n------------------------------\nTest suite failed\n')
+            .log('json', stdout='{"Failed": [{"name": "TestWebKitAPI.Suite.Unsafe"}, {"name": "TestWebKitAPI.Other.Background"}], "Crashed": [{"name": "TestWebKitAPI.Other.Crashes"}]}')
+            .exit(1),
+        )
+        self.expect_outcome(result=FAILURE, state_string='1 parallel safety test failed')
+        yield self.run_step()
+        self.assertEqual(self.get_nth_step(0).logs['background-failures'].stdout, 'Ignoring 2 failure(s) in tests that only ran as background load: TestWebKitAPI.Other.Background, TestWebKitAPI.Other.Crashes\n')
         self.assertEqual(self.getProperty('build_summary'), 'Found 1 API test that failed when run in parallel: TestWebKitAPI.Suite.Unsafe. Fix it or add it to Tools/Scripts/webkitpy/api_tests/blocklist.txt')
         self.assertEqual(self.getProperty('force_build_success'), False)
         self.assertEqual(self.build.results, FAILURE)
@@ -12970,6 +13127,32 @@ class TestDetermineLabelOwner(BuildStepMixinAdditions, unittest.TestCase):
         self.run_step()
         self.expect_property('owners', ['JonWBedard'])
 
+    def run_unsafe_merge_queue(self, base_ref, label_events):
+        self.setup_step(DetermineLabelOwner())
+        self.setProperty('github.number', 17518)
+        self.setProperty('github.base.ref', base_ref)
+        self.setProperty('buildername', 'Unsafe-Merge-Queue')
+        nodes = [{'actor': {'login': login}, 'label': {'name': label}, 'createdAt': '2026-12-09T00:00:00Z'} for login, label in label_events]
+        response = {'data': {'repository': {'pullRequest': {'timelineItems': {'nodes': nodes}}}}}
+        GitHubMixin.query_graph_ql = lambda self, query: response
+
+    def test_unsafe_merge_queue_takes_merge_queue_label_on_feature_branch(self):
+        self.run_unsafe_merge_queue('swift-adoption-experiments', [('JonWBedard', 'merge-queue')])
+        self.expect_outcome(result=SUCCESS, state_string='Owner of PR 17518 determined to be JonWBedard\n')
+        self.run_step()
+        self.expect_property('owners', ['JonWBedard'])
+
+    def test_unsafe_merge_queue_prefers_unsafe_merge_queue_label_on_feature_branch(self):
+        self.run_unsafe_merge_queue('swift-adoption-experiments', [('JonWBedard', 'merge-queue'), ('aj062', 'unsafe-merge-queue')])
+        self.expect_outcome(result=SUCCESS, state_string='Owner of PR 17518 determined to be aj062\n')
+        self.run_step()
+        self.expect_property('owners', ['aj062'])
+
+    def test_unsafe_merge_queue_ignores_merge_queue_label_on_main(self):
+        self.run_unsafe_merge_queue('main', [('JonWBedard', 'merge-queue')])
+        self.expect_outcome(result=FAILURE, state_string='Unable to determine owner of PR 17518\n')
+        self.run_step()
+
     def test_failure(self):
         self.setup_step(DetermineLabelOwner())
         self.setProperty('github.number', 17518)
@@ -14941,6 +15124,13 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
                 timeout=300,
                 log_environ=False,
                 env=self.ENV,
+                command=['git', 'branch', '-D', 'eng/pull-request-branch'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
                 command=['python3', 'Tools/Scripts/git-webkit', 'canonicalize', '-n', '1'],
             ).exit(0),
             ExpectShell(workdir='wkdir',
@@ -15081,6 +15271,13 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
                 timeout=300,
                 log_environ=False,
                 env=self.ENV,
+                command=['git', 'branch', '-D', 'eng/pull-request-branch'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
                 command=['python3', 'Tools/Scripts/git-webkit', 'canonicalize', '-n', '4'],
             ).exit(0),
             ExpectShell(workdir='wkdir',
@@ -15158,6 +15355,13 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
                 timeout=300,
                 log_environ=False,
                 env=self.ENV,
+                command=['git', 'branch', '-D', 'eng/pull-request-branch'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
                 command=['python3', 'Tools/Scripts/git-webkit', 'canonicalize', '-n', '1'],
             ).exit(0),
             ExpectShell(workdir='wkdir',
@@ -15167,6 +15371,83 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
                         command=[
                             'git', 'filter-branch', '-f',
                             '--env-filter', "GIT_AUTHOR_DATE='{date}';GIT_COMMITTER_DATE='{date}';GIT_COMMITTER_NAME='WebKit Committer';GIT_COMMITTER_EMAIL='committer@webkit.org'".format(date=date),
+                            'HEAD...HEAD~1',
+                        ],
+                        ).exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Canonicalized commit')
+        return self.run_step()
+
+    def test_success_same_head_ref(self):
+        self.setup_step(Canonicalize())
+        self.setProperty('github.number', '1234')
+        self.setProperty('github.base.ref', 'swift-adoption-experiments')
+        self.setProperty('github.head.ref', 'swift-adoption-experiments')
+        self.setProperty('owners', ['webkit-commit-queue'])
+        self.setProperty('remote', 'origin')
+
+        gmtoffset = int(time.localtime().tm_gmtoff * 100 / (60 * 60))
+        fixed_time = int(time.time())
+        date = f'{int(time.time())} {gmtoffset}'
+        time.time = lambda: fixed_time
+
+        self.expectRemoteCommands(
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'rm .git/identifiers.json || true'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['git', 'checkout', '--progress', 'swift-adoption-experiments'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['git', 'pull', 'origin', 'swift-adoption-experiments', '--rebase'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'test "$(git rev-list --count FETCH_HEAD..HEAD)" -eq 1'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['git', 'branch', '-f', 'swift-adoption-experiments', 'swift-adoption-experiments'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['git', 'checkout', '--progress', 'swift-adoption-experiments'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['python3', 'Tools/Scripts/git-webkit', 'canonicalize', '-n', '1'],
+            ).exit(0),
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        env=self.ENV,
+                        timeout=300,
+                        command=[
+                            'git', 'filter-branch', '-f',
+                            '--env-filter', f"GIT_AUTHOR_DATE='{date}';GIT_COMMITTER_DATE='{date}';GIT_COMMITTER_NAME='WebKit Committer';GIT_COMMITTER_EMAIL='committer@webkit.org'",
                             'HEAD...HEAD~1',
                         ],
                         ).exit(0),
@@ -15266,6 +15547,13 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
                 log_environ=False,
                 env=self.ENV,
                 command=['git', 'checkout', '--progress', 'main'],
+            ).exit(0),
+            ExpectShell(
+                workdir='wkdir',
+                timeout=300,
+                log_environ=False,
+                env=self.ENV,
+                command=['git', 'branch', '-D', 'eng/pull-request-branch'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',

@@ -160,7 +160,6 @@ TextureWgpu::~TextureWgpu() {}
 
 void TextureWgpu::onDestroy(const gl::Context *context)
 {
-    (void)recordSharedImageUpdates(context);
     setImageHelper(nullptr, true);
 }
 
@@ -317,6 +316,7 @@ angle::Result TextureWgpu::copySubImageImpl(const gl::Context *context,
     // The copy reads the source after the updates staged for it. The sync of the framebuffer may
     // have left them staged, as for a draw or a clear that records nothing.
     ANGLE_TRY(colorReadRT->flushImageStagedUpdates(contextWgpu));
+    ANGLE_TRY(framebufferWgpu->getResolvedReadRenderTarget(contextWgpu, &colorReadRT));
 
     const webgpu::Format &dstFormat = contextWgpu->getFormat(internalFormat.sizedInternalFormat);
     angle::FormatID dstIntendedFormatID = dstFormat.getIntendedFormatID();
@@ -601,7 +601,6 @@ angle::Result TextureWgpu::setStorage(const gl::Context *context,
     // updates staged for it.
     if (mImage == nullptr || !mOwnsImage)
     {
-        ANGLE_TRY(recordSharedImageUpdates(context));
         setImageHelper(new webgpu::ImageHelper(), true);
     }
     else
@@ -652,10 +651,6 @@ angle::Result TextureWgpu::setEGLImageTarget(const gl::Context *context,
                                              egl::Image *image)
 {
     ImageWgpu *imageWgpu = webgpu::GetImpl(image);
-    ANGLE_TRY(recordSharedImageUpdates(context));
-    // The render targets hold views of the previous image, and that image may be destroyed after
-    // this. The image belongs to the EGLImage, so only the views are released.
-    releaseRenderTargets();
     setImageHelper(imageWgpu->getImage(), false);
     ASSERT(mImage->isInitialized());
 
@@ -711,8 +706,9 @@ angle::Result TextureWgpu::generateMipmap(const gl::Context *context)
         params.dstSize = gl_wgpu::GetExtent3D(destSize);
         params.filter  = GL_LINEAR;
         ANGLE_TRY(contextWgpu->getUtils()->blitColor(
-            contextWgpu, params, srcView, 1, format.getIntendedFormat(), dstView,
-            format.getIntendedFormatID(), format.getActualImageFormatID()));
+            contextWgpu, params, srcView, 1, format.getIntendedFormatID(),
+            format.getActualImageFormatID(), dstView, format.getIntendedFormatID(),
+            format.getActualImageFormatID()));
     }
 
     return angle::Result::Continue;
@@ -835,17 +831,10 @@ void TextureWgpu::releaseOwnershipOfImage(const gl::Context *context)
     {
         (void)mImage->flushStagedUpdates(webgpu::GetImpl(context));
     }
+    // The image now belongs to the EGLImage. The texture gets a new image, which the
+    // respecification that orphaned the EGLImage defines.
     mOwnsImage = false;
-    setImageHelper(nullptr, true);
-}
-
-angle::Result TextureWgpu::recordSharedImageUpdates(const gl::Context *context)
-{
-    if (mOwnsImage || mImage == nullptr || !mImage->isInitialized() || context == nullptr)
-    {
-        return angle::Result::Continue;
-    }
-    return mImage->flushStagedUpdates(webgpu::GetImpl(context));
+    setImageHelper(new webgpu::ImageHelper(), true);
 }
 
 angle::Result TextureWgpu::setImageImpl(const gl::Context *context,
@@ -1003,7 +992,6 @@ angle::Result TextureWgpu::redefineLevel(const gl::Context *context,
     }
     else
     {
-        ANGLE_TRY(recordSharedImageUpdates(context));
         setImageHelper(new webgpu::ImageHelper, true);
     }
 
@@ -1228,19 +1216,19 @@ const webgpu::Format &TextureWgpu::getBaseLevelFormat(ContextWgpu *contextWgpu) 
 
 void TextureWgpu::setImageHelper(webgpu::ImageHelper *imageHelper, bool ownsImageHelper)
 {
-    if (mOwnsImage && mImage)
+    // The render targets hold views of the current image. That image may stay in use by an
+    // EGLImage, or be destroyed, so the render targets are made again for the new image.
+    releaseRenderTargets();
+
+    // Stop observing the current image also when the texture does not own it.
+    mImageObserverBinding.bind(imageHelper);
+    if (mOwnsImage)
     {
-        mImageObserverBinding.bind(nullptr);
         SafeDelete(mImage);
     }
 
     mImage     = imageHelper;
     mOwnsImage = ownsImageHelper;
-
-    if (mImage)
-    {
-        mImageObserverBinding.bind(mImage);
-    }
 
     onStateChange(angle::SubjectMessage::SubjectChanged);
 }

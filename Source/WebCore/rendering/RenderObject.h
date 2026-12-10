@@ -30,6 +30,7 @@
 #include <WebCore/Position.h>
 #include <WebCore/RenderObjectEnums.h>
 #include <WebCore/RenderStyleConstants.h>
+#include <WebCore/RenderTreeDocumentState.h>
 #include <WebCore/RepaintRectCalculation.h>
 #include <WebCore/StyleImageClient.h>
 #include <wtf/CheckedPtr.h>
@@ -127,6 +128,8 @@ class RenderObject : public CanMakeSingleThreadWeakPtr<RenderObject>, public Can
     friend class RenderLayer;
     friend class RenderLayerScrollableArea;
     friend class RenderTreeBuilder;
+    friend class RenderView;
+    friend class StyleChangeInvalidation;
 public:
     enum class Type : uint8_t {
 #if ENABLE(ATTACHMENT_ELEMENT)
@@ -762,6 +765,7 @@ public:
     inline Node* nonPseudoNode() const; // Defined in RenderObjectNode.h
 
     NODELETE inline Document& document() const; // Defined in RenderObjectDocument.h
+    NODELETE inline const RenderTreeDocumentState& documentState() const LIFETIME_BOUND; // Defined in RenderObjectDocument.h
     inline TreeScope& treeScopeForSVGReferences() const; // Defined in RenderObjectInlines.h
     inline LocalFrame& frame() const; // Defined in RenderObjectDocument.h
     inline Page& page() const; // Defined in RenderObjectInlines.h
@@ -1122,7 +1126,6 @@ public:
         SingleThreadWeakPtr<RenderObject> m_renderer;
     };
 
-    StyleImageClient& styleImageClient() const;
 
     // Map points and quads through elements, potentially via 3d transforms. You should never need to call these directly; use
     // localToAbsolute/absoluteToLocal methods instead.
@@ -1333,7 +1336,7 @@ private:
     SingleThreadPackedWeakPtr<RenderObject> m_next;
     const TypeSpecificFlags m_typeSpecificFlags;
 
-    const RefPtr<StyleImageClient> m_styleImageClient;
+    CheckedPtr<RenderView> m_view;
 
     // FIXME: This should be RenderElementRareData.
     class RenderObjectRareData {
@@ -1525,13 +1528,6 @@ inline bool RenderObject::usesBoundaryCaching() const
     ASSERT(std::to_underlying(ReplacedFlag::UsesBoundaryCaching) == std::to_underlying(SVGModelObjectFlag::UsesBoundaryCaching));
     return (m_typeSpecificFlags.kind() == TypeSpecificFlags::Kind::Replaced && m_typeSpecificFlags.replacedFlags().contains(ReplacedFlag::UsesBoundaryCaching))
         || (m_typeSpecificFlags.kind() == TypeSpecificFlags::Kind::SVGModelObject && m_typeSpecificFlags.svgFlags().contains(SVGModelObjectFlag::UsesBoundaryCaching));
-}
-
-inline RenderObject::StyleImageClient& RenderObject::styleImageClient() const
-{
-    if (!m_styleImageClient)
-        lazyInitialize(m_styleImageClient, StyleImageClient::create(*const_cast<RenderObject*>(this)));
-    return *m_styleImageClient.get();
 }
 
 std::partial_ordering renderTreeOrder(const RenderObject&, const RenderObject&);

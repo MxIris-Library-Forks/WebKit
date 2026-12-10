@@ -30130,6 +30130,861 @@ void main() {
     EXPECT_PIXEL_COLOR_NEAR(0, 0, GLColor(153, 153, 153, 255), 1);
     ASSERT_GL_NO_ERROR();
 }
+
+// Tests of the GLSL built-in functions and operators that WGSL lacks or defines differently. Each
+// test draws with fragment shaders that run statements, which set the bool ok, and checks that they
+// output green, which they do if ok is true. The statements read the uniforms one, ione and uone,
+// which are 1, so that the shader compiler can't fold the expressions that use them.
+class GLSLBuiltInTest : public ANGLETest<>
+{
+  protected:
+    GLSLBuiltInTest()
+    {
+        setWindowWidth(16);
+        setWindowHeight(16);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+    }
+
+    // Tests |statements| in an ESSL 1.00 shader, and also in an ESSL 3.00 shader on ES 3.0
+    // contexts. |declarations| are global declarations of the shaders.
+    void testStatements(const char *statements, const char *declarations = "")
+    {
+        testESSL1Statements(statements, declarations);
+        if (getClientMajorVersion() >= 3)
+        {
+            testESSL3Statements(statements, declarations);
+        }
+    }
+
+    void testESSL1Statements(const char *statements, const char *declarations = "")
+    {
+        std::stringstream fs;
+        fs << R"(precision highp float;
+uniform float one;
+uniform int ione;
+)" << kNearFunctions
+           << declarations << R"(
+void main()
+{
+    bool ok = true;
+)" << statements
+           << R"(
+    gl_FragColor = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+        testShaders(essl1_shaders::vs::Simple(), fs.str(), essl1_shaders::PositionAttrib(),
+                    statements);
+    }
+
+    void testESSL3Statements(const char *statements, const char *declarations = "")
+    {
+        testESSL3xStatements("300", statements, declarations);
+    }
+
+    void testESSL31Statements(const char *statements, const char *declarations = "")
+    {
+        testESSL3xStatements("310", statements, declarations);
+    }
+
+  private:
+    void testESSL3xStatements(const char *version, const char *statements, const char *declarations)
+    {
+        std::stringstream fs;
+        fs << "#version " << version << R"( es
+precision highp float;
+precision highp int;
+uniform float one;
+uniform int ione;
+uniform uint uone;
+out vec4 color;
+)" << kNearFunctions
+           << declarations << R"(
+void main()
+{
+    bool ok = true;
+)" << statements
+           << R"(
+    color = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+        const bool isESSL31 = strcmp(version, "310") == 0;
+        testShaders(isESSL31 ? essl31_shaders::vs::Simple() : essl3_shaders::vs::Simple(), fs.str(),
+                    isESSL31 ? essl31_shaders::PositionAttrib() : essl3_shaders::PositionAttrib(),
+                    statements);
+    }
+
+    // near() compares floats and vectors with an absolute tolerance.
+    static constexpr char kNearFunctions[] = R"(
+bool near(float a, float b) { return abs(a - b) <= 0.001; }
+bool near(vec2 a, vec2 b) { return all(lessThanEqual(abs(a - b), vec2(0.001))); }
+bool near(vec3 a, vec3 b) { return all(lessThanEqual(abs(a - b), vec3(0.001))); }
+bool near(vec4 a, vec4 b) { return all(lessThanEqual(abs(a - b), vec4(0.001))); }
+)";
+
+    void testShaders(const char *vs,
+                     const std::string &fs,
+                     const char *positionAttrib,
+                     const char *statements)
+    {
+        ANGLE_GL_PROGRAM(program, vs, fs.c_str());
+        glUseProgram(program);
+        glUniform1f(glGetUniformLocation(program, "one"), 1.0f);
+        glUniform1i(glGetUniformLocation(program, "ione"), 1);
+        if (getClientMajorVersion() >= 3)
+        {
+            glUniform1ui(glGetUniformLocation(program, "uone"), 1u);
+        }
+        drawQuad(program, positionAttrib, 0.5f);
+        EXPECT_GL_NO_ERROR();
+        EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green) << statements;
+    }
+};
+
+class GLSLBuiltInTest_ES3 : public GLSLBuiltInTest
+{};
+
+// Test that mod(x, y) of floats is x - y * floor(x / y), whose sign is the sign of y, for all the
+// signs of x and y.
+TEST_P(GLSLBuiltInTest, ModFloat)
+{
+    testStatements(R"(
+    float x = 7.5 * one;
+    ok = ok && near(mod(x, 2.0), 1.5);
+    ok = ok && near(mod(-x, 2.0), 0.5);
+    ok = ok && near(mod(x, -2.0), -0.5);
+    ok = ok && near(mod(-x, -2.0), -1.5);
+    ok = ok && near(mod(x, 2.5 * one), 0.0);
+    ok = ok && near(mod(-2.0 * one, x), 5.5);)");
+}
+
+// Test mod(x, y) of vectors by a float, for all the signs of x and y.
+TEST_P(GLSLBuiltInTest, ModVectorByFloat)
+{
+    testStatements(R"(
+    float y = 2.0 * one;
+    ok = ok && near(mod(vec2(7.5, -7.5) * one, y), vec2(1.5, 0.5));
+    ok = ok && near(mod(vec2(7.5, -7.5) * one, -y), vec2(-0.5, -1.5));
+    ok = ok && near(mod(vec3(7.5, -7.5, -0.25) * one, y), vec3(1.5, 0.5, 1.75));
+    ok = ok && near(mod(vec3(7.5, -7.5, -0.25) * one, -y), vec3(-0.5, -1.5, -0.25));
+    ok = ok && near(mod(vec4(7.5, -7.5, -0.25, 4.0) * one, y), vec4(1.5, 0.5, 1.75, 0.0));
+    ok = ok && near(mod(vec4(7.5, -7.5, -0.25, 4.0) * one, -y), vec4(-0.5, -1.5, -0.25, 0.0));)");
+}
+
+// Test mod(x, y) of vectors by vectors, for all the signs of x and y.
+TEST_P(GLSLBuiltInTest, ModVectorByVector)
+{
+    testStatements(R"(
+    ok = ok && near(mod(vec2(7.5, -7.5) * one, vec2(2.0, -2.0)), vec2(1.5, -1.5));
+    ok = ok && near(mod(vec3(7.5, -7.5, 7.5) * one, vec3(-2.0, 2.0, 3.0)), vec3(-0.5, 0.5, 1.5));
+    ok = ok && near(mod(vec4(7.5, -7.5, 7.5, -7.5) * one, vec4(2.0, 2.0, -2.0, -2.0)),
+                    vec4(1.5, 0.5, -0.5, -1.5));)");
+}
+
+// Test the texture functions of EXT_shader_texture_lod, which sample the level of detail that they
+// specify or that their derivatives select, of 2D textures and cube maps whose level 0 is red and
+// level 1 green.
+TEST_P(GLSLBuiltInTest, ShaderTextureLodEXT)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_shader_texture_lod"));
+
+    constexpr char kFS[] = R"(#extension GL_EXT_shader_texture_lod : require
+precision highp float;
+uniform sampler2D s;
+uniform samplerCube c;
+bool isRed(vec4 color) { return color == vec4(1.0, 0.0, 0.0, 1.0); }
+bool isGreen(vec4 color) { return color == vec4(0.0, 1.0, 0.0, 1.0); }
+void main()
+{
+    vec2 uv = vec2(0.375, 0.625);
+    vec3 direction = vec3(1.0, 0.25, -0.25);
+    bool ok = isRed(texture2DLodEXT(s, uv, 0.0)) && isGreen(texture2DLodEXT(s, uv, 1.0));
+    ok = ok && isGreen(texture2DProjLodEXT(s, vec3(uv * 2.0, 2.0), 1.0));
+    ok = ok && isGreen(texture2DProjLodEXT(s, vec4(uv * 4.0, 0.0, 4.0), 1.0));
+    ok = ok && isRed(textureCubeLodEXT(c, direction, 0.0));
+    ok = ok && isGreen(textureCubeLodEXT(c, direction, 1.0));
+    // The derivatives of 1/64 and 1/2 are a quarter and two texels of level 0 per pixel.
+    vec2 small = vec2(1.0 / 64.0, 0.0);
+    vec2 large = vec2(0.5, 0.0);
+    ok = ok && isRed(texture2DGradEXT(s, uv, small, small.yx));
+    ok = ok && isGreen(texture2DGradEXT(s, uv, large, large.yx));
+    ok = ok && isRed(texture2DProjGradEXT(s, vec3(uv * 2.0, 2.0), small, small.yx));
+    ok = ok && isGreen(texture2DProjGradEXT(s, vec4(uv * 2.0, 0.0, 2.0), large, large.yx));
+    ok = ok && isRed(textureCubeGradEXT(c, direction, small.yyx, small.yxy));
+    ok = ok && isGreen(textureCubeGradEXT(c, direction, large.yyx * 2.0, large.yxy * 2.0));
+    gl_FragColor = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+    ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), kFS);
+    glUseProgram(program);
+
+    const std::vector<GLColor> red(16, GLColor::red);
+    const std::vector<GLColor> green(4, GLColor::green);
+
+    GLTexture texture;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, red.data());
+    glTexImage2D(GL_TEXTURE_2D, 1, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, green.data());
+    glTexImage2D(GL_TEXTURE_2D, 2, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, green.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glUniform1i(glGetUniformLocation(program, "s"), 0);
+
+    GLTexture cubeMap;
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, cubeMap);
+    for (GLenum face = GL_TEXTURE_CUBE_MAP_POSITIVE_X; face <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z;
+         ++face)
+    {
+        glTexImage2D(face, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, red.data());
+        glTexImage2D(face, 1, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, green.data());
+        glTexImage2D(face, 2, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, green.data());
+    }
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glUniform1i(glGetUniformLocation(program, "c"), 1);
+
+    drawQuad(program, essl1_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_RECT_EQ(0, 0, getWindowWidth(), getWindowHeight(), GLColor::green);
+    ASSERT_GL_NO_ERROR();
+}
+
+// Test that gl_FragDepthEXT of EXT_frag_depth is the depth of the fragment, which the depth test
+// compares instead of the depth of the primitive.
+TEST_P(GLSLBuiltInTest, FragDepthEXT)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_frag_depth"));
+
+    constexpr char kFS[] = R"(#extension GL_EXT_frag_depth : require
+precision highp float;
+uniform float depth;
+void main()
+{
+    gl_FragDepthEXT = depth;
+    gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
+})";
+    ANGLE_GL_PROGRAM(depthProgram, essl1_shaders::vs::Simple(), kFS);
+    ANGLE_GL_PROGRAM(greenProgram, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
+
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, getWindowWidth(), getWindowHeight(), 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, nullptr);
+    GLRenderbuffer depthbuffer;
+    glBindRenderbuffer(GL_RENDERBUFFER, depthbuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, getWindowWidth(),
+                          getWindowHeight());
+    GLFramebuffer framebuffer;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthbuffer);
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+
+    glClearDepthf(1.0f);
+    glClearColor(0.0f, 0.0f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+
+    // The quad is at the depth 0.5, but its fragments are at the depth 0.75.
+    glUseProgram(depthProgram);
+    glUniform1f(glGetUniformLocation(depthProgram, "depth"), 0.75f);
+    drawQuad(depthProgram, essl1_shaders::PositionAttrib(), 0.0f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+
+    // The depth 0.8 fails the depth test against 0.75, and 0.7 passes it.
+    drawQuad(greenProgram, essl1_shaders::PositionAttrib(), 0.6f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+    drawQuad(greenProgram, essl1_shaders::PositionAttrib(), 0.4f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+
+    // A fragment depth of 0.9 fails the depth test against 0.7, whatever the depth of the quad.
+    glUseProgram(depthProgram);
+    glUniform1f(glGetUniformLocation(depthProgram, "depth"), 0.9f);
+    drawQuad(depthProgram, essl1_shaders::PositionAttrib(), -0.9f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+    ASSERT_GL_NO_ERROR();
+}
+
+// Test that dFdx(), dFdy() and fwidth() are the derivatives in the window coordinates of GL, whose
+// origin is at the lower left corner, in the default framebuffer and in a framebuffer object.
+TEST_P(GLSLBuiltInTest, Derivatives)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_OES_standard_derivatives"));
+
+    // v increases by 1 per pixel to the right and by 2 per pixel to the top.
+    constexpr char kVS[] = R"(attribute vec4 a_position;
+varying vec2 v;
+void main()
+{
+    gl_Position = a_position;
+    v = (a_position.xy * 0.5 + 0.5) * vec2(16.0, 32.0);
+})";
+    constexpr char kFS[] = R"(#extension GL_OES_standard_derivatives : enable
+precision highp float;
+varying vec2 v;
+void main()
+{
+    bool ok = dFdx(gl_FragCoord.x) == 1.0 && dFdy(gl_FragCoord.y) == 1.0 &&
+              dFdx(gl_FragCoord.y) == 0.0 && dFdy(gl_FragCoord.x) == 0.0;
+    ok = ok && all(lessThan(abs(dFdx(v) - vec2(1.0, 0.0)), vec2(0.01)));
+    ok = ok && all(lessThan(abs(dFdy(v) - vec2(0.0, 2.0)), vec2(0.01)));
+    ok = ok && all(lessThan(abs(fwidth(v) - vec2(1.0, 2.0)), vec2(0.01)));
+    ok = ok && abs(fwidth(-v.y) - 2.0) < 0.01;
+    gl_FragColor = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+    ANGLE_GL_PROGRAM(program, kVS, kFS);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    drawQuad(program, "a_position", 0.5f);
+    EXPECT_PIXEL_RECT_EQ(0, 0, getWindowWidth(), getWindowHeight(), GLColor::green);
+
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, getWindowWidth(), getWindowHeight(), 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, nullptr);
+    GLFramebuffer framebuffer;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+    drawQuad(program, "a_position", 0.5f);
+    EXPECT_PIXEL_RECT_EQ(0, 0, getWindowWidth(), getWindowHeight(), GLColor::green);
+    ASSERT_GL_NO_ERROR();
+}
+
+class GLSLBuiltInTest_ES31 : public GLSLBuiltInTest
+{};
+
+// Test bitfieldExtract() of ints and uints, scalars and vectors, including the sign extension of
+// ints, zero bits and extracting all 32 bits.
+TEST_P(GLSLBuiltInTest_ES31, BitfieldExtract)
+{
+    testESSL31Statements(R"(
+    int i = 0x7654321 * ione;
+    uint u = 0xf0000123u * uone;
+    int o = 4 * ione;
+    ok = ok && bitfieldExtract(i, o, 8) == 0x32 && bitfieldExtract(i, 0, 4) == 1;
+    ok = ok && bitfieldExtract(i, o, 4) == 2 && bitfieldExtract(-i, 0, 4) == -1;
+    ok = ok && bitfieldExtract(-1 * ione, 3, 5) == -1 && bitfieldExtract(i, 8, 0) == 0;
+    ok = ok && bitfieldExtract(i, 0, 32) == i && bitfieldExtract(u, 0, 32) == u;
+    ok = ok && bitfieldExtract(u, 28, 4) == 0xfu && bitfieldExtract(u, o, 8) == 0x12u;
+    ok = ok && bitfieldExtract(u, 0, 0) == 0u;
+    ok = ok && bitfieldExtract(ivec2(i, -i), o, 4) == ivec2(2, -3);
+    ok = ok && bitfieldExtract(ivec3(i, 0x80, 0xf0) * ione, o, 4) == ivec3(2, -8, -1);
+    ok = ok && bitfieldExtract(ivec4(i), 24, 4) == ivec4(7);
+    ok = ok && bitfieldExtract(uvec2(u, 0x80u), o, 4) == uvec2(2u, 8u);
+    ok = ok && bitfieldExtract(uvec3(u), 0, 12) == uvec3(0x123u);
+    ok = ok && bitfieldExtract(uvec4(u, 1u, 2u, 3u), 0, 1) == uvec4(1u, 1u, 0u, 1u);)");
+}
+
+// Test bitfieldInsert() of ints and uints, scalars and vectors, including zero bits and inserting
+// all 32 bits.
+TEST_P(GLSLBuiltInTest_ES31, BitfieldInsert)
+{
+    testESSL31Statements(R"(
+    int i = 0x7654321 * ione;
+    uint u = 0xf0000123u * uone;
+    int o = 4 * ione;
+    ok = ok && bitfieldInsert(i, 0xab, o, 8) == 0x7654ab1 && bitfieldInsert(i, -1, 0, 4) == 0x765432f;
+    ok = ok && bitfieldInsert(i, 0, o, 0) == i && bitfieldInsert(i, -2, 0, 32) == -2;
+    ok = ok && bitfieldInsert(u, 0xau, 28, 4) == 0xa0000123u && bitfieldInsert(u, 0u, o, 8) == 0xf0000003u;
+    ok = ok && bitfieldInsert(u, 7u, 0, 32) == 7u;
+    ok = ok && bitfieldInsert(ivec2(i, 0), ivec2(0xf), o, 4) == ivec2(0x76543f1, 0xf0);
+    ok = ok && bitfieldInsert(ivec3(0), ivec3(1, 2, 3) * ione, 30, 2) == ivec3(0x40000000, int(0x80000000u), int(0xc0000000u));
+    ok = ok && bitfieldInsert(ivec4(-1), ivec4(0), o, 8) == ivec4(int(0xfffff00fu));
+    ok = ok && bitfieldInsert(uvec2(u, 0u), uvec2(0u, 0xffu), 0, 8) == uvec2(0xf0000100u, 0xffu);
+    ok = ok && bitfieldInsert(uvec3(0u), uvec3(1u) * uone, 31, 1) == uvec3(0x80000000u);
+    ok = ok && bitfieldInsert(uvec4(u), uvec4(0u), 0, 32) == uvec4(0u);)");
+}
+
+// Test bitfieldReverse() and bitCount() of ints and uints, scalars and vectors.
+TEST_P(GLSLBuiltInTest_ES31, BitfieldReverseAndBitCount)
+{
+    testESSL31Statements(R"(
+    int i = 0x7654321 * ione;
+    uint u = 0xf0000123u * uone;
+    ok = ok && bitfieldReverse(1 * ione) == int(0x80000000u) && bitfieldReverse(-1 * ione) == -1;
+    ok = ok && bitfieldReverse(u) == 0xc480000fu && bitfieldReverse(0u * uone) == 0u;
+    ok = ok && bitfieldReverse(ivec2(i, 0)) == ivec2(int(0x84c2a6e0u), 0);
+    ok = ok && bitfieldReverse(uvec3(1u, 2u, 3u) * uone) == uvec3(0x80000000u, 0x40000000u, 0xc0000000u);
+    ok = ok && bitfieldReverse(ivec4(2) * ione) == ivec4(0x40000000);
+    ok = ok && bitCount(i) == 12 && bitCount(-1 * ione) == 32 && bitCount(0 * ione) == 0;
+    ok = ok && bitCount(u) == 8 && bitCount(0xffffffffu * uone) == 32;
+    ok = ok && bitCount(ivec2(i, -i)) == ivec2(12, 21) && bitCount(uvec2(u, 0u)) == ivec2(8, 0);
+    ok = ok && bitCount(ivec3(1, 3, 7) * ione) == ivec3(1, 2, 3) && bitCount(uvec3(u)) == ivec3(8);
+    ok = ok && bitCount(ivec4(0, 1, 3, -1) * ione) == ivec4(0, 1, 2, 32);
+    ok = ok && bitCount(uvec4(0u, 1u, 3u, 0xffffffffu) * uone) == ivec4(0, 1, 2, 32);)");
+}
+
+// Test findLSB() and findMSB() of ints and uints, scalars and vectors, including zero, which is -1,
+// and the negative ints, for which findMSB() is the most significant zero bit.
+TEST_P(GLSLBuiltInTest_ES31, FindLSBAndFindMSB)
+{
+    testESSL31Statements(R"(
+    int i = 0x7654320 * ione;
+    uint u = 0xf0000120u * uone;
+    ok = ok && findLSB(i) == 5 && findLSB(0 * ione) == -1 && findLSB(-1 * ione) == 0;
+    ok = ok && findLSB(u) == 5 && findLSB(0u * uone) == -1 && findLSB(0x80000000u * uone) == 31;
+    ok = ok && findMSB(i) == 26 && findMSB(0 * ione) == -1 && findMSB(-1 * ione) == -1;
+    ok = ok && findMSB(-2 * ione) == 0 && findMSB(int(0x80000000u) * ione) == 30;
+    ok = ok && findMSB(-i) == 26 && findMSB(1 * ione) == 0;
+    ok = ok && findMSB(u) == 31 && findMSB(0u * uone) == -1 && findMSB(1u * uone) == 0;
+    ok = ok && findLSB(ivec2(i, 0)) == ivec2(5, -1) && findLSB(uvec2(u, 0u)) == ivec2(5, -1);
+    ok = ok && findLSB(ivec3(1, 2, 4) * ione) == ivec3(0, 1, 2);
+    ok = ok && findLSB(uvec4(1u, 2u, 0u, 8u) * uone) == ivec4(0, 1, -1, 3);
+    ok = ok && findMSB(ivec2(i, -i)) == ivec2(26, 26) && findMSB(uvec2(u, 0u)) == ivec2(31, -1);
+    ok = ok && findMSB(ivec3(-1, -2, 3) * ione) == ivec3(-1, 0, 1);
+    ok = ok && findMSB(uvec4(1u, 2u, 0u, 0xffu) * uone) == ivec4(0, 1, -1, 7);)");
+}
+
+
+// Test the int constant -2147483648, the minimum of highp ints, which is the result of constant
+// expressions as it has no literal.
+TEST_P(GLSLBuiltInTest_ES3, MinimumIntConstant)
+{
+    testESSL3Statements(R"(
+    int m = int(0x80000000u);
+    ivec2 v = ivec2(-2147483647 - 1, 1);
+    ok = ok && m < -2147483647 * ione && m + 1 == -2147483647 * ione && v.x == m * ione;
+    ok = ok && uint(m) * uone == 0x80000000u && (m ^ ione) == -2147483647;)");
+}
+
+// Test expression statements that are not assignments or calls of the functions of the shader:
+// operators, constructors, calls of built-in functions, comparisons, variables, swizzles, indexing
+// and ternaries.
+TEST_P(GLSLBuiltInTest, ExpressionStatements)
+{
+    testStatements(R"(
+    float x = one;
+    vec4 v = vec4(x);
+    float a[2];
+    a[0] = x;
+    x + 1.0;
+    vec4(x);
+    vec3(v.xy, x);
+    S(x);
+    sin(x);
+    dot(v, v);
+    x == 1.0;
+    x;
+    v.zy;
+    a[0];
+    ione > 0 ? x : 2.0;
+    -x;
+    !(x > 0.0);
+    f(x) + 1.0;
+    ok = ok && x == 1.0 && v == vec4(1.0) && a[0] == 1.0 && g == 1.0;)",
+                   R"(
+struct S
+{
+    float f;
+};
+float g = 0.0;
+float f(float x)
+{
+    g += x;
+    return x;
+}
+)");
+}
+
+// Test expression statements of ESSL 3.00 types and in the init and the update expressions of for
+// loops.
+TEST_P(GLSLBuiltInTest_ES3, ExpressionStatements)
+{
+    testESSL3Statements(R"(
+    uint u = uone;
+    int i = 0;
+    float a[2] = float[2](one, 2.0);
+    u + 1u;
+    uvec2(u);
+    float[2](one, 2.0);
+    a;
+    a.length();
+    bitCountOf(u) + 1;
+    for (i + 1; i < 3; i++)
+    {
+        u + 2u;
+    }
+    for (int j = 0; j < 3; j + 1, j++)
+    {
+        u++;
+    }
+    ok = ok && i == 3 && u == 4u && a[1] == 2.0;)",
+                        R"(
+int bitCountOf(uint x)
+{
+    return int(x);
+}
+)");
+}
+
+// Test the built-ins of vectors whose other arguments are floats: min(), max() and clamp() with
+// float bounds, step() with a float edge and smoothstep() with float edges.
+TEST_P(GLSLBuiltInTest, VectorFunctionsWithFloatArguments)
+{
+    testStatements(R"(
+    float h = 0.5 * one;
+    vec2 v2 = vec2(-1.0, 2.0) * one;
+    vec3 v3 = vec3(-1.0, 0.25, 2.0) * one;
+    vec4 v4 = vec4(-1.0, 0.25, 0.75, 2.0) * one;
+    ok = ok && min(v2, h) == vec2(-1.0, 0.5) && max(v2, h) == vec2(0.5, 2.0);
+    ok = ok && min(v3, 0.5) == vec3(-1.0, 0.25, 0.5) && max(v3, h) == vec3(0.5, 0.5, 2.0);
+    ok = ok && min(v4, h) == vec4(-1.0, 0.25, 0.5, 0.5) && max(v4, 0.5) == vec4(0.5, 0.5, 0.75, 2.0);
+    ok = ok && clamp(v2, 0.0, h) == vec2(0.0, 0.5) && clamp(v3, h, 1.0) == vec3(0.5, 0.5, 1.0);
+    ok = ok && clamp(v4, 0.0, 1.0) == vec4(0.0, 0.25, 0.75, 1.0);
+    ok = ok && step(h, v2) == vec2(0.0, 1.0) && step(0.25, v3) == vec3(0.0, 1.0, 1.0);
+    ok = ok && step(h, v4) == vec4(0.0, 0.0, 1.0, 1.0);
+    ok = ok && near(smoothstep(0.0, 1.0, v2), vec2(0.0, 1.0));
+    ok = ok && near(smoothstep(0.0, h, v3), vec3(0.0, 0.5, 1.0));
+    ok = ok && near(smoothstep(0.0, 1.0, v4), vec4(0.0, 0.15625, 0.84375, 1.0));)");
+}
+
+// Test min(), max() and clamp() of ivecs and uvecs with int and uint bounds.
+TEST_P(GLSLBuiltInTest_ES3, IntegerVectorFunctionsWithScalarArguments)
+{
+    testESSL3Statements(R"(
+    int i = 2 * ione;
+    uint u = 2u * uone;
+    ivec2 i2 = ivec2(-1, 3) * ione;
+    ivec3 i3 = ivec3(-1, 2, 3) * ione;
+    ivec4 i4 = ivec4(-1, 1, 2, 3) * ione;
+    uvec2 u2 = uvec2(1u, 3u) * uone;
+    uvec3 u3 = uvec3(1u, 2u, 3u) * uone;
+    uvec4 u4 = uvec4(0u, 1u, 2u, 3u) * uone;
+    ok = ok && min(i2, i) == ivec2(-1, 2) && max(i3, i) == ivec3(2, 2, 3);
+    ok = ok && clamp(i4, 0, i) == ivec4(0, 1, 2, 2) && clamp(i2, -i, 1) == ivec2(-1, 1);
+    ok = ok && min(u2, u) == uvec2(1u, 2u) && max(u3, 2u) == uvec3(2u, 2u, 3u);
+    ok = ok && clamp(u4, 1u, u) == uvec4(1u, 1u, 2u, 2u) && clamp(u3, u, 2u) == uvec3(2u);)");
+}
+
+// Test that mix(x, y, a) with a bool or a bvec a selects the components of y where a is true and
+// those of x where it is false.
+TEST_P(GLSLBuiltInTest_ES3, MixWithBoolSelector)
+{
+    testESSL3Statements(R"(
+    bool t = ione == 1;
+    bool f = ione == 0;
+    ok = ok && mix(1.0 * one, 2.0, t) == 2.0 && mix(1.0 * one, 2.0, f) == 1.0;
+    ok = ok && mix(vec2(1, 2) * one, vec2(3, 4), bvec2(t, f)) == vec2(3, 2);
+    ok = ok && mix(vec3(1, 2, 3) * one, vec3(4, 5, 6), bvec3(f, t, f)) == vec3(1, 5, 3);
+    ok = ok && mix(vec4(1, 2, 3, 4) * one, vec4(5, 6, 7, 8), bvec4(t, f, f, t)) == vec4(5, 2, 3, 8);
+    ok = ok && mix(vec4(1, 2, 3, 4) * one, vec4(5, 6, 7, 8), bvec4(f)) == vec4(1, 2, 3, 4);)");
+}
+
+// Test that inverse() inverts mat2, mat3 and mat4.
+TEST_P(GLSLBuiltInTest_ES3, Inverse)
+{
+    testESSL3Statements(R"(
+    mat2 m2 = inverse(mat2(4, 2, 7, 6) * one);
+    ok = ok && near(m2[0], vec2(0.6, -0.2)) && near(m2[1], vec2(-0.7, 0.4));
+    mat3 a3 = mat3(2, 1, 0, 1, 3, 1, 0, 2, 4) * one;
+    mat3 m3 = inverse(a3);
+    ok = ok && near(m3[0], vec3(10, -4, 1) / 16.0) && near(m3[1], vec3(-4, 8, -2) / 16.0) &&
+         near(m3[2], vec3(2, -4, 5) / 16.0);
+    mat3 i3 = m3 * a3;
+    ok = ok && near(i3[0], vec3(1, 0, 0)) && near(i3[1], vec3(0, 1, 0)) &&
+         near(i3[2], vec3(0, 0, 1));
+    mat4 a4 = mat4(2, 1, 0, 2, 1, 3, 1, 0, 0, 2, 4, 1, 3, 0, 1, 5) * one;
+    mat4 i4 = inverse(a4) * a4;
+    ok = ok && near(i4[0], vec4(1, 0, 0, 0)) && near(i4[1], vec4(0, 1, 0, 0)) &&
+         near(i4[2], vec4(0, 0, 1, 0)) && near(i4[3], vec4(0, 0, 0, 1));
+    i4 = a4 * inverse(a4);
+    ok = ok && near(i4[0], vec4(1, 0, 0, 0)) && near(i4[1], vec4(0, 1, 0, 0)) &&
+         near(i4[2], vec4(0, 0, 1, 0)) && near(i4[3], vec4(0, 0, 0, 1));
+    ok = ok && near(inverse(mat4(2.0 * one))[3], vec4(0, 0, 0, 0.5));)");
+}
+
+// Test that outerProduct(c, r) is the matrix whose column i is c * r[i], for all the sizes of c and
+// r.
+TEST_P(GLSLBuiltInTest_ES3, OuterProduct)
+{
+    testESSL3Statements(R"(
+    ok = ok && outerProduct(vec2(1, 2) * one, vec2(5, 6)) ==
+               mat2x2(5, 10, 6, 12);
+    ok = ok && outerProduct(vec2(1, 2) * one, vec3(5, 6, 7)) ==
+               mat3x2(5, 10, 6, 12, 7, 14);
+    ok = ok && outerProduct(vec2(1, 2) * one, vec4(5, 6, 7, 8)) ==
+               mat4x2(5, 10, 6, 12, 7, 14, 8, 16);
+    ok = ok && outerProduct(vec3(1, 2, 3) * one, vec2(5, 6)) ==
+               mat2x3(5, 10, 15, 6, 12, 18);
+    ok = ok && outerProduct(vec3(1, 2, 3) * one, vec3(5, 6, 7)) ==
+               mat3x3(5, 10, 15, 6, 12, 18, 7, 14, 21);
+    ok = ok && outerProduct(vec3(1, 2, 3) * one, vec4(5, 6, 7, 8)) ==
+               mat4x3(5, 10, 15, 6, 12, 18, 7, 14, 21, 8, 16, 24);
+    ok = ok && outerProduct(vec4(1, 2, 3, 4) * one, vec2(5, 6)) ==
+               mat2x4(5, 10, 15, 20, 6, 12, 18, 24);
+    ok = ok && outerProduct(vec4(1, 2, 3, 4) * one, vec3(5, 6, 7)) ==
+               mat3x4(5, 10, 15, 20, 6, 12, 18, 24, 7, 14, 21, 28);
+    ok = ok && outerProduct(vec4(1, 2, 3, 4) * one, vec4(5, 6, 7, 8)) ==
+               mat4x4(5, 10, 15, 20, 6, 12, 18, 24, 7, 14, 21, 28, 8, 16, 24, 32);)");
+}
+
+// Test that matrixCompMult() multiplies the components of square matrices.
+TEST_P(GLSLBuiltInTest, MatrixCompMult)
+{
+    testStatements(R"(
+    mat2 a2 = mat2(1, 2, 3, 4) * one;
+    ok = ok && matrixCompMult(a2, a2) == mat2(1, 4, 9, 16);
+    mat3 a3 = mat3(1, 2, 3, 4, 5, 6, 7, 8, 9) * one;
+    ok = ok && matrixCompMult(a3, a3) == mat3(1, 4, 9, 16, 25, 36, 49, 64, 81);
+    mat4 a4 = mat4(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) * one;
+    ok = ok && matrixCompMult(a4, a4) == mat4(1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121, 144, 169,
+                                              196, 225, 256);)");
+}
+
+// Test that matrixCompMult() multiplies the components of non-square matrices.
+TEST_P(GLSLBuiltInTest_ES3, MatrixCompMultNonSquare)
+{
+    testESSL3Statements(R"(
+    mat2x3 a2_3 = mat2x3(1, 2, 3, 4, 5, 6) * one;
+    ok = ok && matrixCompMult(a2_3, a2_3) == mat2x3(1, 4, 9, 16, 25, 36);
+    mat3x2 a3_2 = mat3x2(1, 2, 3, 4, 5, 6) * one;
+    ok = ok && matrixCompMult(a3_2, a3_2) == mat3x2(1, 4, 9, 16, 25, 36);
+    mat2x4 a2_4 = mat2x4(1, 2, 3, 4, 5, 6, 7, 8) * one;
+    ok = ok && matrixCompMult(a2_4, a2_4) == mat2x4(1, 4, 9, 16, 25, 36, 49, 64);
+    mat4x2 a4_2 = mat4x2(1, 2, 3, 4, 5, 6, 7, 8) * one;
+    ok = ok && matrixCompMult(a4_2, a4_2) == mat4x2(1, 4, 9, 16, 25, 36, 49, 64);
+    mat3x4 a3_4 = mat3x4(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) * one;
+    ok = ok && matrixCompMult(a3_4, a3_4) == mat3x4(1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121, 144);
+    mat4x3 a4_3 = mat4x3(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) * one;
+    ok = ok && matrixCompMult(a4_3, a4_3) == mat4x3(1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121, 144);)");
+}
+
+
+// Test that == and != of vectors compare the whole vectors: the vectors differ if any of their
+// components do.
+TEST_P(GLSLBuiltInTest, VectorEquality)
+{
+    testStatements(R"(
+    vec2 f2 = vec2(1.0, 2.0) * one;
+    vec3 f3 = vec3(1.0, 2.0, 3.0) * one;
+    vec4 f4 = vec4(1.0, 2.0, 3.0, 4.0) * one;
+    ivec2 i2 = ivec2(1, 2) * ione;
+    ivec3 i3 = ivec3(1, 2, 3) * ione;
+    ivec4 i4 = ivec4(1, 2, 3, 4) * ione;
+    bvec2 b2 = bvec2(ione == 1, ione == 2);
+    bvec3 b3 = bvec3(ione == 1, ione == 2, ione == 1);
+    bvec4 b4 = bvec4(ione == 1, ione == 2, ione == 1, ione == 2);
+    ok = ok && f2 == vec2(1.0, 2.0) && f2 != vec2(1.0, 0.0) && !(f2 != vec2(1.0, 2.0));
+    ok = ok && f3 == vec3(1.0, 2.0, 3.0) && f3 != vec3(1.0, 2.0, 0.0) && !(f3 == vec3(0.0));
+    ok = ok && f4 == vec4(1.0, 2.0, 3.0, 4.0) && f4 != vec4(0.0, 2.0, 3.0, 4.0);
+    ok = ok && i2 == ivec2(1, 2) && i2 != ivec2(1, 0) && !(i2 != ivec2(1, 2));
+    ok = ok && i3 == ivec3(1, 2, 3) && i3 != ivec3(1, 2, 0) && !(i3 == ivec3(0));
+    ok = ok && i4 == ivec4(1, 2, 3, 4) && i4 != ivec4(0, 2, 3, 4);
+    ok = ok && b2 == bvec2(true, false) && b2 != bvec2(true, true) && !(b2 != bvec2(true, false));
+    ok = ok && b3 == bvec3(true, false, true) && b3 != bvec3(true, false, false);
+    ok = ok && b4 == bvec4(true, false, true, false) && b4 != bvec4(false, false, true, false);)");
+}
+
+
+// Test that == and != of uvecs compare the whole vectors.
+TEST_P(GLSLBuiltInTest_ES3, UnsignedVectorEquality)
+{
+    testESSL3Statements(R"(
+    uvec2 u2 = uvec2(1u, 2u) * uone;
+    uvec3 u3 = uvec3(1u, 2u, 3u) * uone;
+    uvec4 u4 = uvec4(1u, 2u, 3u, 4u) * uone;
+    ok = ok && u2 == uvec2(1u, 2u) && u2 != uvec2(1u, 0u) && !(u2 != uvec2(1u, 2u));
+    ok = ok && u3 == uvec3(1u, 2u, 3u) && u3 != uvec3(1u, 2u, 0u) && !(u3 == uvec3(0u));
+    ok = ok && u4 == uvec4(1u, 2u, 3u, 4u) && u4 != uvec4(0u, 2u, 3u, 4u);)");
+}
+
+// Test that == and != of arrays compare all of their elements, for arrays of all the types of
+// elements (GLSL ES 3.00 section 5.7).
+TEST_P(GLSLBuiltInTest_ES3, ArrayEquality)
+{
+    testESSL3Statements(R"(
+    float f[3] = float[3](1.0, 2.0, 3.0 * one);
+    vec2 f2[2] = vec2[2](vec2(1.0), vec2(2.0 * one));
+    vec3 f3[2] = vec3[2](vec3(1.0), vec3(2.0 * one));
+    vec4 f4[2] = vec4[2](vec4(1.0), vec4(2.0 * one));
+    int i[2] = int[2](1, 2 * ione);
+    ivec4 i4[2] = ivec4[2](ivec4(1), ivec4(2 * ione));
+    uint u[2] = uint[2](1u, 2u * uone);
+    uvec3 u3[2] = uvec3[2](uvec3(1u), uvec3(2u * uone));
+    bool b[2] = bool[2](true, ione == 2);
+    bvec2 b2[2] = bvec2[2](bvec2(true), bvec2(ione == 1, false));
+    mat2 m2[2] = mat2[2](mat2(1.0), mat2(2.0 * one));
+    mat3x2 m32[2] = mat3x2[2](mat3x2(1.0), mat3x2(2.0 * one));
+    ok = ok && f == float[3](1.0, 2.0, 3.0) && f != float[3](1.0, 2.0, 0.0);
+    ok = ok && !(f != float[3](1.0, 2.0, 3.0)) && !(f == float[3](0.0, 2.0, 3.0));
+    ok = ok && f2 == vec2[2](vec2(1.0), vec2(2.0)) && f2 != vec2[2](vec2(1.0), vec2(2.0, 0.0));
+    ok = ok && f3 == vec3[2](vec3(1.0), vec3(2.0)) && f3 != vec3[2](vec3(0.0), vec3(2.0));
+    ok = ok && f4 == vec4[2](vec4(1.0), vec4(2.0)) && f4 != vec4[2](vec4(1.0), vec4(0.0));
+    ok = ok && i == int[2](1, 2) && i != int[2](1, 0);
+    ok = ok && i4 == ivec4[2](ivec4(1), ivec4(2)) && i4 != ivec4[2](ivec4(1), ivec4(2, 2, 2, 0));
+    ok = ok && u == uint[2](1u, 2u) && u != uint[2](0u, 2u);
+    ok = ok && u3 == uvec3[2](uvec3(1u), uvec3(2u)) && u3 != uvec3[2](uvec3(1u), uvec3(0u));
+    ok = ok && b == bool[2](true, false) && b != bool[2](true, true);
+    ok = ok && b2 == bvec2[2](bvec2(true), bvec2(true, false));
+    ok = ok && b2 != bvec2[2](bvec2(true), bvec2(true, true));
+    ok = ok && m2 == mat2[2](mat2(1.0), mat2(2.0)) && m2 != mat2[2](mat2(1.0), mat2(0.0));
+    ok = ok && m32 == mat3x2[2](mat3x2(1.0), mat3x2(2.0));
+    ok = ok && m32 != mat3x2[2](mat3x2(1.0), mat3x2(2.0, 0.0, 0.0, 2.0, 0.0, 1.0));)");
+}
+
+// Test that == and != of arrays of structs and of structs that contain arrays compare all of the
+// elements and fields.
+TEST_P(GLSLBuiltInTest_ES3, StructAndArrayEquality)
+{
+    testESSL3Statements(R"(
+    S s = S(1.0 * one, int[2](1, 2), vec2[2](vec2(1.0), vec2(2.0)));
+    S t = s;
+    ok = ok && s == t && !(s != t);
+    t.i[1] = 0;
+    ok = ok && s != t && !(s == t);
+    t = s;
+    t.v[0].y = 0.0;
+    ok = ok && s != t;
+    S a[2] = S[2](s, s);
+    ok = ok && a == S[2](s, s) && !(a != S[2](s, s));
+    ok = ok && a != S[2](s, t) && !(a == S[2](t, s));
+    T n = T(a, 3u * uone);
+    ok = ok && n == T(S[2](s, s), 3u) && n != T(S[2](s, s), 0u) && n != T(S[2](t, s), 3u);)",
+                        R"(
+struct S
+{
+    float f;
+    int i[2];
+    vec2 v[2];
+};
+struct T
+{
+    S s[2];
+    uint u;
+};)");
+}
+// Test faceforward(), reflect() and refract() of floats, including the total internal reflection
+// of refract().
+TEST_P(GLSLBuiltInTest, GeometricFunctionsOfFloats)
+{
+    testStatements(R"(
+    ok = ok && near(faceforward(2.0 * one, 3.0, -1.0), 2.0);
+    ok = ok && near(faceforward(2.0 * one, 3.0, 1.0), -2.0);
+    ok = ok && near(faceforward(2.0 * one, -3.0 * one, 1.0), 2.0);
+    ok = ok && near(reflect(3.0 * one, 1.0), -3.0);
+    ok = ok && near(reflect(3.0 * one, 0.5 * one), 1.5);
+    ok = ok && near(refract(0.6 * one, 1.0, 0.5), -0.916515);
+    ok = ok && near(refract(0.6 * one, 1.0, 2.0 * one), 0.0);)");
+}
+
+// Test faceforward(), reflect() and refract() of vectors.
+TEST_P(GLSLBuiltInTest, GeometricFunctionsOfVectors)
+{
+    testStatements(R"(
+    ok = ok && near(faceforward(vec2(1.0, 2.0) * one, vec2(1.0, 0.0), vec2(-1.0, 0.0)),
+                    vec2(1.0, 2.0));
+    ok = ok && near(faceforward(vec3(1.0, 2.0, 3.0) * one, vec3(1.0, 0.0, 0.0), vec3(1.0)),
+                    vec3(-1.0, -2.0, -3.0));
+    ok = ok && near(reflect(vec2(1.0, -1.0) * one, vec2(0.0, 1.0)), vec2(1.0, 1.0));
+    ok = ok && near(reflect(vec3(1.0, -1.0, 0.0) * one, vec3(0.0, 1.0, 0.0)), vec3(1.0, 1.0, 0.0));
+    ok = ok && near(reflect(vec4(1.0, -1.0, 2.0, 0.0) * one, vec4(0.0, 1.0, 0.0, 0.0)),
+                    vec4(1.0, 1.0, 2.0, 0.0));
+    ok = ok && near(refract(vec2(0.0, -1.0) * one, vec2(0.0, 1.0), 0.5), vec2(0.0, -1.0));
+    ok = ok && near(refract(vec3(0.8, -0.6, 0.0) * one, vec3(0.0, 1.0, 0.0), 2.0), vec3(0.0));
+    ok = ok && near(refract(vec4(0.0, -1.0, 0.0, 0.0) * one, vec4(0.0, 1.0, 0.0, 0.0), 0.5),
+                    vec4(0.0, -1.0, 0.0, 0.0));)");
+}
+
+// Test the texture functions of the elements of arrays of samplers, indexed with constant
+// expressions, and with loop indices in ESSL 1.00, next to samplers that are not arrays, in ESSL
+// 1.00 and ESSL 3.00 shaders.
+TEST_P(GLSLBuiltInTest, SamplerArrays)
+{
+    constexpr char kESSL1FS[] = R"(precision highp float;
+uniform sampler2D a[3];
+uniform sampler2D b;
+uniform samplerCube c[2];
+bool near(vec4 x, vec4 y) { return all(lessThan(abs(x - y), vec4(0.01))); }
+vec4 color(float unit) { return vec4(unit * 0.125, 1.0 - unit * 0.125, 0.5, 1.0); }
+void main()
+{
+    const int kLast = 2;
+    vec3 direction = vec3(0.0, 0.0, 1.0);
+    bool ok = near(texture2D(a[0], vec2(0.5)), color(0.0));
+    ok = ok && near(texture2D(a[1], vec2(0.5)), color(1.0));
+    ok = ok && near(texture2D(a[kLast], vec2(0.5)), color(2.0));
+    ok = ok && near(texture2D(b, vec2(0.5)), color(3.0));
+    ok = ok && near(textureCube(c[0], direction), color(4.0));
+    ok = ok && near(textureCube(c[kLast - 1], direction), color(5.0));
+    // Loop indices are constant-index-expressions in ESSL 1.00.
+    for (int i = 0; i < 3; ++i)
+    {
+        ok = ok && near(texture2D(a[i], vec2(0.5)), color(float(i)));
+        ok = ok && near(texture2D(a[kLast - i], vec2(0.5)), color(float(kLast - i)));
+    }
+    for (int i = 1; i >= 0; --i)
+    {
+        ok = ok && near(textureCube(c[i], direction), color(float(i + 4)));
+    }
+    gl_FragColor = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+    constexpr char kESSL3FS[] = R"(#version 300 es
+precision highp float;
+uniform sampler2D a[3];
+uniform sampler2D b;
+uniform samplerCube c[2];
+out vec4 fragColor;
+bool near(vec4 x, vec4 y) { return all(lessThan(abs(x - y), vec4(0.01))); }
+vec4 color(float unit) { return vec4(unit * 0.125, 1.0 - unit * 0.125, 0.5, 1.0); }
+void main()
+{
+    const int kLast = 2;
+    vec3 direction = vec3(0.0, 0.0, 1.0);
+    bool ok = near(texture(a[0], vec2(0.5)), color(0.0));
+    ok = ok && near(texture(a[1u], vec2(0.5)), color(1.0));
+    ok = ok && near(texture(a[kLast], vec2(0.5)), color(2.0));
+    ok = ok && near(texture(b, vec2(0.5)), color(3.0));
+    ok = ok && near(texture(c[0], direction), color(4.0));
+    ok = ok && near(textureLod(c[kLast - 1], direction, 0.0), color(5.0));
+    fragColor = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+
+    // The texture of the unit k is 1x1 of color(k).
+    GLTexture textures[6];
+    for (GLuint unit = 0; unit < 6; ++unit)
+    {
+        const GLColor color(static_cast<GLubyte>(unit * 32), static_cast<GLubyte>(255 - unit * 32),
+                            128, 255);
+        const GLenum target = unit < 4 ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP;
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(target, textures[unit]);
+        if (target == GL_TEXTURE_2D)
+        {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &color);
+        }
+        else
+        {
+            for (GLenum face = GL_TEXTURE_CUBE_MAP_POSITIVE_X;
+                 face <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z; ++face)
+            {
+                glTexImage2D(face, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &color);
+            }
+        }
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+
+    auto test = [&](const char *vs, const char *fs, const char *positionAttrib) {
+        ANGLE_GL_PROGRAM(program, vs, fs);
+        glUseProgram(program);
+        const GLint aUnits[3] = {0, 1, 2};
+        const GLint cUnits[2] = {4, 5};
+        glUniform1iv(glGetUniformLocation(program, "a"), 3, aUnits);
+        glUniform1i(glGetUniformLocation(program, "b"), 3);
+        glUniform1iv(glGetUniformLocation(program, "c"), 2, cUnits);
+        drawQuad(program, positionAttrib, 0.5f);
+        EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green) << fs;
+    };
+    test(essl1_shaders::vs::Simple(), kESSL1FS, essl1_shaders::PositionAttrib());
+    if (getClientMajorVersion() >= 3)
+    {
+        test(essl3_shaders::vs::Simple(), kESSL3FS, essl3_shaders::PositionAttrib());
+    }
+    ASSERT_GL_NO_ERROR();
+}
+
 }  // anonymous namespace
 
 ANGLE_INSTANTIATE_TEST_ES2_AND_ES3_AND_ES31_AND_ES32(
@@ -30185,6 +31040,14 @@ ANGLE_INSTANTIATE_TEST_ES3_AND(
     ES3_VULKAN().enable(Feature::EmulatedPrerotation180),
     ES3_VULKAN().enable(Feature::EmulatedPrerotation270),
     ES3_WEBGPU());
+
+ANGLE_INSTANTIATE_TEST_ES2_AND_ES3_AND(GLSLBuiltInTest, ES3_WEBGPU());
+
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GLSLBuiltInTest_ES3);
+ANGLE_INSTANTIATE_TEST_ES3_AND(GLSLBuiltInTest_ES3, ES3_WEBGPU());
+
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GLSLBuiltInTest_ES31);
+ANGLE_INSTANTIATE_TEST_ES31_AND(GLSLBuiltInTest_ES31, ES31_WEBGPU());
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(GLSLMaxVaryingDerivativesTest_ES3);
 ANGLE_INSTANTIATE_TEST_ES3_AND(

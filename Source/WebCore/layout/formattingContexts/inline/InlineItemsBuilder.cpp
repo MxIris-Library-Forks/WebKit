@@ -187,8 +187,8 @@ void InlineItemsBuilder::build(InlineItemPosition startPosition)
 NODELETE static bool isNonReplacedInlineBlock(const Box& layoutBox)
 {
     // inline-block (InlineFlowRoot) is the inline-level block container 'white-space-trim' applies to; it already
-    // implies isAtomicInlineBox(). A replaced box or iframe may carry InlineFlowRoot display but is not a block container.
-    return layoutBox.isInlineBlockBox() && !layoutBox.isReplacedBox() && !layoutBox.isIFrame();
+    // implies isAtomicInlineBox(). A replaced box may carry InlineFlowRoot display but is not a block container.
+    return layoutBox.isInlineBlockBox() && !layoutBox.isReplacedBox();
 }
 
 NODELETE static bool isDocumentWhiteSpace(const InlineItem& item)
@@ -1243,7 +1243,7 @@ void InlineItemsBuilder::handleTextContent(const InlineTextBox& inlineTextBox, I
     auto singleSpaceWidth = !deferWhitespaceMeasurement ? std::optional(std::max(0.f, TextUtil::singleSpaceWidth(fontCascade, inlineTextBox.canUseSimplifiedContentMeasuring()))) : std::nullopt;
     auto shouldPreserveSpacesAndTabs = TextUtil::shouldPreserveSpacesAndTabs(inlineTextBox);
     auto shouldPreserveNewline = TextUtil::shouldPreserveNewline(inlineTextBox);
-    auto lineBreakIteratorFactory = CachedLineBreakIteratorFactory { text, Style::toPlatform(style->usedLocale()), TextUtil::lineBreakIteratorMode(style->lineBreak()), TextUtil::contentAnalysis(style->wordBreak()) };
+    auto lineBreakIteratorFactory = CachedLineBreakIteratorFactory { text, Style::toPlatform(style->usedLocale()).impl(), TextUtil::lineBreakIteratorMode(style->lineBreak()), TextUtil::contentAnalysis(style->wordBreak()) };
     auto currentPosition = partialContentOffset.value_or(0lu);
     ASSERT(currentPosition <= contentLength);
 

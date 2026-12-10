@@ -4014,7 +4014,7 @@ void LocalFrameView::didChangeScrollOffset()
 {
     if (RefPtr page = m_frame->page()) {
         page->pageOverlayController().didScrollFrame(m_frame.get());
-        InspectorInstrumentation::didScroll(*page);
+        InspectorInstrumentation::didScroll(m_frame.get());
     }
 
     m_frame->loader().client().didChangeScrollOffset();
@@ -5268,7 +5268,7 @@ void LocalFrameView::scheduleResizeEventIfNeeded()
         return;
 
     CheckedPtr renderView = this->renderView();
-    if (!renderView || renderView->printing())
+    if (!renderView || renderView->documentState().printing)
         return;
 
     RefPtr page = m_frame->page();

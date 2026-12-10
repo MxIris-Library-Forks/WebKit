@@ -350,7 +350,6 @@ enum AV1ConfigurationRange {
     required DOMString property;
     required double speed;
     required boolean isThreaded;
-    required boolean hasHighImpact;
 };
 
 [
@@ -1098,6 +1097,7 @@ enum LayerType {
 
     boolean isFromCurrentWorld(any obj);
     any evaluateInWorldIgnoringException(DOMString name, DOMString source);
+    undefined clearWorldWrappers(DOMString name);
 
     undefined setUsesOverlayScrollbars(boolean enabled);
 

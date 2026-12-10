@@ -415,12 +415,17 @@ bool HTMLSelectElement::hasPlaceholderLabelOption() const
     if (multiple() || size() > 1)
         return false;
 
-    int listIndex = optionToListIndex(0);
-    ASSERT(listIndex >= 0);
-    if (listIndex)
-        return false;
-    Ref option = downcast<HTMLOptionElement>(*listItems()[listIndex]);
-    return option->value().isEmpty();
+    for (auto& element : listItems()) {
+        RefPtr option = dynamicDowncast<HTMLOptionElement>(*element);
+        if (!option)
+            continue;
+        for (auto* ancestor = option->parentElement(); ancestor && ancestor != this; ancestor = ancestor->parentElement()) {
+            if (is<HTMLOptGroupElement>(*ancestor))
+                return false;
+        }
+        return option->value().isEmpty();
+    }
+    return false;
 }
 
 String HTMLSelectElement::validationMessage() const
@@ -879,7 +884,6 @@ void HTMLSelectElement::attributeChanged(const QualifiedName& name, const AtomSt
         if (m_size != oldSize) {
             invalidateStyleAndRenderersForSubtree();
             resetSelectedness(oldSelectedOption.get());
-            updateValidity();
             invalidateButtonText();
         }
         break;
@@ -1020,14 +1024,13 @@ void HTMLSelectElement::childrenChanged(const ChildChange& change)
     }
 
     setRecalcListItems();
-    updateValidity();
     m_lastOnChangeSelection.clear();
 
     HTMLFormControlElement::childrenChanged(change);
 
     // Changes made while cloning skip descendantsChanged().
     if (change.source == ChildChange::Source::Clone)
-        selectAddedOption();
+        descendantsChanged();
 
     invalidateButtonText();
 
@@ -1038,6 +1041,7 @@ void HTMLSelectElement::childrenChanged(const ChildChange& change)
 void HTMLSelectElement::descendantsChanged()
 {
     selectAddedOption();
+    updateValidity();
 }
 
 // Select the given option as the default if no option is explicitly selected.
@@ -1109,15 +1113,13 @@ void HTMLSelectElement::finishParsingChildren()
 {
     HTMLFormControlElement::finishParsingChildren();
 
-    if (isConnected() && shouldCloneOptionsToSelectedContent())
-        cloneOptionsIntoSelectedContent();
+    cloneOptionsIntoSelectedContent();
 }
 
 void HTMLSelectElement::optionElementChildrenChanged()
 {
     setOptionsChangedOnRenderer();
     invalidateStyleForSubtree();
-    updateValidity();
     invalidateButtonText();
 }
 
@@ -1914,6 +1916,7 @@ void HTMLSelectElement::parseMultipleAttribute(const AtomString& value)
             setSelectedIndex(oldSelectedIndex);
         else {
             setRecalcListItems();
+            updateValidity();
             invalidateSelectedItems();
             invalidateButtonText();
             updateSelectedContentIfEnabled();
@@ -2816,7 +2819,11 @@ void HTMLSelectElement::cloneOptionsIntoSelectedContent()
 {
     RELEASE_ASSERT(ScriptDisallowedScope::InMainThread::isScriptAllowed());
 
-    if (!shouldCloneOptionsToSelectedContent() || !m_selectedContentDescendantCount || !updatesSelectedContent())
+    if (!shouldCloneOptionsToSelectedContent())
+        return;
+    m_hasQueuedSelectedContentUpdate = false;
+    // finishParsingChildren() clones them all once they're parsed.
+    if (!isFinishedParsingChildren() || !m_selectedContentDescendantCount || !updatesSelectedContent())
         return;
 
     for (Ref selectedContent : selectedContentElements())
@@ -2847,6 +2854,7 @@ RefPtr<HTMLOptionElement> HTMLSelectElement::selectedOptionForSelectedContent() 
 void HTMLSelectElement::resetSelectedness(HTMLOptionElement* oldSelectedOption)
 {
     setRecalcListItems();
+    updateValidity();
     if (RefPtr selectedOption = selectedOptionForSelectedContent(); selectedOption != oldSelectedOption)
         updateSelectedContentIfEnabled(selectedOption.get());
 }
@@ -2862,21 +2870,28 @@ void HTMLSelectElement::queueSelectedContentUpdate(const HTMLOptionElement& opti
 // https://html.spec.whatwg.org/#queue-an-update-of-a-select's-descendant-selectedcontent-elements
 void HTMLSelectElement::queueSelectedContentUpdate()
 {
+    if (shouldCloneOptionsToSelectedContent() && !isFinishedParsingChildren())
+        return;
     if (m_hasQueuedSelectedContentUpdate || !m_selectedContentDescendantCount || !updatesSelectedContent())
         return;
 
     m_hasQueuedSelectedContentUpdate = true;
     Ref document = this->document();
     protect(document->eventLoop())->queueMicrotask(document->vm(), [weakThis = WeakPtr<HTMLSelectElement, WeakPtrImplWithEventTargetData> { *this }] {
-        RefPtr select = weakThis;
-        if (!select || !std::exchange(select->m_hasQueuedSelectedContentUpdate, false))
-            return;
-
-        if (select->shouldCloneOptionsToSelectedContent())
-            select->cloneOptionsIntoSelectedContent();
-        else
-            select->updateSelectedContentIfEnabled();
+        if (RefPtr select = weakThis)
+            select->performPendingSelectedContentUpdate();
     });
+}
+
+// https://html.spec.whatwg.org/#perform-a-select's-pending-selectedcontent-update
+void HTMLSelectElement::performPendingSelectedContentUpdate()
+{
+    if (!m_hasQueuedSelectedContentUpdate)
+        return;
+    if (shouldCloneOptionsToSelectedContent())
+        cloneOptionsIntoSelectedContent();
+    else
+        updateSelectedContentIfEnabled();
 }
 
 RefPtr<HTMLOptionElement> HTMLSelectElement::firstSelectedOption() const

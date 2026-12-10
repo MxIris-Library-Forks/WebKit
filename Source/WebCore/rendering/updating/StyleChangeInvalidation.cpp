@@ -27,42 +27,736 @@
 #include "StyleChangeInvalidation.h"
 
 #include "AXObjectCache.h"
+#include "AnchorPositionEvaluator.h"
+#include "ContainerNodeInlines.h"
+#include "ContentVisibilityDocumentState.h"
 #include "Document.h"
+#include "ElementInlines.h"
 #include "EventHandler.h"
+#include "HTMLMediaElement.h"
+#include "HTMLModelElement.h"
+#include "HTMLTextFormControlElement.h"
+#include "LayoutIntegrationBoxTreeUpdater.h"
+#include "LayoutIntegrationLineLayout.h"
+#include "LegacyRenderSVGPath.h"
+#include "LegacyRenderSVGResourceFilterPrimitive.h"
 #include "LocalFrame.h"
+#include "LocalFrameViewInlines.h"
+#include "LocalFrameViewLayoutContext.h"
+#include "Logging.h"
+#include "Page.h"
+#include "RenderBlockFlow.h"
+#include "RenderBox.h"
 #include "RenderElement.h"
 #include "RenderElementInlines.h"
+#include "RenderElementStyleInlines.h"
+#include "RenderFlexibleBox.h"
+#include "RenderFragmentedFlow.h"
+#include "RenderLayer.h"
+#include "RenderLayerCompositor.h"
+#include "RenderLayerModelObject.h"
+#include "RenderLayerScrollableArea.h"
 #include "RenderListItem.h"
+#include "RenderMedia.h"
+#include "RenderMediaInlines.h"
+#include "RenderModel.h"
 #include "RenderObjectDocument.h"
+#include "RenderObjectInlines.h"
+#include "RenderObjectNode.h"
+#include "RenderSVGPath.h"
+#include "RenderSVGResourceFilterPrimitive.h"
+#include "RenderTextControl.h"
+#include "RenderView.h"
+#include "RenderWidget.h"
+#include "SVGElementTypeHelpers.h"
+#include "SVGFEDiffuseLightingElement.h"
+#include "SVGFEDropShadowElement.h"
+#include "SVGFEFloodElement.h"
+#include "SVGFESpecularLightingElement.h"
+#include "SVGNames.h"
+#include "SVGPathElement.h"
+#include "SVGRenderSupport.h"
+#include "ScrollAnchoringController.h"
+#include "ScrollableArea.h"
+#include "ScrollbarsController.h"
+#include "Settings.h"
+#include "StyleColorResolver.h"
 #include "StyleComputedStyle+GettersInlines.h"
+#include "StyleContainmentChecker.h"
 #include "StyleFillLayers.h"
 #include "StyleImage.h"
 #include "StyleShapeOutside.h"
+#include "TextControlInnerElements.h"
 #include "TextManipulationController.h"
 #include <wtf/ZippedRange.h>
 
 namespace WebCore {
 
-StyleChangeInvalidation::StyleChangeInvalidation(RenderElement& renderer, const Style::ComputedStyle* oldStyle)
+StyleChangeInvalidation::StyleChangeInvalidation(RenderElement& renderer, Style::Difference diff)
     : m_renderer(renderer)
-    , m_oldStyle(oldStyle)
+    , m_diff(diff)
 {
 }
 
-void StyleChangeInvalidation::update()
+void StyleChangeInvalidation::invalidateBeforeChange(const Style::ComputedStyle& newStyle)
 {
-    notifyAccessibilityOfInertOrVisibilityChange();
-    notifyTextManipulationController();
-    invalidateRenderingDependentRegions();
-#if !PLATFORM(IOS_FAMILY)
-    scheduleCursorUpdate();
+    CheckedRef renderer = m_renderer;
+
+    auto invalidateCanvasBackground = [&] {
+        if (!is<RenderBox>(renderer))
+            return;
+        CheckedRef view = renderer->view();
+        if (!renderer->hasInitializedStyle()) {
+            if (renderer->isBody())
+                view->repaintRootContents();
+            return;
+        }
+        // The background of the root element or the body element could propagate up to
+        // the canvas. Issue full repaint, when our style changes substantially.
+        if (m_diff < Style::DifferenceResult::Repaint || (!renderer->isDocumentElementRenderer() && !renderer->isBody()))
+            return;
+        view->repaintRootContents();
+        if (Style::hasEntirelyFixedBackground(protect(renderer->style())->backgroundLayers()) != Style::hasEntirelyFixedBackground(newStyle.backgroundLayers()))
+            protect(view->compositor())->rootLayerConfigurationChanged();
+    };
+    invalidateCanvasBackground();
+
+    if (!renderer->hasInitializedStyle())
+        return;
+    CheckedRef oldStyle = renderer->style();
+
+    auto invalidateLineLayout = [&] {
+        if (m_diff < Style::DifferenceResult::Repaint)
+            return;
+        if (CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(renderer)) {
+            // FIXME: It is highly unlikely that a style mutation has effect on both the formatting context the box lives in
+            // and the one it establishes but calling only one would require to come up with a list of properties that only affects one or the other.
+            if (CheckedPtr inlineLayout = blockFlow->inlineLayout())
+                inlineLayout->rootStyleWillChange(*blockFlow, newStyle);
+        }
+        if (!LayoutIntegration::BoxTreeUpdater::isInLiveFormattingContext(renderer))
+            return;
+        if (CheckedPtr lineLayout = LayoutIntegration::LineLayout::containing(renderer))
+            lineLayout->styleWillChange(renderer, newStyle, m_diff);
+    };
+    invalidateLineLayout();
+
+    auto invalidateContainingBlockForPositionChange = [&] {
+        CheckedPtr box = dynamicDowncast<RenderBox>(renderer);
+        if (!box)
+            return;
+
+        // When a layout hint happens and an object's position style changes, we have to do a layout
+        // to dirty the render tree using the old position value now.
+        if (m_diff == Style::DifferenceResult::Layout && box->parent() && oldStyle->position() != newStyle.position()) {
+            if (CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(*box); blockFlow && blockFlow->containsFloats() && !blockFlow->isFloating() && !blockFlow->isOutOfFlowPositioned() && newStyle.hasOutOfFlowPosition())
+                blockFlow->markAllDescendantsWithFloatsForLayout();
+
+            if (!oldStyle->hasOutOfFlowPosition() && newStyle.hasOutOfFlowPosition()) {
+                // We are about to go out of flow. Before that takes place, we need to mark the
+                // current containing block chain for preferred widths recalculation.
+                box->setNeedsLayoutAndInvalidateContentLogicalWidths();
+                if (CheckedPtr flexContainer = dynamicDowncast<RenderFlexibleBox>(box->parent()))
+                    flexContainer->flexItemWillBeRemoved(*box);
+                if (isInTopLayerOrBackdrop(oldStyle, protect(box->element()).get())) {
+                    // Since top layer's containing block is driven by the associated element's state (see Element::isInTopLayerOrBackdrop)
+                    // and this state is set before the style changes, dirtying ancestors starting from the box fails to mark the current ancestor chain properly.
+                    protect(box->parent())->setChildNeedsLayout();
+                }
+            } else
+                box->scheduleLayout(protect(box->markContainingBlocksForLayout()));
+
+            if (oldStyle->position() != PositionType::Static && newStyle.hasOutOfFlowPosition())
+                protect(box->parent())->setChildNeedsLayout();
+        }
+
+        auto shouldRemoveFromBlockLists = [&] {
+            if (box->isFloating())
+                return oldStyle->floating() != newStyle.floating() || newStyle.hasOutOfFlowPosition();
+            return box->isOutOfFlowPositioned() && oldStyle->position() != newStyle.position();
+        };
+        if (shouldRemoveFromBlockLists())
+            box->removeFloatingOrOutOfFlowChildFromBlockLists();
+    };
+    invalidateContainingBlockForPositionChange();
+
+    auto invalidateOutOfFlowDescendants = [&] {
+        if (CheckedPtr boxModelObject = dynamicDowncast<RenderBoxModelObject>(renderer))
+            boxModelObject->removeOutOfFlowBoxesIfNeededOnStyleChange(oldStyle, newStyle);
+    };
+    invalidateOutOfFlowDescendants();
+
+    auto clearClipRects = [&] {
+        CheckedPtr layerModelObject = dynamicDowncast<RenderLayerModelObject>(renderer);
+        if (!layerModelObject || m_diff != Style::DifferenceResult::RepaintLayer || !renderer->parent() || oldStyle->clip() == newStyle.clip())
+            return;
+        protect(layerModelObject->layer())->clearClipRectsIncludingDescendants();
+    };
+    clearClipRects();
+
+    auto dirtyVisibleContentStatus = [&] {
+        // Keep layer hierarchy visibility bits up to date if visibility or skipped content state changes.
+        if (Style::effectiveVisibility(oldStyle) != Style::effectiveVisibility(newStyle)) {
+            if (CheckedPtr layer = renderer->enclosingLayer())
+                layer->dirtyVisibleContentStatusIncludingAncestors();
+        }
+
+        if (oldStyle->usedContentVisibility() != newStyle.usedContentVisibility()) {
+            if (CheckedPtr layer = renderer->enclosingLayer())
+                layer->dirtyVisibleContentStatus();
+        }
+    };
+    dirtyVisibleContentStatus();
+
+    auto invalidateEventRegion = [&] {
+        auto needsInvalidateEventRegion = [&] {
+            if (oldStyle->usedPointerEvents() != newStyle.usedPointerEvents())
+                return true;
+#if ENABLE(TOUCH_ACTION_REGIONS)
+            if (oldStyle->usedTouchAction() != newStyle.usedTouchAction())
+                return true;
 #endif
-    updateImageClients();
+            if (oldStyle->eventListenerRegionTypes() != newStyle.eventListenerRegionTypes())
+                return true;
+#if ENABLE(EDITABLE_REGION)
+            bool wasEditable = oldStyle->usedUserModify() != UserModify::ReadOnly;
+            bool isEditable = newStyle.usedUserModify() != UserModify::ReadOnly;
+            if (wasEditable != isEditable)
+                return protect(renderer->page())->shouldBuildEditableRegion();
+#endif
+            return false;
+        };
+        if (!needsInvalidateEventRegion())
+            return;
+        // Usually the event region gets updated as a result of paint invalidation. Here we need to request an update explicitly.
+        if (CheckedPtr layer = renderer->enclosingLayer())
+            layer->invalidateEventRegion(RenderLayer::EventRegionInvalidationReason::Style);
+    };
+    invalidateEventRegion();
+
+    auto invalidateEnclosingFragmentedFlowInfo = [&] {
+        if (renderer->fragmentedFlowState() == RenderObject::FragmentedFlowState::NotInsideFlow)
+            return;
+        ASSERT(renderer->enclosingFragmentedFlow());
+        if (oldStyle->position() == newStyle.position())
+            return;
+        CheckedPtr newContainingBlock = RenderObject::containingBlockForPositionType(newStyle.position(), renderer);
+        ASSERT(renderer->containingBlock() && newContainingBlock);
+        if (renderer->containingBlock() == newContainingBlock || !newContainingBlock)
+            return;
+        if (CheckedPtr enclosingFragmentedFlow = renderer->enclosingFragmentedFlow(); enclosingFragmentedFlow && !newContainingBlock->isDescendantOf(enclosingFragmentedFlow.get()))
+            enclosingFragmentedFlow->removeFlowChildInfo(renderer);
+    };
+    invalidateEnclosingFragmentedFlowInfo();
 }
 
-void StyleChangeInvalidation::notifyAccessibilityOfInertOrVisibilityChange()
+void StyleChangeInvalidation::invalidateAfterChange(const Style::ComputedStyle* oldStyle)
 {
-    CheckedPtr oldStyle = m_oldStyle;
+    updateRegistrations(oldStyle);
+    invalidateSVGResources(oldStyle);
+    updateScrollbars(oldStyle);
+    notifyViewOfRootOrBodyStyleChange(oldStyle);
+    updateWidget(oldStyle);
+    notifyElement(oldStyle);
+    invalidateQuotesAndCounters(oldStyle);
+    invalidateScrollAnchoring(oldStyle);
+    invalidateAncestorBackgroundObscuration();
+    notifyAccessibilityOfInertOrVisibilityChange(oldStyle);
+    notifyTextManipulationController();
+    invalidateRenderingDependentRegions(oldStyle);
+#if !PLATFORM(IOS_FAMILY)
+    scheduleCursorUpdate(oldStyle);
+#endif
+    updateImageClients(oldStyle);
+}
+
+void StyleChangeInvalidation::updateRegistrations(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    CheckedRef newStyle = renderer->style();
+    CheckedRef renderView = renderer->view();
+
+    auto updateContentVisibilityDocumentState = [&] {
+        RefPtr element = renderer->element();
+        if (!element)
+            return;
+        bool contentVisibilityChanged = oldStyle && oldStyle->contentVisibility() != newStyle->contentVisibility();
+        if (contentVisibilityChanged) {
+            if (oldStyle->contentVisibility() == ContentVisibility::Auto)
+                ContentVisibilityDocumentState::unobserve(*element);
+            auto wasSkippedContent = oldStyle->contentVisibility() == ContentVisibility::Hidden ? IsSkippedContent::Yes : IsSkippedContent::No;
+            auto isSkippedContent = newStyle->contentVisibility() == ContentVisibility::Hidden ? IsSkippedContent::Yes : IsSkippedContent::No;
+            ContentVisibilityDocumentState::updateAnimations(*element, wasSkippedContent, isSkippedContent);
+        }
+        if ((contentVisibilityChanged || !oldStyle) && newStyle->contentVisibility() == ContentVisibility::Auto)
+            ContentVisibilityDocumentState::observe(*element);
+    };
+    updateContentVisibilityDocumentState();
+
+    auto updateRenderViewCounts = [&] {
+        bool hadOutline = oldStyle && oldStyle->hasOutline();
+        bool hasOutline = newStyle->hasOutline();
+        if (hadOutline != hasOutline) {
+            if (hasOutline)
+                renderView->incrementRendersWithOutline();
+            else
+                renderView->decrementRendersWithOutline();
+        }
+
+        bool hadNamedPage = oldStyle && oldStyle->pageName().isCustomIdent();
+        bool hasNamedPage = newStyle->pageName().isCustomIdent();
+        if (hadNamedPage != hasNamedPage) {
+            if (hasNamedPage)
+                renderView->frameView().layoutContext().incrementRenderersWithNamedPage();
+            else
+                renderView->frameView().layoutContext().decrementRenderersWithNamedPage();
+        }
+
+        bool hadPixelMovingFilter = oldStyle && oldStyle->filter().hasFilterThatMovesPixels();
+        bool hasPixelMovingFilter = newStyle->filter().hasFilterThatMovesPixels();
+        if (hadPixelMovingFilter != hasPixelMovingFilter) {
+            if (hasPixelMovingFilter)
+                renderView->incrementRenderersWithPixelMovingFilter();
+            else
+                renderView->decrementRenderersWithPixelMovingFilter();
+        }
+    };
+    updateRenderViewCounts();
+
+    auto updateSlowRepaintObjectRegistration = [&] {
+        bool newStyleSlowScroll = false;
+        if (Style::hasImageWithAttachment(newStyle->backgroundLayers(), FillAttachment::FixedBackground) && !renderer->settings().fixedBackgroundsPaintRelativeToDocument()) {
+            newStyleSlowScroll = true;
+            auto rootElementRendererHasBackground = [&] {
+                CheckedPtr rootElementRenderer = renderer->document().documentElement()->renderer();
+                return rootElementRenderer && rootElementRenderer->hasBackground();
+            };
+            bool drawsRootBackground = renderer->isDocumentElementRenderer() || (renderer->isBody() && !rootElementRendererHasBackground());
+            if (drawsRootBackground && Style::hasEntirelyFixedBackground(newStyle->backgroundLayers()) && renderView->compositor().supportsFixedRootBackgroundCompositing())
+                newStyleSlowScroll = false;
+        }
+
+        Ref frameView = renderView->frameView();
+        if (frameView->hasSlowRepaintObject(renderer)) {
+            if (!newStyleSlowScroll)
+                frameView->removeSlowRepaintObject(renderer);
+        } else if (newStyleSlowScroll)
+            frameView->addSlowRepaintObject(renderer);
+    };
+    updateSlowRepaintObjectRegistration();
+
+    auto updateViewportConstrainedObjectRegistration = [&] {
+        CheckedPtr layerModelObject = dynamicDowncast<RenderLayerModelObject>(renderer);
+        if (!layerModelObject)
+            return;
+        bool newStyleIsViewportConstrained = newStyle->hasViewportConstrainedPosition();
+        bool oldStyleIsViewportConstrained = oldStyle && oldStyle->hasViewportConstrainedPosition();
+        if (newStyleIsViewportConstrained == oldStyleIsViewportConstrained)
+            return;
+        if (newStyleIsViewportConstrained && layerModelObject->layer())
+            protect(renderView->frameView())->addViewportConstrainedObject(*layerModelObject);
+        else
+            protect(renderView->frameView())->removeViewportConstrainedObject(*layerModelObject);
+    };
+    updateViewportConstrainedObjectRegistration();
+
+    auto updateAnchorRegistration = [&] {
+        CheckedPtr boxModelObject = dynamicDowncast<RenderBoxModelObject>(renderer);
+        if (!boxModelObject)
+            return;
+        if (Style::AnchorPositionEvaluator::isAnchor(newStyle))
+            renderView->registerAnchor(*boxModelObject);
+        else if (oldStyle && Style::AnchorPositionEvaluator::isAnchor(*oldStyle))
+            renderView->unregisterAnchor(*boxModelObject);
+    };
+    updateAnchorRegistration();
+
+    auto updateBoxRegistrations = [&] {
+        CheckedPtr box = dynamicDowncast<RenderBox>(renderer);
+        if (!box)
+            return;
+
+        bool boxContributesSnapPositions = !newStyle->scrollSnapAlign().isNone();
+        if (boxContributesSnapPositions || (oldStyle && !oldStyle->scrollSnapAlign().isNone())) {
+            if (boxContributesSnapPositions)
+                renderView->registerBoxWithScrollSnapPositions(*box);
+            else
+                renderView->unregisterBoxWithScrollSnapPositions(*box);
+        }
+
+        if (newStyle->containerType().hasSizeContainment())
+            renderView->registerContainerQueryBox(*box);
+        else if (oldStyle && oldStyle->containerType().hasSizeContainment())
+            renderView->unregisterContainerQueryBox(*box);
+
+        // A pseudo-element is never selected as a query container, so there is nothing to track for it.
+        if (newStyle->containerType().hasScrollState() && box->nonPseudoElement())
+            renderView->registerScrollStateQueryBox(*box);
+        else if (oldStyle && oldStyle->containerType().hasScrollState())
+            renderView->unregisterScrollStateQueryBox(*box);
+
+        if (!newStyle->positionTryFallbacks().isNone() && newStyle->hasOutOfFlowPosition())
+            renderView->registerPositionTryBox(*box);
+        else if (oldStyle && !oldStyle->positionTryFallbacks().isNone() && oldStyle->hasOutOfFlowPosition())
+            renderView->unregisterPositionTryBox(*box);
+
+        if (oldStyle && Style::AnchorPositionEvaluator::isAnchorPositioned(newStyle) != Style::AnchorPositionEvaluator::isAnchorPositioned(*oldStyle))
+            renderView->frameView().clearCachedHasAnchorPositionedViewportConstrainedObjects();
+    };
+    updateBoxRegistrations();
+
+    auto updateAnchorScrollRegistrations = [&] {
+        CheckedPtr box = dynamicDowncast<RenderBox>(renderer);
+        if (!box)
+            return;
+        CheckedRef layoutContext = box->layoutContext();
+        if (oldStyle && Style::AnchorPositionEvaluator::isAnchorPositioned(*oldStyle) && !Style::AnchorPositionEvaluator::isAnchorPositioned(newStyle)) {
+            // Only out-of-flow code manages these, so if we're changing we need to clear them.
+            // Keep this in sync with RenderBox::willBeDestroyed().
+            layoutContext->unregisterAnchorScrollAdjusterFor(*box);
+        }
+        if ((box->layer() && m_diff == Style::DifferenceResult::Layout && box->hasNonVisibleOverflow()) || (oldStyle && oldStyle->isOverflowVisible() != newStyle->isOverflowVisible()))
+            layoutContext->invalidateAnchorDependenciesForScroller(*box);
+    };
+    updateAnchorScrollRegistrations();
+}
+
+void StyleChangeInvalidation::invalidateSVGResources(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    CheckedRef newStyle = renderer->style();
+
+    SVGRenderSupport::styleChanged(renderer, oldStyle);
+
+    auto updateReferencedSVGResources = [&] {
+        if (m_diff < Style::DifferenceResult::Repaint)
+            return;
+        renderer->updateReferencedSVGResources();
+        if (oldStyle && m_diff <= Style::DifferenceResult::RepaintLayer)
+            renderer->repaintClientsOfReferencedSVGResources();
+    };
+    updateReferencedSVGResources();
+
+    auto invalidatePaintServerCache = [&] {
+        CheckedPtr layerModelObject = dynamicDowncast<RenderLayerModelObject>(renderer);
+        if (!layerModelObject)
+            return;
+        // Drop the cached paint-server resolution only when fill/stroke actually changed. SVG animation
+        // restyles the element every frame (e.g. the transform presentation attribute) without touching
+        // fill/stroke, and the cache must survive those to be worthwhile.
+        if (oldStyle && oldStyle->fill() == newStyle->fill() && oldStyle->stroke() == newStyle->stroke())
+            return;
+        layerModelObject->invalidateSVGPaintServerCache();
+    };
+    invalidatePaintServerCache();
+}
+
+void StyleChangeInvalidation::updateScrollbars(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr layerModelObject = dynamicDowncast<RenderLayerModelObject>(m_renderer);
+    if (!layerModelObject || !oldStyle)
+        return;
+    CheckedRef newStyle = layerModelObject->style();
+    bool isDocumentElementRenderer = layerModelObject->isDocumentElementRenderer();
+
+    auto updateScrollbarSteps = [&] {
+        if (oldStyle->scrollPaddingEqual(newStyle))
+            return;
+        if (isDocumentElementRenderer)
+            protect(layerModelObject->view().frameView())->updateScrollbarSteps();
+        else if (CheckedPtr layer = layerModelObject->layer())
+            layer->updateScrollbarSteps();
+    };
+    updateScrollbarSteps();
+
+    CheckedPtr box = dynamicDowncast<RenderBox>(*layerModelObject);
+    CheckedPtr layer = layerModelObject->layer();
+    if (!box || !layer)
+        return;
+
+    auto adjustScrollPositionForZoomChange = [&] {
+        // If our zoom factor changes and we have a defined scrollLeft/Top, we need to adjust that value into the
+        // new zoomed coordinate space.
+        if (!box->hasNonVisibleOverflow() || oldStyle->usedZoom() == newStyle->usedZoom())
+            return;
+        if (CheckedPtr scrollableArea = layer->scrollableArea()) {
+            ScrollPosition scrollPosition = scrollableArea->scrollPosition();
+            float zoomScaleFactor = newStyle->usedZoom() / oldStyle->usedZoom();
+            scrollPosition.scale(zoomScaleFactor);
+            scrollableArea->setPostLayoutScrollPosition(scrollPosition);
+        }
+    };
+    adjustScrollPositionForZoomChange();
+
+    auto updateScrollbarSide = [&] {
+        if (oldStyle->shouldPlaceVerticalScrollbarOnLeft() == newStyle->shouldPlaceVerticalScrollbarOnLeft())
+            return;
+        if (CheckedPtr scrollableArea = layer->scrollableArea())
+            scrollableArea->scrollbarsController().scrollbarLayoutDirectionChanged(box->shouldPlaceVerticalScrollbarOnLeft() ? UserInterfaceLayoutDirection::RTL : UserInterfaceLayoutDirection::LTR);
+    };
+    updateScrollbarSide();
+
+    auto updateScrollbarWidth = [&] {
+        if (oldStyle->scrollbarWidth() == newStyle->scrollbarWidth())
+            return;
+        if (isDocumentElementRenderer)
+            protect(box->view().frameView())->scrollbarWidthChanged(Style::toPlatform(newStyle->scrollbarWidth()));
+        else if (CheckedPtr scrollableArea = layer->scrollableArea())
+            scrollableArea->scrollbarWidthChanged(Style::toPlatform(newStyle->scrollbarWidth()));
+    };
+    updateScrollbarWidth();
+
+    auto updateScrollbarColor = [&] {
+        if (oldStyle->scrollbarColor() == newStyle->scrollbarColor())
+            return;
+        std::optional<ScrollbarColor> scrollbarColor;
+        if (auto value = newStyle->scrollbarColor().tryValue()) {
+            Style::ColorResolver colorResolver { newStyle.get() };
+            scrollbarColor = ScrollbarColor {
+                .thumbColor = colorResolver.colorResolvingCurrentColorApplyingColorFilter(value->thumb),
+                .trackColor = colorResolver.colorResolvingCurrentColorApplyingColorFilter(value->track)
+            };
+        }
+        if (isDocumentElementRenderer)
+            protect(box->view().frameView())->scrollbarColorDidChange(scrollbarColor);
+        else if (CheckedPtr scrollableArea = layer->scrollableArea())
+            scrollableArea->scrollbarColorDidChange(scrollbarColor);
+    };
+    updateScrollbarColor();
+
+#if ENABLE(DARK_MODE_CSS)
+    auto invalidateScrollbarsForColorSchemeChange = [&] {
+        if (oldStyle->colorScheme() == newStyle->colorScheme())
+            return;
+        if (CheckedPtr scrollableArea = layer->scrollableArea())
+            scrollableArea->invalidateScrollbars();
+    };
+    invalidateScrollbarsForColorSchemeChange();
+#endif
+}
+
+void StyleChangeInvalidation::notifyViewOfRootOrBodyStyleChange(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    if (!renderer->isDocumentElementRenderer() && !renderer->isBody())
+        return;
+    CheckedRef view = renderer->view();
+    Ref frameView = view->frameView();
+    frameView->updateExtendBackgroundIfNecessary();
+
+    if (!is<RenderBox>(renderer))
+        return;
+    frameView->recalculateScrollbarOverlayStyle();
+    if (m_diff != Style::DifferenceResult::Equal)
+        protect(view->compositor())->rootOrBodyStyleChanged(downcast<RenderBox>(renderer), oldStyle);
+}
+
+void StyleChangeInvalidation::updateWidget(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr widgetRenderer = dynamicDowncast<RenderWidget>(m_renderer);
+    if (!widgetRenderer)
+        return;
+    CheckedRef newStyle = widgetRenderer->style();
+    RefPtr widget = widgetRenderer->widget();
+
+    auto updateWidgetVisibility = [&] {
+        if (!widget)
+            return;
+        if (widgetRenderer->usedStyle().visibility() != UsedVisibility::Visible)
+            widget->hide();
+        else
+            widget->show();
+
+        if (CheckedPtr cache = widgetRenderer->document().existingAXObjectCache())
+            cache->onWidgetVisibilityChanged(*widgetRenderer);
+    };
+    updateWidgetVisibility();
+
+    if (!oldStyle)
+        return;
+    RefPtr frameView = dynamicDowncast<LocalFrameView>(widget);
+    if (!frameView)
+        return;
+
+    // If this is an iframe and its zoom or an ancestor's changed, the content's root zoom changes.
+    if (oldStyle->usedZoom() != newStyle->usedZoom())
+        protect(frameView->frame())->frameOwnerZoomDidChange();
+
+    // This is a subset of RenderElement::visibleToHitTesting(), only considering styles. Keep in sync.
+    auto isStyleVisibleToHitTesting = [](const Style::ComputedStyle& style) {
+        return style.visibility() == Visibility::Visible && !style.isForceHidden() && style.usedPointerEvents() != PointerEvents::None;
+    };
+
+    // If this is a frame and its own or an ancestor's visibility to hit testing changes, the
+    // iframe needs to check if it becomes scrollable.
+    if (isStyleVisibleToHitTesting(*oldStyle) != isStyleVisibleToHitTesting(newStyle))
+        frameView->frameOwnerVisibleToHitTestingDidChange();
+
+    if ((!widgetRenderer->isRenderFrame() && !widgetRenderer->isRenderIFrame()) || m_diff < Style::DifferenceResult::Repaint)
+        return;
+    RefPtr document = widgetRenderer->document();
+    if (document->useDarkAppearance(oldStyle) != document->useDarkAppearance(newStyle.ptr())) {
+        frameView->invalidateForFrameOwnerColorSchemeChange();
+        protect(frameView->layoutContext())->scheduleLayout();
+    }
+}
+
+void StyleChangeInvalidation::notifyElement(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    CheckedRef newStyle = renderer->style();
+
+#if ENABLE(VIDEO)
+    auto notifyMediaElement = [&] {
+        CheckedPtr media = dynamicDowncast<RenderMedia>(renderer);
+        if (!media)
+            return;
+        Ref mediaElement = media->mediaElement();
+        if (!oldStyle || newStyle->visibility() != oldStyle->visibility() || newStyle->isForceHidden() != oldStyle->isForceHidden())
+            mediaElement->visibilityDidChange();
+        if (!oldStyle || newStyle->dynamicRangeLimit() != oldStyle->dynamicRangeLimit())
+            mediaElement->dynamicRangeLimitDidChange(newStyle->dynamicRangeLimit().toPlatformDynamicRangeLimit());
+        if (oldStyle && newStyle->transform() != oldStyle->transform())
+            mediaElement->layoutSizeChanged();
+    };
+    notifyMediaElement();
+#endif
+
+#if ENABLE(MODEL_ELEMENT) && HAVE(SUPPORT_HDR_DISPLAY) && ENABLE(PIXEL_FORMAT_RGBA16F)
+    auto notifyModelElement = [&] {
+        CheckedPtr model = dynamicDowncast<RenderModel>(renderer);
+        if (!model || (oldStyle && newStyle->dynamicRangeLimit() == oldStyle->dynamicRangeLimit()))
+            return;
+        protect(model->modelElement())->dynamicRangeLimitDidChange(newStyle->dynamicRangeLimit().toPlatformDynamicRangeLimit());
+    };
+    notifyModelElement();
+#endif
+
+    auto notifySVGPathElement = [&] {
+        if (!is<RenderSVGPath>(renderer) && !is<LegacyRenderSVGPath>(renderer))
+            return;
+        if (oldStyle && newStyle->d() == oldStyle->d())
+            return;
+        if (RefPtr pathElement = dynamicDowncast<SVGPathElement>(renderer->element()))
+            pathElement->pathDidChange();
+    };
+    notifySVGPathElement();
+
+    auto notifyFilterPrimitiveElement = [&] {
+        if (m_diff == Style::DifferenceResult::Equal || !oldStyle)
+            return;
+        RefPtr<SVGFilterPrimitiveStandardAttributes> filterPrimitiveElement;
+        if (CheckedPtr filterPrimitive = dynamicDowncast<RenderSVGResourceFilterPrimitive>(renderer))
+            filterPrimitiveElement = &filterPrimitive->filterPrimitiveElement();
+        else if (CheckedPtr legacyFilterPrimitive = dynamicDowncast<LegacyRenderSVGResourceFilterPrimitive>(renderer))
+            filterPrimitiveElement = &legacyFilterPrimitive->filterPrimitiveElement();
+        if (!filterPrimitiveElement)
+            return;
+        if (isAnyOf<SVGFEFloodElement, SVGFEDropShadowElement>(*filterPrimitiveElement)) {
+            if (newStyle->floodColor() != oldStyle->floodColor())
+                filterPrimitiveElement->primitiveAttributeChanged(SVGNames::flood_colorAttr);
+            if (newStyle->floodOpacity() != oldStyle->floodOpacity())
+                filterPrimitiveElement->primitiveAttributeChanged(SVGNames::flood_opacityAttr);
+        } else if (isAnyOf<SVGFEDiffuseLightingElement, SVGFESpecularLightingElement>(*filterPrimitiveElement)) {
+            if (newStyle->lightingColor() != oldStyle->lightingColor())
+                filterPrimitiveElement->primitiveAttributeChanged(SVGNames::lighting_colorAttr);
+        }
+    };
+    notifyFilterPrimitiveElement();
+
+    auto updatePlaceholderVisibility = [&] {
+        CheckedPtr textControl = dynamicDowncast<RenderTextControl>(renderer);
+        if (!textControl)
+            return;
+        Ref formControlElement = textControl->textFormControlElement();
+        if (!formControlElement->innerTextElement())
+            return;
+        formControlElement->updatePlaceholderVisibility();
+    };
+    updatePlaceholderVisibility();
+}
+
+void StyleChangeInvalidation::invalidateQuotesAndCounters(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    RefPtr element = renderer->element();
+    if (!oldStyle || !element || !renderer->parent())
+        return;
+    // When effective style containment changes, quote and counter scoping
+    // boundaries change, so all quotes and the counter tree need to be recalculated.
+    if (Style::ContainmentChecker { *oldStyle, *element }.shouldApplyStyleContainment() == renderer->shouldApplyStyleContainment())
+        return;
+    CheckedRef view = renderer->view();
+    view->setHasQuotesNeedingUpdate(true);
+    view->setHasCounterTreeNeedingUpdate(true);
+}
+
+void StyleChangeInvalidation::invalidateScrollAnchoring(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    if (!renderer->parent() || !renderer->settings().cssScrollAnchoringEnabled())
+        return;
+
+    auto isLayoutDiff = [](Style::Difference diff) {
+        switch (diff.result) {
+        case Style::DifferenceResult::Equal:
+        case Style::DifferenceResult::Repaint:
+        case Style::DifferenceResult::RepaintIfText:
+        case Style::DifferenceResult::RepaintLayer:
+        case Style::DifferenceResult::NewStyle:
+            return false;
+        case Style::DifferenceResult::Overflow:
+        case Style::DifferenceResult::RecompositeLayer:
+            return diff.contextSensitiveProperties.contains(Style::DifferenceContextSensitiveProperty::Transform);
+        case Style::DifferenceResult::LayoutOutOfFlowMovementOnly:
+        case Style::DifferenceResult::OverflowAndOutOfFlowMovement:
+        case Style::DifferenceResult::Layout:
+            return true;
+        }
+        return false;
+    };
+    CheckedRef newStyle = renderer->style();
+    if (!isLayoutDiff(m_diff) || !newStyle->scrollAnchoringSuppressionStyleDidChange(oldStyle))
+        return;
+
+    auto findNearestScrollAnchoringController = [](const RenderElement& renderer) -> CheckedPtr<ScrollAnchoringController> {
+        // At this point we can't find the appropriate enclosing ScrollAnchoringController, because we haven't done layout.
+        // We will, however, have created a ScrollAnchoringController for potentially scrollable ancestors, so store
+        // the bit there. It will be propagated later. FIXME: Propagation not implemented yet.
+        // Note that this doesn't do a containing block walk; the spec talks about "element within the scrollable element".
+        for (CheckedPtr ancestor = renderer.parent(); ancestor; ancestor = ancestor->parent()) {
+            if (ancestor->hasLayer()) {
+                if (CheckedPtr scrollableArea = downcast<RenderLayerModelObject>(*ancestor).layer()->scrollableArea()) {
+                    if (CheckedPtr controller = scrollableArea->scrollAnchoringController())
+                        return controller;
+                }
+            }
+        }
+        return protect(renderer.view().frameView())->scrollAnchoringController();
+    };
+
+    // https://drafts.csswg.org/css-scroll-anchoring/#suppression-triggers
+    // Any change to the computed value of the position property...
+    if (newStyle->outOfFlowPositionStyleDidChange(oldStyle)) {
+        if (CheckedPtr controller = findNearestScrollAnchoringController(renderer))
+            controller->notifyChildHadSuppressingStyleChange(renderer);
+    }
+
+    LOG_WITH_STREAM(ScrollAnchoring, stream << "StyleChangeInvalidation::invalidateScrollAnchoring: scroll anchoring suppression style change on " << renderer.get());
+    renderer->setScrollAnchoringSuppressionStyleChanged(true);
+}
+
+void StyleChangeInvalidation::invalidateAncestorBackgroundObscuration()
+{
+    // Our opaqueness might have changed without triggering layout.
+    if (m_diff < Style::DifferenceResult::Repaint || m_diff > Style::DifferenceResult::RepaintLayer)
+        return;
+    if (CheckedPtr box = dynamicDowncast<RenderBox>(m_renderer))
+        box->invalidateAncestorBackgroundObscurationStatus();
+}
+
+void StyleChangeInvalidation::notifyAccessibilityOfInertOrVisibilityChange(const Style::ComputedStyle* oldStyle)
+{
     if (!oldStyle)
         return;
     CheckedRef renderer = m_renderer;
@@ -86,9 +780,8 @@ void StyleChangeInvalidation::notifyTextManipulationController()
         textManipulationController->didAddOrCreateRendererForNode(*element);
 }
 
-void StyleChangeInvalidation::invalidateRenderingDependentRegions()
+void StyleChangeInvalidation::invalidateRenderingDependentRegions(const Style::ComputedStyle* oldStyle)
 {
-    CheckedPtr oldStyle = m_oldStyle;
     if (!oldStyle)
         return;
     CheckedRef renderer = m_renderer;
@@ -99,9 +792,8 @@ void StyleChangeInvalidation::invalidateRenderingDependentRegions()
 }
 
 #if !PLATFORM(IOS_FAMILY)
-void StyleChangeInvalidation::scheduleCursorUpdate()
+void StyleChangeInvalidation::scheduleCursorUpdate(const Style::ComputedStyle* oldStyle)
 {
-    CheckedPtr oldStyle = m_oldStyle;
     CheckedRef renderer = m_renderer;
     if (!oldStyle || !renderer->parent() || oldStyle->cursor() == protect(renderer->style())->cursor())
         return;
@@ -109,7 +801,7 @@ void StyleChangeInvalidation::scheduleCursorUpdate()
 }
 #endif
 
-void StyleChangeInvalidation::updateImageClients()
+void StyleChangeInvalidation::updateImageClients(const Style::ComputedStyle* oldStyle)
 {
     auto updateImagesInStyle = [&](const Style::ComputedStyle* style, const Style::ComputedStyle* oldStyle) {
         if (!style && !oldStyle)
@@ -124,13 +816,13 @@ void StyleChangeInvalidation::updateImageClients()
     };
 
     CheckedRef newStyle = m_renderer->style();
-    updateImagesInStyle(newStyle.ptr(), m_oldStyle.get());
+    updateImagesInStyle(newStyle.ptr(), oldStyle);
 
     // Are there other pseudo-elements that need the resources to be registered?
-    updateImagesInStyle(protect(newStyle->pseudoElementStyle({ PseudoElementType::FirstLine })), m_oldStyle ? protect(m_oldStyle->pseudoElementStyle({ PseudoElementType::FirstLine })) : nullptr);
+    updateImagesInStyle(protect(newStyle->pseudoElementStyle({ PseudoElementType::FirstLine })), oldStyle ? protect(oldStyle->pseudoElementStyle({ PseudoElementType::FirstLine })) : nullptr);
 
     if (is<RenderListItem>(m_renderer))
-        updateImage(m_oldStyle ? RenderListItem::outsideMarkerImage(*m_oldStyle).get() : nullptr, RenderListItem::outsideMarkerImage(newStyle).get());
+        updateImage(oldStyle ? RenderListItem::outsideMarkerImage(*oldStyle).get() : nullptr, RenderListItem::outsideMarkerImage(newStyle).get());
 }
 
 template<typename FillLayers> void StyleChangeInvalidation::updateFillImages(const FillLayers* oldLayers, const FillLayers* newLayers)
@@ -156,7 +848,11 @@ template<typename FillLayers> void StyleChangeInvalidation::updateFillImages(con
         if (!newLayers)
             return true;
         for (auto& layer : newLayers->usedValues()) {
-            if (RefPtr image = layer.image().tryStyleImage(); image && !image->hasClient(m_renderer->styleImageClient()))
+            RefPtr image = layer.image().tryStyleImage();
+            if (!image)
+                continue;
+            RefPtr client = m_renderer->existingStyleImageClient();
+            if (!client || !image->hasClient(*client))
                 return false;
         }
         return true;
@@ -187,8 +883,10 @@ template<typename FillLayers> void StyleChangeInvalidation::updateFillImages(con
     }
     if (oldLayers) {
         for (auto& layer : oldLayers->usedValues()) {
-            if (RefPtr image = layer.image().tryStyleImage())
-                image->removeClient(protect(m_renderer->styleImageClient()));
+            if (RefPtr image = layer.image().tryStyleImage()) {
+                if (RefPtr client = m_renderer->existingStyleImageClient())
+                    image->removeClient(*client);
+            }
         }
     }
 }
@@ -197,8 +895,10 @@ void StyleChangeInvalidation::updateImage(Style::Image* oldImage, Style::Image* 
 {
     if (oldImage == newImage)
         return;
-    if (oldImage)
-        oldImage->removeClient(protect(m_renderer->styleImageClient()));
+    if (oldImage) {
+        if (RefPtr client = m_renderer->existingStyleImageClient())
+            oldImage->removeClient(*client);
+    }
     if (newImage) {
         newImage->addClient(protect(m_renderer->styleImageClient()));
         if (!oldImage || *oldImage != *newImage)

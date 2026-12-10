@@ -292,13 +292,13 @@ template<typename Layer> void BackgroundPainter::paintFillLayerImpl(const Color&
     }
 
     if (context.invalidatingImagesWithAsyncDecodes()) {
-        if (shouldPaintBackgroundImage && bgImage->isClientWaitingForAsyncDecoding(m_renderer.styleImageClient()))
+        if (shouldPaintBackgroundImage && m_renderer.existingStyleImageClient() && bgImage->isClientWaitingForAsyncDecoding(*m_renderer.existingStyleImageClient()))
             bgImage->removeAllClientsWaitingForAsyncDecoding();
         return;
     }
 
     bool forceBackgroundToWhite = false;
-    if (document().printing()) {
+    if (documentState().printing) {
         if (style.printColorAdjust() == PrintColorAdjust::Economy)
             forceBackgroundToWhite = true;
 
@@ -330,7 +330,7 @@ template<typename Layer> void BackgroundPainter::paintFillLayerImpl(const Color&
         return;
 
     bool colorVisible = bgColor.isVisible();
-    float snappingScaleFactor = document().pixelSnappingScaleFactor();
+    float snappingScaleFactor = documentState().pixelSnappingScaleFactor;
     FloatRect pixelSnappedRect = snapRectToDevicePixels(rect, snappingScaleFactor);
 
     auto borderShapeRespectingBleedAvoidance = [&](RectEdges<bool> closedEdges, bool shrinkForBleedAvoidance = true) {
@@ -720,7 +720,7 @@ template<typename Layer> BackgroundImageGeometry BackgroundPainter::calculateFil
     bool fixedAttachment = fillLayer.attachment() == FillAttachment::FixedBackground && !isTransformed;
 
     LayoutRect destinationRect(borderBoxRect);
-    float snappingScaleFactor = renderer.document().pixelSnappingScaleFactor();
+    float snappingScaleFactor = renderer.documentState().pixelSnappingScaleFactor;
     if (!fixedAttachment) {
         LayoutUnit right;
         LayoutUnit bottom;
@@ -899,7 +899,7 @@ template<typename Layer> BackgroundImageGeometry BackgroundPainter::calculateFil
 template<typename Layer> LayoutSize BackgroundPainter::calculateFillTileSize(const RenderBoxModelObject& renderer, const Layer& fillLayer, Style::ZoomFactor zoom, const LayoutSize& positioningAreaSize)
 {
     RefPtr image = fillLayer.image().tryStyleImage();
-    auto devicePixelSize = LayoutUnit { 1.0 / renderer.document().deviceScaleFactor() };
+    auto devicePixelSize = LayoutUnit { 1.0 / renderer.documentState().deviceScaleFactor };
 
     using Sizing = typename FillLayerSizingKind<Layer>::type;
 
@@ -986,17 +986,19 @@ template<typename Layer> LayoutSize BackgroundPainter::calculateFillTileSize(con
                 tileSize.setHeight(!resolvedHeight ? 0_lu : std::max(devicePixelSize, resolvedHeight));
             }
 
-            // If one of the values is auto we have to use the appropriate
-            // scale to maintain our aspect ratio.
-            bool hasNaturalAspectRatio = image && image->naturalDimensions(renderer, layerSizing).aspectRatio.has_value();
+            // "An auto value for one dimension is resolved by using the image's natural aspect ratio
+            // and the size of the other dimension, or failing that, using the image's natural size,
+            // or failing that, treating it as 100%."
+            // https://drafts.csswg.org/css-backgrounds/#valdef-background-size-auto
+            auto naturalDimensions = image ? image->naturalDimensions(renderer, layerSizing) : NaturalDimensions::none();
             if (layerWidth.isAuto() && !layerHeight.isAuto()) {
-                if (hasNaturalAspectRatio && imageIntrinsicSize.height())
-                    tileSize.setWidth(imageIntrinsicSize.width() * tileSize.height() / imageIntrinsicSize.height());
+                if (naturalDimensions.hasUsableAspectRatio())
+                    tileSize.setWidth(LayoutUnit { tileSize.height() * naturalDimensions.aspectRatio->width() / naturalDimensions.aspectRatio->height() });
                 else
                     tileSize.setWidth(imageIntrinsicSize.width());
             } else if (!layerWidth.isAuto() && layerHeight.isAuto()) {
-                if (hasNaturalAspectRatio && imageIntrinsicSize.width())
-                    tileSize.setHeight(imageIntrinsicSize.height() * tileSize.width() / imageIntrinsicSize.width());
+                if (naturalDimensions.hasUsableAspectRatio())
+                    tileSize.setHeight(LayoutUnit { tileSize.width() * naturalDimensions.aspectRatio->height() / naturalDimensions.aspectRatio->width() });
                 else
                     tileSize.setHeight(imageIntrinsicSize.height());
             } else if (layerWidth.isAuto() && layerHeight.isAuto()) {
@@ -1021,7 +1023,7 @@ void BackgroundPainter::paintBoxShadow(const LayoutRect& paintRect, const UsedSt
     const auto borderShape = BorderShapePainter::shapeForBorderRect(usedStyle, paintRect, closedEdges);
 
     bool hasShapedBorder = usedStyle.hasBorderRadiusOrBorderShape();
-    float snappingScaleFactor = document().pixelSnappingScaleFactor();
+    float snappingScaleFactor = documentState().pixelSnappingScaleFactor;
 
     bool hasOpaqueBackground = style.visitedDependentUsedBackgroundColorApplyingColorFilter(m_paintInfo.paintBehavior).isOpaque();
     const auto& zoomFactor = style.usedZoomForLength();
@@ -1311,6 +1313,11 @@ const Document& BackgroundPainter::document() const
 const RenderView& BackgroundPainter::view() const
 {
     return m_renderer.view();
+}
+
+const RenderTreeDocumentState& BackgroundPainter::documentState() const
+{
+    return m_renderer.documentState();
 }
 
 } // namespace Paint

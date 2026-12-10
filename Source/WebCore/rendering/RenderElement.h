@@ -36,8 +36,9 @@
 
 namespace WebCore {
 
-class ContainerNode;
 class BlendingKeyframes;
+class CachedImage;
+class ContainerNode;
 class GraphicsLayerAnimation;
 class ImageAnimationTimeline;
 class ReferencedSVGResources;
@@ -103,6 +104,9 @@ public:
         DeprecatedFlexBox   = 1 << 3
     };
     static RenderPtr<RenderElement> createFor(Element&, UniqueRef<Style::ComputedStyle>&&, OptionSet<ConstructBlockLevelRendererFor> = { });
+
+    RenderObject::StyleImageClient& styleImageClient() const;
+    RenderObject::StyleImageClient* existingStyleImageClient() const { return m_styleImageClient.get(); }
 
     // The tag of the element that generated the renderer. ElementName::Unknown for anonymous renderers.
     ElementName elementName() const { return static_cast<ElementName>(m_elementName); }
@@ -212,6 +216,7 @@ public:
     // Repaint only if our old bounds and new bounds are different. The caller may pass in newBounds and newOutlineBox if they are known.
     bool repaintAfterLayoutIfNeeded(SingleThreadWeakPtr<const RenderLayerModelObject>&& repaintContainer, RequiresFullRepaint, const RepaintRects& oldRects, const RepaintRects& newRects);
 
+    void updateReferencedSVGResources();
     void repaintClientsOfReferencedSVGResources() const;
     void repaintRendererOrClientsOfReferencedSVGResources() const;
     void repaintOldAndNewPositionsForSVGRenderer() const;
@@ -420,7 +425,6 @@ protected:
 
     bool repaintBeforeStyleChange(Style::Difference, const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
 
-    virtual void styleWillChange(Style::Difference, const Style::ComputedStyle& newStyle);
     virtual void styleDidChange(Style::Difference, const Style::ComputedStyle* oldStyle);
 
     void dirtyEnclosingLayerSVGChildrenIfNeeded();
@@ -429,6 +433,11 @@ protected:
     void willBeRemovedFromTree() override;
     void willBeDestroyed() override;
     void imageFinishedLoading(const Style::Image&) override;
+
+    void initializeLoadedImage(Style::Image*);
+    void setLoadedImage(RefPtr<Style::Image>&, RefPtr<Style::Image>&&);
+    void loadedImageWillBeDestroyed(Style::Image*);
+    void resetLoadedImageAnimation(Style::Image*);
 
     void pushOntoGeometryMap(RenderGeometryMap&, const RenderLayerModelObject* repaintContainer, RenderElement* container, bool containerSkipped) const;
 
@@ -496,7 +505,6 @@ private:
     bool shouldWillChangeCreateStackingContext() const;
     void issueRepaintForOutlineAuto(float outlineSize);
     
-    void updateReferencedSVGResources();
     void clearReferencedSVGResources();
 
     const Style::ComputedStyle* textSegmentPseudoStyle(PseudoElementType) const LIFETIME_BOUND;
@@ -529,6 +537,8 @@ private:
     unsigned m_mayHaveNonScalingStrokeInSubtree : 1 { false };
     unsigned m_lineClampState : 2 { static_cast<unsigned>(LineClampState::None) };
     PREFERRED_TYPE(ElementName) unsigned m_elementName : 10 { 0 };
+
+    const RefPtr<RenderObject::StyleImageClient> m_styleImageClient;
     // 8 bits free.
 };
 

@@ -425,7 +425,7 @@ void RenderBlockFlow::computeColumnCountAndWidth()
     LayoutUnit desiredColumnWidth = contentBoxLogicalWidth();
 
     // For now, we don't support multi-column layouts when printing, since we have to do a lot of work for proper pagination.
-    if (document().paginated() || (style().columnCount().isAuto() && style().columnWidth().isAuto()) || !style().hasInlineColumnAxis()) {
+    if (documentState().paginated || (style().columnCount().isAuto() && style().columnWidth().isAuto()) || !style().hasInlineColumnAxis()) {
         setComputedColumnCountAndWidth(desiredColumnCount, desiredColumnWidth);
         return;
     }
@@ -859,7 +859,7 @@ void RenderBlockFlow::dirtyForLayoutFromPercentageHeightDescendantsIfBasisChange
     bool percentageBasisIsUnchanged = !isRenderTableCell() && !isRenderView() && rareData.m_hasPercentageBasisForDescendants && rareData.m_percentageBasisForDescendants == percentageBasis;
     rareData.m_percentageBasisForDescendants = percentageBasis;
     rareData.m_hasPercentageBasisForDescendants = true;
-    bool inQuirksMode = document().inQuirksMode();
+    bool inQuirksMode = documentState().inQuirksMode();
 
     auto resolvesOnlyAgainstPercentageBasis = [&](const RenderBox& descendant) {
         // See RenderBox::computePercentageLogicalHeightGeneric().
@@ -1791,7 +1791,7 @@ LayoutUnit RenderBlockFlow::collapseMarginsWithChildInfo(RenderBox* child, Margi
         // This child is collapsing with the top of the
         // block. If it has larger margin values, then we need to update
         // our own maximal values.
-        if (!document().inQuirksMode() || !marginInfo.quirkContainer() || !beforeQuirk)
+        if (!documentState().inQuirksMode() || !marginInfo.quirkContainer() || !beforeQuirk)
             setMaxMarginBeforeValues(std::max(posTop, maxPositiveMarginBefore()), std::max(negTop, maxNegativeMarginBefore()));
 
         // The minute any of the margins involved isn't a quirk, don't
@@ -1848,7 +1848,7 @@ LayoutUnit RenderBlockFlow::collapseMarginsWithChildInfo(RenderBox* child, Margi
         }
     } else {
         if (!marginInfo.atBeforeSideOfBlock() || (!marginInfo.canCollapseMarginBeforeWithChildren()
-            && (!document().inQuirksMode() || !marginInfo.quirkContainer() || !marginInfo.hasMarginBeforeQuirk()))) {
+            && (!documentState().inQuirksMode() || !marginInfo.quirkContainer() || !marginInfo.hasMarginBeforeQuirk()))) {
             // We're collapsing with a previous sibling's margins and not
             // with the top of the block.
             setLogicalHeight(logicalHeight() + std::max(marginInfo.positiveMargin(), posTop) - std::max(marginInfo.negativeMargin(), negTop));
@@ -1950,7 +1950,7 @@ void RenderBlockFlow::marginBeforeEstimateForChild(RenderBox& child, LayoutUnit&
 {
     // Give up if in quirks mode and we're a body/table cell and the top margin of the child box is quirky.
     // Give up if the child specified -webkit-margin-collapse: separate that prevents collapsing.
-    if (document().inQuirksMode() && hasMarginBeforeQuirk(child) && (isRenderTableCell() || isBody()))
+    if (documentState().inQuirksMode() && hasMarginBeforeQuirk(child) && (isRenderTableCell() || isBody()))
         return;
 
     // If we are trimming the block start margins then that means
@@ -2088,7 +2088,7 @@ LayoutUnit RenderBlockFlow::handleAfterSideOfBlock(MarginInfo& marginInfo, Layou
 
     // If we can't collapse with children then add in the bottom margin.
     if (!marginInfo.canCollapseWithMarginAfter() && !marginInfo.canCollapseWithMarginBefore()
-        && (!document().inQuirksMode() || !marginInfo.quirkContainer() || !marginInfo.hasMarginAfterQuirk())) {
+        && (!documentState().inQuirksMode() || !marginInfo.quirkContainer() || !marginInfo.hasMarginAfterQuirk())) {
         borderBoxLogicalHeight += marginInfo.margin();
     }
 
@@ -2789,30 +2789,6 @@ void RenderBlockFlow::updateStylesForColumnChildren(const Style::ComputedStyle* 
         if (columnsNeedLayout)
             child->setNeedsLayoutAndInvalidateContentLogicalWidths();
     }
-}
-
-void RenderBlockFlow::styleWillChange(Style::Difference diff, const Style::ComputedStyle& newStyle)
-{
-    CheckedPtr oldStyle = hasInitializedStyle() ? &style() : nullptr;
-
-    if (oldStyle) {
-        // FIXME: It is highly unlikely that a style mutation has effect on both the formatting context the box lives in
-        // and the one it establishes but calling only one would require to come up with a list of properties that only affects one or the other.
-        if (diff >= Style::DifferenceResult::Repaint) {
-            if (CheckedPtr inlineLayout = this->inlineLayout())
-                inlineLayout->rootStyleWillChange(*this, newStyle);
-        }
-
-        auto oldPosition = oldStyle->position();
-        auto newPosition = newStyle.position();
-
-        if (parent() && diff == Style::DifferenceResult::Layout && oldPosition != newPosition) {
-            if (containsFloats() && !isFloating() && !isOutOfFlowPositioned() && newStyle.hasOutOfFlowPosition())
-                markAllDescendantsWithFloatsForLayout();
-        }
-    }
-
-    RenderBlock::styleWillChange(diff, newStyle);
 }
 
 // A float from another block's list, for the block's list: at its position there minus the offset, whose width is on the horizontal axis in every writing mode.
@@ -3824,7 +3800,7 @@ GapRects RenderBlockFlow::inlineSelectionGaps(const RenderBlock& rootBlock, cons
                     LayoutRect gapRect = rootBlock.logicalRectToPhysicalRect(rootBlockPhysicalPosition, logicalRect);
                     if (isPreviousBoxSelected && gapRect.width() > 0 && gapRect.height() > 0) {
                         if (paintInfo && box->renderer().parent()->usedStyle().visibility() == UsedVisibility::Visible)
-                            paintInfo->context().fillRect(snapRectToDevicePixels(gapRect, document().deviceScaleFactor()), protect(box->renderer().parent())->selectionBackgroundColor());
+                            paintInfo->context().fillRect(snapRectToDevicePixels(gapRect, documentState().deviceScaleFactor), protect(box->renderer().parent())->selectionBackgroundColor());
                         // VisibleSelection may be non-contiguous, see comment above.
                         result.uniteCenter(gapRect);
                     }

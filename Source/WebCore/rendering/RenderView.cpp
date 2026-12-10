@@ -83,13 +83,16 @@ namespace WebCore {
 
 WTF_MAKE_TZONE_ALLOCATED_IMPL(RenderView);
 
-RenderView::RenderView(Document& document, UniqueRef<Style::ComputedStyle>&& style)
+RenderView::RenderView(Document& document, UniqueRef<Style::ComputedStyle>&& style, const RenderTreeDocumentState& documentState)
     : RenderBlockFlow(Type::View, document, WTF::move(style))
     , m_frameView(*document.view())
     , m_initialContainingBlock(makeUniqueRef<Layout::InitialContainingBlock>(*this, Style::ComputedStyle::clone(this->style())))
     , m_layoutState(makeUniqueRef<Layout::LayoutState>(document, m_initialContainingBlock, Layout::LayoutState::Type::Primary, LayoutIntegration::layoutWithFormattingContextForBox, LayoutIntegration::formattingContextRootLogicalWidthForType, LayoutIntegration::formattingContextRootLogicalHeightForType, LayoutIntegration::layoutWithFormattingContextForBlockInInline))
     , m_selection(*this)
+    , m_documentState(documentState)
 {
+    m_layoutState->setCompatibilityMode(documentState.compatibilityMode);
+
     // FIXME: We should find a way to enforce this at compile time.
     ASSERT(document.view());
 
@@ -175,7 +178,7 @@ bool RenderView::isChildAllowed(const RenderObject& child, const Style::Computed
 void RenderView::layout()
 {
     StackStats::LayoutCheckPoint layoutCheckPoint;
-    if (!document().paginated())
+    if (!m_documentState.paginated)
         m_pageLogicalSize = { };
 
     if (shouldUsePrintingLayout()) {
@@ -218,9 +221,15 @@ void RenderView::layout()
 #endif
 }
 
-void RenderView::updateQuirksMode()
+void RenderView::setDocumentState(const RenderTreeDocumentState& documentState)
 {
-    m_layoutState->updateQuirksMode(protect(document()));
+    // The code that changes this state invalidates style, layout and painting as needed. For example
+    // Page::setDeviceScaleFactor invalidates style and layout for the whole page.
+    if (m_documentState == documentState)
+        return;
+    if (m_documentState.compatibilityMode != documentState.compatibilityMode)
+        m_layoutState->setCompatibilityMode(documentState.compatibilityMode);
+    m_documentState = documentState;
 }
 
 void RenderView::updateInitialContainingBlockSize()
@@ -366,7 +375,7 @@ RenderElement* RenderView::rendererForRootBackground() const
 
 bool RenderView::shouldRepaint(const LayoutRect& rect) const
 {
-    return !printing() && !rect.isEmpty();
+    return !m_documentState.printing && !rect.isEmpty();
 }
 
 void RenderView::repaintRootContents()
@@ -450,7 +459,7 @@ void RenderView::repaintViewRectangle(const LayoutRect& repaintRect)
         return;
     }
 
-    frameView().addTrackedRepaintRect(snapRectToDevicePixels(repaintRect, document->deviceScaleFactor()));
+    frameView().addTrackedRepaintRect(snapRectToDevicePixels(repaintRect, m_documentState.deviceScaleFactor));
 
     if (m_accumulatedRepaintRegion)
         accumulateRepaintRect(enclosingRect, enclosingIntRect(viewRect));
@@ -520,7 +529,7 @@ auto RenderView::computeVisibleRectsInContainer(const RepaintRects& rects, const
     // then we should have found it by now.
     ASSERT_ARG(container, !container || container == this);
 
-    if (printing())
+    if (m_documentState.printing)
         return rects;
 
     auto adjustedRects = rects;
@@ -535,7 +544,7 @@ auto RenderView::computeVisibleRectsInContainer(const RepaintRects& rects, const
 
     // Apply our transform if we have one (because of full page zooming).
     if (!container && hasLayer() && layer()->transform())
-        adjustedRects.transform(*layer()->transform(), document().deviceScaleFactor());
+        adjustedRects.transform(*layer()->transform(), documentState().deviceScaleFactor);
 
     return adjustedRects;
 }
@@ -561,14 +570,10 @@ void RenderView::absoluteQuads(Vector<FloatQuad>& quads, bool* wasFixed) const
     quads.append(FloatRect(FloatPoint(), layer()->size()));
 }
 
-bool RenderView::printing() const
-{
-    SUPPRESS_UNCOUNTED_ARG return document().printing();
-}
 
 bool RenderView::shouldUsePrintingLayout() const
 {
-    if (!printing())
+    if (!m_documentState.printing)
         return false;
     return frameView().frame().shouldUsePrintingLayout();
 }

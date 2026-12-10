@@ -179,14 +179,6 @@ bool RenderLayerModelObject::hasSVGGroupingWillChangeProperty() const
         || willChange.containsProperty(CSSPropertyID::MixBlendMode);
 }
 
-void RenderLayerModelObject::styleWillChange(Style::Difference diff, const Style::ComputedStyle& newStyle)
-{
-    CheckedPtr oldStyle = hasInitializedStyle() ? &style() : nullptr;
-    if (diff == Style::DifferenceResult::RepaintLayer && parent() && oldStyle && oldStyle->clip() != newStyle.clip())
-        protect(layer())->clearClipRectsIncludingDescendants();
-    RenderElement::styleWillChange(diff, newStyle);
-}
-
 void RenderLayerModelObject::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
 {
     auto hadLayer = hasLayer();
@@ -197,12 +189,6 @@ void RenderLayerModelObject::styleDidChange(Style::Difference diff, const Style:
 
     updateFromStyle();
     RenderElement::styleDidChange(diff, oldStyle);
-
-    // Drop the cached paint-server resolution only when fill/stroke actually changed. SVG animation
-    // restyles the element every frame (e.g. the transform presentation attribute) without touching
-    // fill/stroke, and the cache must survive those to be worthwhile.
-    if (!oldStyle || oldStyle->fill() != style().fill() || oldStyle->stroke() != style().stroke())
-        invalidateSVGPaintServerCache();
 
     bool gainedOrLostLayer = false;
     if (requiresLayer()) {
@@ -241,23 +227,6 @@ void RenderLayerModelObject::styleDidChange(Style::Difference diff, const Style:
 
     if (previousSVGTransform)
         markSVGTextForRelayoutIfScaleChanged(*previousSVGTransform, nominalTransform());
-
-    bool newStyleIsViewportConstrained = style().hasViewportConstrainedPosition();
-    bool oldStyleIsViewportConstrained = oldStyle && oldStyle->hasViewportConstrainedPosition();
-    if (newStyleIsViewportConstrained != oldStyleIsViewportConstrained) {
-        if (newStyleIsViewportConstrained && layer())
-            protect(view().frameView())->addViewportConstrainedObject(*this);
-        else
-            protect(view().frameView())->removeViewportConstrainedObject(*this);
-    }
-
-    if (oldStyle && !oldStyle->scrollPaddingEqual(protect(style()))) {
-        if (isDocumentElementRenderer()) {
-            CheckedRef frameView = view().frameView();
-            frameView->updateScrollbarSteps();
-        } else if (CheckedPtr renderLayer = layer())
-            renderLayer->updateScrollbarSteps();
-    }
 
     if (oldStyle && !oldStyle->scrollSnapDataEquivalent(style())) {
         if (CheckedPtr scrollSnapBox = enclosingScrollableContainer())
@@ -332,7 +301,7 @@ TransformationMatrix* RenderLayerModelObject::layerTransform() const
 
 void RenderLayerModelObject::updateTransform()
 {
-    ASSERT(document().settings().layerBasedSVGEngineEnabled());
+    ASSERT(documentState().layerBasedSVGEngineEnabled);
     updateSupplementalTransform();
     if (hasLayer())
         updateLayerTransform();
@@ -547,7 +516,7 @@ void RenderLayerModelObject::applySVGTransform(TransformationMatrix& transform, 
 
 void RenderLayerModelObject::updateHasSVGTransformFlags()
 {
-    ASSERT(document().settings().layerBasedSVGEngineEnabled());
+    ASSERT(documentState().layerBasedSVGEngineEnabled);
 
     bool wasTransformed = isTransformed();
     bool hasSVGTransform = needsHasSVGTransformFlags();
@@ -570,7 +539,7 @@ void RenderLayerModelObject::updateHasSVGTransformFlags()
 
 RenderSVGResourceClipper* RenderLayerModelObject::svgClipperResourceFromStyle() const
 {
-    if (!document().settings().layerBasedSVGEngineEnabled())
+    if (!documentState().layerBasedSVGEngineEnabled)
         return nullptr;
 
     return WTF::switchOn(style().clipPath(),
@@ -594,7 +563,7 @@ RenderSVGResourceClipper* RenderLayerModelObject::svgClipperResourceFromStyle() 
 
 RenderSVGResourceFilter* RenderLayerModelObject::svgFilterResourceFromStyle() const
 {
-    if (!document().settings().layerBasedSVGEngineEnabled())
+    if (!documentState().layerBasedSVGEngineEnabled)
         return nullptr;
 
     if (style().filter().size() != 1)
@@ -620,7 +589,7 @@ RenderSVGResourceFilter* RenderLayerModelObject::svgFilterResourceFromStyle() co
 
 RenderSVGResourceMasker* RenderLayerModelObject::svgMaskerResourceFromStyle() const
 {
-    if (!document().settings().layerBasedSVGEngineEnabled())
+    if (!documentState().layerBasedSVGEngineEnabled)
         return nullptr;
 
     RefPtr maskImage = style().maskLayers().usedFirst().image().tryStyleImage();
@@ -657,7 +626,7 @@ RenderSVGResourceMarker* RenderLayerModelObject::svgMarkerEndResourceFromStyle()
 
 RenderSVGResourceMarker* RenderLayerModelObject::svgMarkerResourceFromStyle(const Style::SVGMarkerResource& markerResource) const
 {
-    if (!document().settings().layerBasedSVGEngineEnabled())
+    if (!documentState().layerBasedSVGEngineEnabled)
         return nullptr;
 
     auto markerResourceURL = markerResource.tryURL();
@@ -680,7 +649,7 @@ RenderSVGResourceMarker* RenderLayerModelObject::svgMarkerResourceFromStyle(cons
 
 RenderSVGResourcePaintServer* RenderLayerModelObject::svgPaintServerResourceFromStyle(const Style::SVGPaint& paint, const Style::ComputedStyle& style, SVGPaintType paintType) const
 {
-    if (!document().settings().layerBasedSVGEngineEnabled())
+    if (!documentState().layerBasedSVGEngineEnabled)
         return nullptr;
 
     // Only the renderer's own style is cached. A foreign style from the text selection or
@@ -814,7 +783,7 @@ bool RenderLayerModelObject::svgTransformAttributeChangeInducesLayerComposition(
 
 void RenderLayerModelObject::updateTransformAndRepaintForSVGAfterAttributeChange(SVGAttributeChangeRepaintMode repaintMode)
 {
-    ASSERT(document().settings().layerBasedSVGEngineEnabled());
+    ASSERT(documentState().layerBasedSVGEngineEnabled);
 
     updateHasSVGTransformFlags();
 
@@ -915,7 +884,7 @@ bool RenderLayerModelObject::markSVGTextForRelayoutIfScaleChanged(const AffineTr
 
 std::optional<AffineTransform> RenderLayerModelObject::nominalTransformBeforeStyleChange(const Style::ComputedStyle& oldStyle) const
 {
-    if (!document().settings().layerBasedSVGEngineEnabled() || (!isRenderSVGContainer() && !isRenderSVGRoot()))
+    if (!documentState().layerBasedSVGEngineEnabled || (!isRenderSVGContainer() && !isRenderSVGRoot()))
         return std::nullopt;
 
     if (oldStyle.transform() == style().transform() && oldStyle.translate() == style().translate()
@@ -989,7 +958,7 @@ void RenderLayerModelObject::paintSVGClippingMask(PaintInfo& paintInfo, const Fl
     if (!paintInfo.shouldPaintWithinRoot(*this) || context.paintingDisabled())
         return;
 
-    ASSERT(document().settings().layerBasedSVGEngineEnabled());
+    ASSERT(documentState().layerBasedSVGEngineEnabled);
     if (CheckedPtr referencedClipperRenderer = svgClipperResourceFromStyle())
         referencedClipperRenderer->applyMaskClipping(paintInfo, *this, objectBoundingBox);
 }
@@ -1021,7 +990,7 @@ void RenderLayerModelObject::paintSVGEventRegion(PaintInfo& paintInfo, const Lay
 
 AffineTransform RenderLayerModelObject::computeNominalTransform() const
 {
-    ASSERT(document().settings().layerBasedSVGEngineEnabled());
+    ASSERT(documentState().layerBasedSVGEngineEnabled);
     TransformationMatrix transform;
     CheckedRef style = this->style();
     applyTransform(transform, style, transformReferenceBoxRect(style), Style::TransformResolver::allTransformOperations);
@@ -1077,7 +1046,7 @@ bool RenderLayerModelObject::layerAccessPreventedSlow() const
 
 bool rendererNeedsPixelSnapping(const RenderLayerModelObject& renderer)
 {
-    if (renderer.document().settings().layerBasedSVGEngineEnabled() && renderer.isSVGLayerAwareRenderer() && !renderer.isRenderSVGRoot())
+    if (renderer.documentState().layerBasedSVGEngineEnabled && renderer.isSVGLayerAwareRenderer() && !renderer.isRenderSVGRoot())
         return false;
     return true;
 }
@@ -1086,14 +1055,14 @@ FloatRect snapRectToDevicePixelsIfNeeded(const LayoutRect& rect, const RenderLay
 {
     if (!rendererNeedsPixelSnapping(renderer))
         return rect;
-    return snapRectToDevicePixels(rect, renderer.document().pixelSnappingScaleFactor());
+    return snapRectToDevicePixels(rect, renderer.documentState().pixelSnappingScaleFactor);
 }
 
 FloatRect snapRectToDevicePixelsIfNeeded(const FloatRect& rect, const RenderLayerModelObject& renderer)
 {
     if (!rendererNeedsPixelSnapping(renderer))
         return rect;
-    return snapRectToDevicePixels(LayoutRect { rect }, renderer.document().pixelSnappingScaleFactor());
+    return snapRectToDevicePixels(LayoutRect { rect }, renderer.documentState().pixelSnappingScaleFactor);
 }
 
 } // namespace WebCore

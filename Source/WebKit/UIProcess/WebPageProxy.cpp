@@ -1091,6 +1091,10 @@ WebPageProxy::WebPageProxy(PageClient& pageClient, WebProcessProxy& process, Ref
         if (RefPtr protectedThis = weakThis.get())
             protectedThis->sendCachedLinkDecorationFilteringData();
     }));
+    lazyInitialize(m_allowedQueryParametersUpdateObserver, AllowedLinkDecorationFilteringController::sharedSingleton().observeUpdates([weakThis = WeakPtr { *this }] {
+        if (RefPtr protectedThis = weakThis)
+            protectedThis->sendCachedAllowedQueryParametersForAdvancedPrivacyProtections();
+    }));
 
     // The feature is off by default, so pages only observe and fetch the rules while the preference is on.
     setLinkComponentHidingEnabled(protect(preferences())->hideLinkComponentByDefaultEnabled());
@@ -2091,7 +2095,7 @@ void WebPageProxy::initializeWebPage(const Site& site, WebCore::SandboxFlags eff
 
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
     m_needsInitialLinkDecorationFilteringData = LinkDecorationFilteringController::sharedSingleton().cachedListData().isEmpty();
-    m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections = cachedAllowedQueryParametersForAdvancedPrivacyProtections().isEmpty();
+    m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections = AllowedLinkDecorationFilteringController::sharedSingleton().cachedListData().isEmpty();
 #endif
 }
 
@@ -9336,7 +9340,7 @@ void WebPageProxy::runJavaScriptInFrameInScriptWorld(RunJavaScriptParameters&& p
         activity = protect(processContainingFrame(frameID)->throttler())->foregroundActivity("WebPageProxy::runJavaScriptInFrameInScriptWorld"_s);
 #endif
 
-    sendWithAsyncReplyToProcessContainingFrame(frameID, Messages::WebPage::RunJavaScriptInFrameInScriptWorld(parameters, frameID, world.worldDataForProcess(processContainingFrame(frameID)), wantsResult), [activity = WTF::move(activity), loggingIdentifier, callbackFunction = WTF::move(callbackFunction)] (auto&& result) mutable {
+    sendWithAsyncReplyToProcessContainingFrame(frameID, Messages::WebPage::RunJavaScriptInFrameInScriptWorld(parameters, frameID, world.worldDataForProcess(processContainingFrame(frameID)), wantsResult), [activity = WTF::move(activity), loggingIdentifier, world = Ref { world }, callbackFunction = WTF::move(callbackFunction)](auto&& result) mutable {
 #if PLATFORM(COCOA)
         WTFEndSignpost(loggingIdentifier, EvaluateJavaScript);
 #else
@@ -9899,6 +9903,11 @@ void WebPageProxy::frameWasRemoved(FrameIdentifier frameID, WebFrameProxy* frame
 
     if (frame && frame == m_focusedFrame)
         m_focusedFrame = nullptr;
+
+#if ENABLE(WRITING_TOOLS)
+    if (frame && frame == m_writingToolsSessionFrame)
+        m_writingToolsSessionFrame = nullptr;
+#endif
 
     if (frame)
         frame->disconnect();
@@ -10897,6 +10906,10 @@ void WebPageProxy::didCommitLoadForFrame(IPC::Connection& connection, FrameIdent
     }
 
     if (frame->provisionalFrame()) {
+#if ENABLE(WRITING_TOOLS)
+        if (frame == m_writingToolsSessionFrame.get())
+            m_writingToolsSessionFrame = nullptr;
+#endif
         frame->commitProvisionalFrame(connection, frameID, WTF::move(frameInfo), WTF::move(untrustedReportedOrigin), WTF::move(request), navigationID, WTF::move(mimeType), frameHasCustomContentProvider, frameLoadType, hasCertificateInfo, usedLegacyTLS, wasPrivateRelayed, WTF::move(proxyName), source, containsPluginDocument, hasInsecureContent, mouseEventPolicy, WTF::move(documentSecurityPolicy), WTF::move(cspOriginsThatUpgradeInsecureNavigations), userData, restoredFromBackForwardCache, WTF::move(redirectReplaceFrameState));
         return;
     }
@@ -13824,7 +13837,7 @@ void WebPageProxy::createNewPage(IPC::Connection& connection, WindowFeatures&& w
 #endif
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
         newPage->m_needsInitialLinkDecorationFilteringData = LinkDecorationFilteringController::sharedSingleton().cachedListData().isEmpty();
-        newPage->m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections = cachedAllowedQueryParametersForAdvancedPrivacyProtections().isEmpty();
+        newPage->m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections = AllowedLinkDecorationFilteringController::sharedSingleton().cachedListData().isEmpty();
 #endif
     };
 
@@ -17326,6 +17339,12 @@ void WebPageProxy::clearStateForTerminatedProcess(WebProcessProxy& process)
 {
     revokeOutstandingForcedUserActivationsForProcess(process);
 
+#if ENABLE(WRITING_TOOLS)
+    RefPtr frame { m_writingToolsSessionFrame };
+    if (frame && &frame->process() == &process)
+        m_writingToolsSessionFrame = nullptr;
+#endif
+
     m_inspectorController->processDidTerminate(process);
 
 #if ENABLE(SPEECH_SYNTHESIS)
@@ -17592,6 +17611,9 @@ void WebPageProxy::resetState(ResetStateReason resetStateReason)
 {
     m_mainFrame = nullptr;
     m_focusedFrame = nullptr;
+#if ENABLE(WRITING_TOOLS)
+    m_writingToolsSessionFrame = nullptr;
+#endif
 
 #if ENABLE(WEB_AUTHN) && ENABLE(WEBDRIVER_BIDI)
     abortPendingDigitalCredentialWaitHandlers("The page was reset."_s);
@@ -18246,7 +18268,7 @@ WebPageCreationParameters WebPageProxy::creationParameters(WebProcessProxy& proc
 
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
     parameters.linkDecorationFilteringData = LinkDecorationFilteringController::sharedSingleton().cachedListData();
-    parameters.allowedQueryParametersForAdvancedPrivacyProtections = cachedAllowedQueryParametersForAdvancedPrivacyProtections();
+    parameters.allowedQueryParametersForAdvancedPrivacyProtections = AllowedLinkDecorationFilteringController::sharedSingleton().cachedListData();
     parameters.linkComponentHidingData = linkComponentHidingData();
 #endif
 
@@ -18757,6 +18779,11 @@ void WebPageProxy::clearUserMediaPermissionRequestHistory(WebCore::PermissionNam
 void WebPageProxy::showMediaCapturePermissionPrompt(MediaPermissionPromptCustomization&& customization, CompletionHandler<void(MediaPermissionPromptResult&&)>&& completionHandler)
 {
     protect(userMediaPermissionRequestManager())->showMediaCapturePermissionPrompt(WTF::move(customization), WTF::move(completionHandler));
+}
+
+void WebPageProxy::showScreenCapturePermissionPrompt(CompletionHandler<void(std::optional<UserMediaDisplayCapturePromptType>)>&& completionHandler)
+{
+    protect(userMediaPermissionRequestManager())->showScreenCapturePermissionPrompt(WTF::move(completionHandler));
 }
 #endif
 
@@ -22774,32 +22801,36 @@ RefPtr<WebProcessProxy> WebPageProxy::processForSite(const Site& site)
 
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
 
-Vector<LinkDecorationFilteringData>& WebPageProxy::cachedAllowedQueryParametersForAdvancedPrivacyProtections()
-{
-    static NeverDestroyed cachedParameters = [] {
-        return Vector<LinkDecorationFilteringData> { };
-    }();
-    return cachedParameters.get();
-}
-
 void WebPageProxy::updateAllowedQueryParametersForAdvancedPrivacyProtectionsIfNeeded()
 {
-    if (!m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections)
+    if (!std::exchange(m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections, false))
+        return;
+
+    // Another page may have populated the list since this page's process was created.
+    auto& controller = AllowedLinkDecorationFilteringController::sharedSingleton();
+    if (!controller.cachedListData().isEmpty()) {
+        sendCachedAllowedQueryParametersForAdvancedPrivacyProtections();
+        return;
+    }
+
+    controller.updateList([weakPage = WeakPtr { *this }] {
+        if (RefPtr page = weakPage)
+            page->sendCachedAllowedQueryParametersForAdvancedPrivacyProtections();
+    });
+}
+
+void WebPageProxy::sendCachedAllowedQueryParametersForAdvancedPrivacyProtections()
+{
+    if (!hasRunningProcess())
+        return;
+
+    auto& data = AllowedLinkDecorationFilteringController::sharedSingleton().cachedListData();
+    if (data.isEmpty())
         return;
 
     m_shouldUpdateAllowedQueryParametersForAdvancedPrivacyProtections = false;
-
-    if (!cachedAllowedQueryParametersForAdvancedPrivacyProtections().isEmpty())
-        return;
-
-    requestLinkDecorationFilteringData([weakPage = WeakPtr { *this }](auto&& data) mutable {
-        if (cachedAllowedQueryParametersForAdvancedPrivacyProtections().isEmpty()) {
-            cachedAllowedQueryParametersForAdvancedPrivacyProtections() = WTF::move(data);
-            cachedAllowedQueryParametersForAdvancedPrivacyProtections().shrinkToFit();
-        }
-
-        if (RefPtr page = weakPage.get(); page && page->hasRunningProcess())
-            page->send(Messages::WebPage::SetAllowedQueryParametersForAdvancedPrivacyProtections(cachedAllowedQueryParametersForAdvancedPrivacyProtections()));
+    forEachWebContentProcess([&](auto& process, auto pageID) {
+        process.send(Messages::WebPage::SetAllowedQueryParametersForAdvancedPrivacyProtections(data), pageID);
     });
 }
 
@@ -23310,6 +23341,12 @@ INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME(WebPage::PerformActionOnElements);
 INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME(WebPage::DidConcludeDrop);
 #endif
 #endif
+#if ENABLE(WRITING_TOOLS)
+INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME(WebPage::DidBeginWritingToolsSession);
+INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME(WebPage::ProofreadingSessionDidUpdateStateForSuggestion);
+INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME(WebPage::DidEndWritingToolsSession);
+INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME(WebPage::WritingToolsSessionDidReceiveAction);
+#endif
 #undef INSTANTIATE_SEND_TO_PROCESS_CONTAINING_FRAME
 
 #define INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATION_ID(message) \
@@ -23346,6 +23383,17 @@ INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME_WITHOUT_DESTINATIO
 #define INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(message) \
     template std::optional<IPC::AsyncReplyID> WebPageProxy::sendWithAsyncReplyToProcessContainingFrame<Messages::message, ReplyWithConnection<Messages::message>>(std::optional<WebCore::FrameIdentifier>, Messages::message&&, ReplyWithConnection<Messages::message>&&, OptionSet<IPC::SendOption>)
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::NavigateServiceWorkerClient);
+#if ENABLE(WRITING_TOOLS)
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::WillBeginWritingToolsSession);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::ProofreadingSessionDidReceiveSuggestions);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::WillEndWritingToolsSession);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::CompositionSessionDidReceiveTextWithReplacementRange);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::ProofreadingSessionSuggestionTextRectsInRootViewCoordinates);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::UpdateTextVisibilityForActiveWritingToolsSession);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::TextPreviewDataForActiveWritingToolsSession);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::DecorateTextReplacementsForActiveWritingToolsSession);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::SetSelectionForActiveWritingToolsSession);
+#endif
 #if ENABLE(TWO_PHASE_CLICKS)
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(WebPage::CommitPotentialTap);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(WebPage::PotentialTapAtPosition);
@@ -23363,7 +23411,6 @@ INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(We
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::RequestEvasionRectsAboveSelection);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(WebPage::TapHighlightAtPosition);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(WebPage::ShouldDismissKeyboardAfterTapAtPoint);
-INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::UpdateSelectionWithTouches);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_WITH_CONNECTION_TO_PROCESS_CONTAINING_FRAME(WebPage::SelectWithTwoTouches);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::ApplyAutocorrection);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::DrawToImage);
@@ -23393,6 +23440,7 @@ INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::UserMedia
 #if PLATFORM(COCOA)
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::UpdateSelectionWithExtentPoint);
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::UpdateSelectionWithExtentPointAndBoundary);
+INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::UpdateSelectionWithTouches);
 #endif
 #if ENABLE(APP_HIGHLIGHTS)
 INSTANTIATE_SEND_WITH_ASYNC_REPLY_TO_PROCESS_CONTAINING_FRAME(WebPage::CreateAppHighlightInSelectedRange);

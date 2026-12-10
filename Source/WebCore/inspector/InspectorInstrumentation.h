@@ -131,6 +131,7 @@ struct WebSocketFrame;
 class InspectorInstrumentation {
 public:
     static void didClearWindowObjectInWorld(LocalFrame&, DOMWrapperWorld&);
+    static void willDestroyJSWindowProxy(LocalFrame&, JSC::JSGlobalObject&);
     static bool isDebuggerPaused(LocalFrame*);
 
     static int identifierForNode(Node&);
@@ -203,6 +204,7 @@ public:
     static void willLayout(LocalFrame&);
     static void didLayout(LocalFrame&, const RenderElement&, const Vector<FloatQuad>&);
     static void didScroll(Page&);
+    static void didScroll(LocalFrame&);
     static void willComposite(LocalFrame&);
     static void didComposite(LocalFrame&);
     static void willPaint(RenderObject&);
@@ -386,6 +388,7 @@ public:
 
 private:
     static void didClearWindowObjectInWorldImpl(InstrumentingAgents&, LocalFrame&, DOMWrapperWorld&);
+    static void willDestroyJSWindowProxyImpl(InstrumentingAgents&, LocalFrame&, JSC::JSGlobalObject&);
     static bool isDebuggerPausedImpl(InstrumentingAgents&);
 
     static int identifierForNodeImpl(InstrumentingAgents&, Node&);
@@ -617,6 +620,12 @@ inline void InspectorInstrumentation::didClearWindowObjectInWorld(LocalFrame& fr
 {
     FAST_RETURN_IF_NO_FRONTENDS(void());
     didClearWindowObjectInWorldImpl(protect(instrumentingAgents(frame)), frame, world);
+}
+
+inline void InspectorInstrumentation::willDestroyJSWindowProxy(LocalFrame& frame, JSC::JSGlobalObject& globalObject)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(void());
+    willDestroyJSWindowProxyImpl(protect(instrumentingAgents(frame)), frame, globalObject);
 }
 
 inline bool InspectorInstrumentation::isDebuggerPaused(LocalFrame* frame)
@@ -1072,6 +1081,12 @@ inline void InspectorInstrumentation::didScroll(Page& page)
 {
     FAST_RETURN_IF_NO_FRONTENDS(void());
     didScrollImpl(protect(instrumentingAgents(page)));
+}
+
+inline void InspectorInstrumentation::didScroll(LocalFrame& frame)
+{
+    FAST_RETURN_IF_NO_FRONTENDS(void());
+    didScrollImpl(protect(instrumentingAgents(frame)));
 }
 
 inline void InspectorInstrumentation::willComposite(LocalFrame& frame)

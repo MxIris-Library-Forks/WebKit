@@ -2467,6 +2467,10 @@ class DetermineLabelOwner(buildstep.BuildStep, GitHubMixin, AddToLogMixin):
 
         owner = None
         label = builder_name.lower()
+        # events.py sends pull requests for feature branches that are labeled for merge-queue to Unsafe-Merge-Queue.
+        if label == GitHub.UNSAFE_MERGE_QUEUE_LABEL and is_feature_branch(self.getProperty('github.base.ref', DEFAULT_BRANCH)) \
+                and not any(event['label']['name'] == label for event in label_events):
+            label = GitHub.MERGE_QUEUE_LABEL
         for event in reversed(label_events):
             if event['label']['name'] == label:
                 owner = event['actor']['login']
@@ -3463,6 +3467,8 @@ class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin, ChangedFilesMixin)
     filter_command = ['perl', 'Tools/Scripts/filter-build-webkit', '-logfile', 'build-log.txt']
     VALID_ADDITIONAL_ARGUMENTS_LIST = ['--cmake']  # If additionalArguments is added to config.json for CompileWebKit step, it should be added here as well.
     APPLE_PLATFORMS = ('mac', 'ios', 'visionos', 'tvos', 'watchos')
+    CMAKE_C_FAMILY_COMPILERS = (('C', 'clang'), ('ASM', 'clang'), ('CXX', 'clang++'), ('OBJC', 'clang'), ('OBJCXX', 'clang++'))
+    SWIFT_ORG_TOOLCHAIN_FILES = ('Tools/CISupport/swift-toolchain-version', 'Tools/CISupport/install-swift-org-toolchain')
     MAX_ERROR_LINES = 1000
 
     def __init__(self, skipUpload=False, **kwargs):
@@ -3509,6 +3515,12 @@ class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin, ChangedFilesMixin)
                     cmake_args += [f'-DCMAKE_{lang}_FLAGS=-gline-tables-only' for lang in ('C', 'CXX', 'OBJC', 'OBJCXX')]
                 if deployment_target and platform == 'mac':
                     cmake_args += [f'-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment_target}']
+                swift_toolchain_identifier = self.getProperty('swift_toolchain_identifier')
+                if swift_toolchain_identifier:
+                    self.env = {**self.env, 'TOOLCHAINS': swift_toolchain_identifier}
+                    # TOOLCHAINS also makes xcrun pick the swift.org toolchain's clang, but WebKit needs Apple's.
+                    xcode_toolchain = self.getProperty('xcode_toolchain')
+                    cmake_args += [quote(f'-DCMAKE_{language}_COMPILER={xcode_toolchain}/usr/bin/{compiler}') for language, compiler in self.CMAKE_C_FAMILY_COMPILERS]
                 if cmake_args:
                     build_command += [f'--cmakeargs="{" ".join(cmake_args)}"']
             else:
@@ -3575,7 +3587,10 @@ class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin, ChangedFilesMixin)
     def evaluateCommand(self, cmd):
         steps_to_add = self.follow_up_steps()
 
-        if cmd.didFail():
+        if cmd.didFail() and self.changes_swift_org_toolchain():
+            # Building without the change would use the toolchain it installed, so the failure is the change's.
+            steps_to_add.append(AnalyzeCompileWebKitResults())
+        elif cmd.didFail():
             steps_to_add += [RevertAppliedChanges(), CleanWorkingDirectory(), ValidateChange(verifyPRClosed=False, addURLs=False)]
             platform = self.getProperty('platform')
             if platform == 'wpe':
@@ -3620,6 +3635,10 @@ class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin, ChangedFilesMixin)
         self.build.addStepsAfterCurrentStep(steps_to_add)
 
         return super().evaluateCommand(cmd)
+
+    def changes_swift_org_toolchain(self):
+        changed_files = (self._get_changed_files() or b'').decode('utf-8').splitlines()
+        return any(line[len('+++ '):] in self.SWIFT_ORG_TOOLCHAIN_FILES for line in changed_files if line.startswith(('+++ ', '--- ')))
 
     def getResultSummary(self):
         if self.results == FAILURE:
@@ -7461,8 +7480,16 @@ class RunAPITestsParallelSafety(RunAPITests):
 
         if rc == FAILURE:
             failures = yield self.parse_and_set_failures()
-            if failures:
-                self.report_tests_unsafe_in_parallel(sorted(failures))
+            unsafe_tests = sorted(set(failures).intersection(modified_tests))
+            background_failures = sorted(set(failures).difference(modified_tests))
+            if background_failures:
+                yield self._addToLog('background-failures', f"Ignoring {len(background_failures)} failure(s) in tests that only ran as background load: {', '.join(background_failures)}\n")
+            if unsafe_tests:
+                self.failedTestCount = len(unsafe_tests)
+                self.report_tests_unsafe_in_parallel(unsafe_tests)
+            elif failures:
+                self.failedTestCount = len(background_failures)
+                rc = WARNINGS
 
         if SHOULD_FILTER_LOGS is True:
             self.steps_to_add += [
@@ -7509,6 +7536,8 @@ class RunAPITestsParallelSafety(RunAPITests):
         modified_tests = self.getProperty('modified_api_tests', [])
         if self.results == SUCCESS:
             return {'step': f'Passed parallel safety for {len(modified_tests)} test(s)'}
+        if self.results == WARNINGS:
+            return {'step': f'Passed parallel safety for {len(modified_tests)} test(s), ignored {self.failedTestCount} background failure(s)'}
 
         if self.failedTestCount:
             self.failedTestPluralSuffix = '' if self.failedTestCount == 1 else 's'
@@ -8792,6 +8821,9 @@ class Canonicalize(steps.ShellSequence, ShellMixin, AddToLogMixin):
             if head_ref:
                 commands += [['git', 'branch', '-f', base_ref, head_ref]]
             commands += [['git', 'checkout', '--progress', base_ref]]
+            # Otherwise git-webkit canonicalize may name the identifier after the pull request branch.
+            if head_ref and head_ref != base_ref:
+                commands += [['git', 'branch', '-D', head_ref]]
         commands.append(['python3', 'Tools/Scripts/git-webkit', 'canonicalize', '-n', str(self.number_commits_to_canonicalize())])
 
         committer = (self.getProperty('owners', []) or [''])[0]

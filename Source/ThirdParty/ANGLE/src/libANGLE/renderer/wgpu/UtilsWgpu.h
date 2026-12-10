@@ -31,6 +31,8 @@ enum class WgpuPipelineOp : uint8_t
 {
     ImageCopy,
     ColorBlit,
+    DepthBlit,
+    StencilBlit,
 };
 
 struct CopyVertex
@@ -39,12 +41,33 @@ struct CopyVertex
     float texCoord[2];
 };
 
+// The vertices of a blit carry the mapping from destination pixels to source texels, which the
+// fragment shader applies to its position, so that the source coordinate of each pixel center is
+// not interpolated. The source coordinate of the center of destination texel dstOrigin + m is
+// texOffset + m * texScale. The source texel is computed with the exact integer mapping in
+// |nearest| where it has one, see BlitAxis.
+struct BlitVertex
+{
+    float position[2];
+    float texScale[2];
+    float texOffset[2];
+    // (q0.x, q0.y, a.x, a.y), (r0.x, r0.y, b.x, b.y), (d.x, d.y, srcBase.x, srcBase.y),
+    // (srcSign.x, srcSign.y, dstOrigin.x, dstOrigin.y), where dstOrigin is dstBegin. r0, b and d
+    // are unsigned.
+    int32_t nearest[4][4];
+};
+
 struct CopyKey
 {
     GLenum srcComponentType;
     angle::FormatID dstActualFormatID;
     WgpuPipelineOp op;
     bool dstIntentedFormatHasAlphaBits;
+    // Whether the intended format of the destination is a luminance or alpha format, and whether
+    // it has luminance. Their red, green and blue components are its luminance, or 0 without
+    // luminance.
+    bool dstIntendedFormatIsLUMA;
+    bool dstIntendedFormatHasLuminanceBits;
     bool premultiplyAlpha;
     bool unmultiplyAlpha;
     bool srcFlipY;
@@ -53,9 +76,11 @@ struct CopyKey
     bool operator<(const CopyKey &other) const
     {
         return std::tie(op, srcComponentType, dstActualFormatID, dstIntentedFormatHasAlphaBits,
+                        dstIntendedFormatIsLUMA, dstIntendedFormatHasLuminanceBits,
                         premultiplyAlpha, unmultiplyAlpha, srcFlipY, dstFlipY) <
                std::tie(other.op, other.srcComponentType, other.dstActualFormatID,
-                        other.dstIntentedFormatHasAlphaBits, other.premultiplyAlpha,
+                        other.dstIntentedFormatHasAlphaBits, other.dstIntendedFormatIsLUMA,
+                        other.dstIntendedFormatHasLuminanceBits, other.premultiplyAlpha,
                         other.unmultiplyAlpha, other.srcFlipY, other.dstFlipY);
     }
 };
@@ -69,14 +94,15 @@ struct ClearPipelineKey
     bool clearDepth   = false;
     bool clearStencil = false;
     std::optional<uint32_t> stencilWriteMask;
+    uint32_t sampleCount = 1;
 
     bool operator<(const ClearPipelineKey &other) const
     {
         return std::tie(actualColorFormats, intendedColorFormatHasAlphaBits, depthStencilFormat,
-                        colorMasks, clearDepth, clearStencil, stencilWriteMask) <
+                        colorMasks, clearDepth, clearStencil, stencilWriteMask, sampleCount) <
                std::tie(other.actualColorFormats, other.intendedColorFormatHasAlphaBits,
                         other.depthStencilFormat, other.colorMasks, other.clearDepth,
-                        other.clearStencil, other.stencilWriteMask);
+                        other.clearStencil, other.stencilWriteMask, other.sampleCount);
     }
 };
 
@@ -84,17 +110,27 @@ struct BlitKey
 {
     WgpuPipelineOp op;
     GLenum srcComponentType;
+    // Whether the source format can't be sampled with a filtering sampler, so that the shader
+    // filters.
+    bool srcUnfilterable;
     angle::FormatID dstActualFormatID;
     uint32_t srcSamples;
+    bool srcIntendedFormatHasAlphaBits;
     bool dstIntentedFormatHasAlphaBits;
     GLenum filter;
+    // For stencil blits, the stencil bit that the pipeline writes, or 0xFF for the pipeline that
+    // sets the stencil to 0.
+    uint8_t stencilWriteMask;
 
     bool operator<(const BlitKey &other) const
     {
-        return std::tie(op, srcComponentType, dstActualFormatID, srcSamples,
-                        dstIntentedFormatHasAlphaBits, filter) <
-               std::tie(other.op, other.srcComponentType, other.dstActualFormatID, other.srcSamples,
-                        other.dstIntentedFormatHasAlphaBits, other.filter);
+        return std::tie(op, srcComponentType, srcUnfilterable, dstActualFormatID, srcSamples,
+                        srcIntendedFormatHasAlphaBits, dstIntentedFormatHasAlphaBits, filter,
+                        stencilWriteMask) <
+               std::tie(other.op, other.srcComponentType, other.srcUnfilterable,
+                        other.dstActualFormatID, other.srcSamples,
+                        other.srcIntendedFormatHasAlphaBits, other.dstIntentedFormatHasAlphaBits,
+                        other.filter, other.stencilWriteMask);
     }
 };
 
@@ -152,15 +188,33 @@ class UtilsWgpu : angle::NonCopyable
                             angle::FormatID dstActualFormatID,
                             const gl::Rectangle *scissor);
 
-    // Blits a color image by sampling it in a draw.
+    // Blits a color image by sampling it in a draw. The draw converts between the formats.
     angle::Result blitColor(ContextWgpu *context,
                             const BlitParams &params,
                             const webgpu::TextureViewHandle &src,
                             uint32_t srcSamples,
-                            const angle::Format &srcFormat,
+                            angle::FormatID srcIntendedFormatID,
+                            angle::FormatID srcActualFormatID,
                             const webgpu::TextureViewHandle &dst,
                             angle::FormatID dstIntendedFormatID,
                             angle::FormatID dstActualFormatID);
+
+    // Blits depth, stencil or both by sampling them in draws. A null source view means that the
+    // aspect is not blitted. dst is a view of all the aspects of the destination. A multisampled
+    // source resolves to its first sample.
+    angle::Result blitDepthStencil(ContextWgpu *context,
+                                   const BlitParams &params,
+                                   const webgpu::TextureViewHandle &srcDepth,
+                                   const webgpu::TextureViewHandle &srcStencil,
+                                   uint32_t srcSamples,
+                                   const webgpu::TextureViewHandle &dst,
+                                   angle::FormatID dstActualFormatID);
+
+    // Resolves the multisampled view src into the single-sampled view dst, of the same size and
+    // format, at the end of a render pass.
+    angle::Result resolveColor(ContextWgpu *context,
+                               const webgpu::TextureViewHandle &src,
+                               const webgpu::TextureViewHandle &dst);
 
     angle::Result clear(ContextWgpu *context, ClearParams params);
 
@@ -185,10 +239,14 @@ class UtilsWgpu : angle::NonCopyable
                                    const ClearPipelineKey &key,
                                    const CachedPipeline **cachedPipelineOut);
 
+    // A dstFormatID of NONE means no color target. The vertices are CopyVertex, or BlitVertex with
+    // blitVertexLayout.
     angle::Result createPipeline(ContextWgpu *context,
                                  angle::FormatID dstFormatID,
+                                 const WGPUDepthStencilState *depthStencilState,
                                  const webgpu::ShaderModuleHandle &shader,
                                  webgpu::BindGroupLayoutHandle bindGroupLayout,
+                                 bool blitVertexLayout,
                                  CachedPipeline *cachedPipelineOut);
 
     // This method is intended for copying and blitting operations that use a simple quad

@@ -126,6 +126,7 @@
 		4628C0952E9D026A00462A50 /* AbstractCanMakeCheckedPtr.h in Headers */ = {isa = PBXBuildFile; fileRef = 4628C0942E9D026A00462A50 /* AbstractCanMakeCheckedPtr.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		4C7D2A1E2F00000000DA0002 /* DarwinExtras.h in Headers */ = {isa = PBXBuildFile; fileRef = 4C7D2A1E2F00000000DA0001 /* DarwinExtras.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		46335BED2E778B1300860373 /* DispatchExtras.h in Headers */ = {isa = PBXBuildFile; fileRef = 46335BEC2E778B1300860373 /* DispatchExtras.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		E1E5F14C051BE6CAA407F439 /* MachOExtras.h in Headers */ = {isa = PBXBuildFile; fileRef = 10C7A6B8408D47C60F6E55FD /* MachOExtras.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		46335BEE2E778B1300860374 /* DispatchOSObject.h in Headers */ = {isa = PBXBuildFile; fileRef = 46335BED2E778B1300860374 /* DispatchOSObject.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		46335BEF2E778B1300860375 /* NetworkOSObject.h in Headers */ = {isa = PBXBuildFile; fileRef = 46335BEE2E778B1300860375 /* NetworkOSObject.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		463CCFBC2B251D77009AB04E /* SingleThreadIntegralWrapper.h in Headers */ = {isa = PBXBuildFile; fileRef = 463CCFBB2B251D77009AB04E /* SingleThreadIntegralWrapper.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -318,6 +319,7 @@
 		CDD4AC792D9C309A00D11414 /* UTF8CStringView.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CDD4AC772D9C309A00D11414 /* UTF8CStringView.cpp */; };
 		CDD4AC7A2D9C309A00D11414 /* UTF8CStringView.h in Headers */ = {isa = PBXBuildFile; fileRef = CDD4AC782D9C309A00D11414 /* UTF8CStringView.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		CEA072AA236FFBF70018839C /* CrashReporter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEA072A9236FFBF70018839C /* CrashReporter.cpp */; };
+		D1CC7DD48D6AA5472050D09D /* Isolated.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1619C006399C2417A1F81E1 /* Isolated.swift */; };
 		D6135B2E2EE4BCE0002B5F19 /* RangeAdaptors.h in Headers */ = {isa = PBXBuildFile; fileRef = D6135B2D2EE4BCE0002B5F19 /* RangeAdaptors.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		D6D24AAE2FE09A8E0091CCF2 /* FormattedLogging.h in Headers */ = {isa = PBXBuildFile; fileRef = D6D24AAD2FE09A860091CCF2 /* FormattedLogging.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		DCEE22011CEA7551000C2396 /* BlockObjCExceptions.mm in Sources */ = {isa = PBXBuildFile; fileRef = DCEE21FD1CEA7551000C2396 /* BlockObjCExceptions.mm */; };
@@ -636,6 +638,7 @@
 		DD4901EA27B4748A00D7E50D /* WindowsExtras.h in Headers */ = {isa = PBXBuildFile; fileRef = DD4901E327B4748A00D7E50D /* WindowsExtras.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		DD4901EB27B4748A00D7E50D /* ParallelJobsOpenMP.h in Headers */ = {isa = PBXBuildFile; fileRef = DD4901E427B4748A00D7E50D /* ParallelJobsOpenMP.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		DD5697C72DC0511900050321 /* generate-platform-args in Headers */ = {isa = PBXBuildFile; fileRef = DD9C67FB2D70243000D4BEC7 /* generate-platform-args */; settings = {ATTRIBUTES = (Private, ); }; };
+		4A5C7E422FE1A00100C0FFEE /* generate-swift-availability-macros in Headers */ = {isa = PBXBuildFile; fileRef = 4A5C7E412FE1A00100C0FFEE /* generate-swift-availability-macros */; settings = {ATTRIBUTES = (Private, ); }; };
 		DD725ECA2D8A443E00E72544 /* audit-spi-if-needed.sh in Headers */ = {isa = PBXBuildFile; fileRef = DD725EC92D8A442900E72544 /* audit-spi-if-needed.sh */; settings = {ATTRIBUTES = (Private, ); }; };
 		DDA35E4A29CA9B68006C1018 /* PlatformEnablePlayStation.h in Headers */ = {isa = PBXBuildFile; fileRef = DD4901E127B4748A00D7E50D /* PlatformEnablePlayStation.h */; };
 		DDE7455F2F731DBA008013AB /* generate-unified-source-bundles.py in Headers */ = {isa = PBXBuildFile; fileRef = DDE7455D2F731D80008013AB /* generate-unified-source-bundles.py */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -1411,6 +1414,7 @@
 		4628C0942E9D026A00462A50 /* AbstractCanMakeCheckedPtr.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AbstractCanMakeCheckedPtr.h; sourceTree = "<group>"; };
 		4C7D2A1E2F00000000DA0001 /* DarwinExtras.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DarwinExtras.h; sourceTree = "<group>"; };
 		46335BEC2E778B1300860373 /* DispatchExtras.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DispatchExtras.h; sourceTree = "<group>"; };
+		10C7A6B8408D47C60F6E55FD /* MachOExtras.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MachOExtras.h; sourceTree = "<group>"; };
 		46335BED2E778B1300860374 /* DispatchOSObject.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DispatchOSObject.h; sourceTree = "<group>"; };
 		46335BEE2E778B1300860375 /* NetworkOSObject.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NetworkOSObject.h; sourceTree = "<group>"; };
 		463CCFBB2B251D77009AB04E /* SingleThreadIntegralWrapper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SingleThreadIntegralWrapper.h; sourceTree = "<group>"; };
@@ -1610,6 +1614,7 @@
 		9BE153352671F00F00C7D096 /* WeakHashMap.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WeakHashMap.h; sourceTree = "<group>"; };
 		9BF00134267C4CCF00DCFB3F /* CheckedRef.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CheckedRef.h; sourceTree = "<group>"; };
 		9C67C542589348E285B49699 /* IndexedContainerIterator.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = IndexedContainerIterator.h; sourceTree = "<group>"; };
+		A1619C006399C2417A1F81E1 /* Isolated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Isolated.swift; sourceTree = "<group>"; };
 		A1657D3D2CB46E25003579FC /* RuntimeApplicationChecks.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RuntimeApplicationChecks.h; sourceTree = "<group>"; };
 		A1657D3E2CB46E25003579FC /* RuntimeApplicationChecks.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = RuntimeApplicationChecks.cpp; sourceTree = "<group>"; };
 		A30D412C1F0DE0BA00B71954 /* SoftLinking.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SoftLinking.h; sourceTree = "<group>"; };
@@ -1844,6 +1849,7 @@
 		DD4901ED27B474D900D7E50D /* NullTextBreakIterator.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NullTextBreakIterator.h; sourceTree = "<group>"; };
 		DD725EC92D8A442900E72544 /* audit-spi-if-needed.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "audit-spi-if-needed.sh"; sourceTree = "<group>"; };
 		DD9C67FB2D70243000D4BEC7 /* generate-platform-args */ = {isa = PBXFileReference; explicitFileType = text.script.python; path = "generate-platform-args"; sourceTree = "<group>"; };
+		4A5C7E412FE1A00100C0FFEE /* generate-swift-availability-macros */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "generate-swift-availability-macros"; sourceTree = "<group>"; };
 		DDBF3D852EE23C2400F32872 /* check-ccache-compilation-caching.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "check-ccache-compilation-caching.sh"; sourceTree = "<group>"; };
 		DDD8BAC227B347C400C109E0 /* translit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = translit.h; sourceTree = "<group>"; };
 		DDD8BAC327B347C400C109E0 /* ustdio.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ustdio.h; sourceTree = "<group>"; };
@@ -2287,6 +2293,7 @@
 				46335BED2E778B1300860374 /* DispatchOSObject.h */,
 				6311592428989A55006A9A12 /* LibraryPathDiagnostics.h */,
 				6311592528989A55006A9A12 /* LibraryPathDiagnostics.mm */,
+				10C7A6B8408D47C60F6E55FD /* MachOExtras.h */,
 				46335BEE2E778B1300860375 /* NetworkOSObject.h */,
 				53FC70CE23FB950C005B1990 /* OSLogPrintStream.h */,
 				53FC70CF23FB950C005B1990 /* OSLogPrintStream.mm */,
@@ -2606,6 +2613,7 @@
 				33FD4811265CB38000ABE4F4 /* InterferenceGraph.h */,
 				A4F0F47C2E3056A3001BF35C /* IntervalSet.h */,
 				BCD8F9292F1EDB8B00B42872 /* IsIncreasing.h */,
+				A1619C006399C2417A1F81E1 /* Isolated.swift */,
 				5295B00427920C54006D746A /* IterationStatus.h */,
 				7CDD7FF9186D2A54007433CD /* IteratorRange.h */,
 				7A05093E1FB9DCC500B33FB8 /* JSONValues.cpp */,
@@ -3142,6 +3150,7 @@
 			isa = PBXGroup;
 			children = (
 				DD9C67FB2D70243000D4BEC7 /* generate-platform-args */,
+				4A5C7E412FE1A00100C0FFEE /* generate-swift-availability-macros */,
 				0705994B2EE6497300BF2459 /* modules-verifier */,
 				DD3DCA0027A4E176007E5B61 /* Preferences */,
 				DD725EC92D8A442900E72544 /* audit-spi-if-needed.sh */,
@@ -3720,6 +3729,7 @@
 				FEC26BF3289DBBD300639A59 /* FunctionPtr.h in Headers */,
 				DD3DC94E27A4BF8E007E5B61 /* FunctionTraits.h in Headers */,
 				DD5697C72DC0511900050321 /* generate-platform-args in Headers */,
+				4A5C7E422FE1A00100C0FFEE /* generate-swift-availability-macros in Headers */,
 				07F5EA6F2EE8A7630085B185 /* generate-tapi-filelist.py in Headers */,
 				DDE7455F2F731DBA008013AB /* generate-unified-source-bundles.py in Headers */,
 				07F5EA702EE8A7660085B185 /* GenerateModuleVerifierInputsTask.py in Headers */,
@@ -3802,6 +3812,7 @@
 				DD3DC8EA27A4BF8E007E5B61 /* LoggingHashSet.h in Headers */,
 				DD3DC88827A4BF8E007E5B61 /* LoggingHashTraits.h in Headers */,
 				DD3DC91727A4BF8E007E5B61 /* LogInitialization.h in Headers */,
+				E1E5F14C051BE6CAA407F439 /* MachOExtras.h in Headers */,
 				DD3DC89227A4BF8E007E5B61 /* MachSendRight.h in Headers */,
 				E3BFBA792E05EE9F00A38E4F /* MachSendRightAnnotated.h in Headers */,
 				DDF306E027C08654006A526F /* MachVMSPI.h in Headers */,
@@ -4658,6 +4669,7 @@
 				93B5B44E2213D616004B7AA7 /* HexNumber.cpp in Sources */,
 				E3BE09A724A5854D009DF2B4 /* ICUHelpers.cpp in Sources */,
 				E336674A2722551100259122 /* Int128.cpp in Sources */,
+				D1CC7DD48D6AA5472050D09D /* Isolated.swift in Sources */,
 				7A05093F1FB9DCC500B33FB8 /* JSONValues.cpp in Sources */,
 				C2BCFC401F61D13000C9222C /* Language.cpp in Sources */,
 				C2BCFC421F61D61600C9222C /* LanguageCF.cpp in Sources */,

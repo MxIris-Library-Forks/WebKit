@@ -245,6 +245,7 @@ class PolicyDecision;
 class PrintContext;
 class Range;
 class RegistrableDomain;
+class RemoteFrame;
 class RemoteFrameGeometryTransformer;
 class RenderImage;
 class RenderObject;
@@ -939,7 +940,7 @@ public:
 
     // Updates visible rect state (e.g. windowClipRect and exposedContentRect) in this process using
     // clipping rects from a parent frame process.
-    void updateChildFrameVisibleRectsFromParent(WebCore::Frame& parentCoreFrame);
+    void updateChildFrameVisibleRectsFromParentRemoteFrame(WebCore::RemoteFrame&);
 
     void updateRemoteIntersectionObservers();
 
@@ -1201,6 +1202,7 @@ public:
 
     void selectPositionAtPoint(std::optional<WebCore::FrameIdentifier>, WebCore::IntPoint, bool isInteractingWithFocusedElement, CompletionHandler<void(std::optional<WebCore::RemoteUserInputEventData>)>&&);
     void updateSelectionWithExtentPoint(WebCore::IntPoint, bool isInteractingWithFocusedElement, RespectSelectionAnchor, CompletionHandler<void(bool)>&&);
+    void updateSelectionWithTouches(const WebCore::IntPoint&, SelectionTouch, bool baseIsStart, CompletionHandler<void(const WebCore::IntPoint&, SelectionTouch, OptionSet<SelectionFlags>)>&&);
     void updateSelectionWithExtentPointAndBoundary(WebCore::IntPoint, WebCore::TextGranularity, bool isInteractingWithFocusedElement, TextInteractionSource, SelectionExtentAnchor, CompletionHandler<void(bool)>&&);
     void selectTextWithGranularityAtPoint(std::optional<WebCore::FrameIdentifier>, WebCore::IntPoint, WebCore::TextGranularity, bool isInteractingWithFocusedElement, CompletionHandler<void(std::optional<WebCore::RemoteUserInputEventData>, bool preventedByPage)>&&);
 #endif // PLATFORM(COCOA)
@@ -1262,7 +1264,6 @@ public:
     void blurFocusedElement();
     void requestFocusedElementInformation(CompletionHandler<void(const std::optional<FocusedElementInformation>&)>&&);
     void updateFocusedElementInformation();
-    void updateSelectionWithTouches(const WebCore::IntPoint&, SelectionTouch, bool baseIsStart, CompletionHandler<void(const WebCore::IntPoint&, SelectionTouch, OptionSet<SelectionFlags>)>&&);
     void selectWithTwoTouches(std::optional<WebCore::FrameIdentifier>, const WebCore::IntPoint& from, const WebCore::IntPoint& to, GestureType, GestureRecognizerState, CompletionHandler<void(const WebCore::IntPoint&, GestureType, GestureRecognizerState, OptionSet<SelectionFlags>, std::optional<WebCore::RemoteUserInputEventData>)>&&);
     void extendSelection(WebCore::TextGranularity, CompletionHandler<void()>&&);
     void extendSelectionForReplacement(CompletionHandler<void()>&&);
@@ -2411,6 +2412,7 @@ private:
     void sendEditorStateUpdate();
 
     void getPlatformEditorStateCommon(WebCore::LocalFrame&, EditorState&) const;
+    void clipAndMapSelectionClipRectsForSubframe(WebCore::LocalFrame&, EditorState&) const;
 
     void updateSizeForCSSDefaultViewportUnits();
     void updateSizeForCSSSmallViewportUnits();
@@ -3285,6 +3287,14 @@ private:
     std::optional<WebCore::FloatSize> m_viewportSizeForCSSViewportUnits;
 
     bool m_userIsInteracting { false };
+#if PLATFORM(COCOA)
+    enum class BidiSelectionFlippingState : uint8_t {
+        NotFlipping,
+        FlippingToStart,
+        FlippingToEnd
+    };
+    BidiSelectionFlippingState m_bidiSelectionFlippingState { BidiSelectionFlippingState::NotFlipping };
+#endif
     bool m_hasEverDisplayedContextMenu { false };
 
     enum class UserInteractionFlag : uint8_t {
@@ -3397,12 +3407,6 @@ private:
     enum class SelectionAnchor : bool { Start, End };
     SelectionAnchor m_selectionAnchor { SelectionAnchor::Start };
 
-    enum class BidiSelectionFlippingState : uint8_t {
-        NotFlipping,
-        FlippingToStart,
-        FlippingToEnd
-    };
-    BidiSelectionFlippingState m_bidiSelectionFlippingState { BidiSelectionFlippingState::NotFlipping };
 
     bool m_hasRestoredExposedContentRectAfterDidCommitLoad { false };
     bool m_userHasChangedPageScaleFactor { false };

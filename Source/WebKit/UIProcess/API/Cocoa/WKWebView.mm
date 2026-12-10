@@ -72,6 +72,7 @@
 #import "TextExtractionURLCache.h"
 #import "UIDelegate.h"
 #import "UIKitUtilities.h"
+#import "UserMediaPermissionRequestProxy.h"
 #import "VideoPresentationManagerProxy.h"
 #import "ViewGestureController.h"
 #import "WKAPICast.h"
@@ -2398,7 +2399,7 @@ inline OptionSet<WebKit::FindOptions> toFindOptions(WKFindConfiguration *configu
 {
     THROW_IF_SUSPENDED;
 #if ENABLE(ATTACHMENT_ELEMENT)
-    auto identifier = createVersion4UUIDString();
+    String identifier = createVersion4UUIDString();
     auto attachment = API::Attachment::create(identifier, *_page);
     attachment->setFileWrapperAndUpdateContentType(fileWrapper, contentType);
     _page->insertAttachment(attachment.copyRef(), [attachment, capturedHandler = makeBlockPtr(completionHandler)] {
@@ -2842,10 +2843,11 @@ std::optional<WebCore::JSHandleIdentifier> WebKit::jsHandleIdentifierInFrame(con
         webSession->isForProofreadingReview = WebCore::WritingTools::IsForProofreadingReview::Yes;
 
     Vector<WebCore::JSHandleIdentifier> preservedNodeIdentifiers;
-    if (RefPtr mainFrame = _page->mainFrame()) {
+    RefPtr sessionFrame = _page->focusedOrMainFrame();
+    if (sessionFrame) {
         // FIXME: Remove the suppression once https://github.com/llvm/llvm-project/pull/230818 is deployed (rdar://189710680).
         for (SUPPRESS_UNRETAINED_LOCAL _WKJSHandle *handle in _writingToolsPreservedNodes.get()) {
-            if (auto identifier = WebKit::jsHandleIdentifierInFrame(*mainFrame, handle))
+            if (auto identifier = WebKit::jsHandleIdentifierInFrame(*sessionFrame, handle))
                 preservedNodeIdentifiers.append(WTF::move(*identifier));
         }
     }
@@ -2858,6 +2860,8 @@ std::optional<WebCore::JSHandleIdentifier> WebKit::jsHandleIdentifierInFrame(con
         }
         completion(contexts);
     });
+
+    ASSERT(!webSession || _page->writingToolsSessionFrame() == sessionFrame.get());
 }
 
 - (void)willBeginWritingToolsSession:(WTSession *)session requestContexts:(void (^)(NSArray<WTContext *> *))completion
@@ -5860,7 +5864,7 @@ static void convertAndAddHighlight(Vector<Ref<WebCore::SharedMemory>>& buffers, 
 {
     THROW_IF_SUSPENDED;
 #if ENABLE(ATTACHMENT_ELEMENT)
-    auto identifier = createVersion4UUIDString();
+    String identifier = createVersion4UUIDString();
     auto attachment = API::Attachment::create(identifier, *_page);
     attachment->setFileWrapperAndUpdateContentType(fileWrapper, contentType);
     _page->insertAttachment(attachment.copyRef(), [capturedHandler = makeBlockPtr(completionHandler)] {
@@ -5993,6 +5997,36 @@ static void convertAndAddHighlight(Vector<Ref<WebCore::SharedMemory>>& buffers, 
 #else
     UNUSED_PARAM(configuration);
     completionHandler(adoptNS([[_WKMediaCapturePermissionPromptResult alloc] _initWithOutcome:_WKMediaCapturePermissionPromptOutcomeDismissed chosenAction:nil cameraDeviceID:nil microphoneDeviceID:nil]).get());
+#endif
+}
+
+- (void)_showScreenCapturePermissionPrompt:(void (^)(WKDisplayCapturePermissionDecision))completionHandler
+{
+    THROW_IF_SUSPENDED;
+#if ENABLE(MEDIA_STREAM)
+    protect(*_page)->showScreenCapturePermissionPrompt([completionHandler = makeBlockPtr(completionHandler)](std::optional<WebKit::UserMediaDisplayCapturePromptType> promptType) {
+        completionHandler([&promptType] {
+            if (!promptType)
+                return WKDisplayCapturePermissionDecisionDeny;
+
+            switch (*promptType) {
+            case WebKit::UserMediaDisplayCapturePromptType::Window:
+                return WKDisplayCapturePermissionDecisionWindowPrompt;
+            case WebKit::UserMediaDisplayCapturePromptType::Screen:
+                return WKDisplayCapturePermissionDecisionScreenPrompt;
+            case WebKit::UserMediaDisplayCapturePromptType::WindowOrScreen:
+                return WKDisplayCapturePermissionDecisionWindowOrScreenPrompt;
+            case WebKit::UserMediaDisplayCapturePromptType::UserChoose:
+                return WKDisplayCapturePermissionDecisionUserChoosePrompt;
+            case WebKit::UserMediaDisplayCapturePromptType::Tab:
+                return WKDisplayCapturePermissionDecisionTabPrompt;
+            }
+            ASSERT_NOT_REACHED();
+            return WKDisplayCapturePermissionDecisionDeny;
+        }());
+    });
+#else
+    completionHandler(WKDisplayCapturePermissionDecisionDeny);
 #endif
 }
 

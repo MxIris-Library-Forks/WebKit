@@ -295,80 +295,6 @@ void RenderBox::removeFloatingOrOutOfFlowChildFromBlockLists()
     ASSERT_NOT_REACHED();
 }
 
-void RenderBox::styleWillChange(Style::Difference diff, const Style::ComputedStyle& newStyle)
-{
-    CheckedRef view = this->view();
-    CheckedPtr oldStyle = hasInitializedStyle() ? &style() : nullptr;
-    if (oldStyle) {
-        // The background of the root element or the body element could propagate up to
-        // the canvas. Issue full repaint, when our style changes substantially.
-        if (diff >= Style::DifferenceResult::Repaint && (isDocumentElementRenderer() || isBody())) {
-            view->repaintRootContents();
-            if (Style::hasEntirelyFixedBackground(oldStyle->backgroundLayers()) != Style::hasEntirelyFixedBackground(newStyle.backgroundLayers()))
-                protect(view->compositor())->rootLayerConfigurationChanged();
-        }
-        
-        // When a layout hint happens and an object's position style changes, we have to do a layout
-        // to dirty the render tree using the old position value now.
-        if (diff == Style::DifferenceResult::Layout && parent() && oldStyle->position() != newStyle.position()) {
-            if (!oldStyle->hasOutOfFlowPosition() && newStyle.hasOutOfFlowPosition()) {
-                // We are about to go out of flow. Before that takes place, we need to mark the
-                // current containing block chain for preferred widths recalculation.
-                setNeedsLayoutAndInvalidateContentLogicalWidths();
-                if (CheckedPtr flexContainer = dynamicDowncast<RenderFlexibleBox>(parent()))
-                    flexContainer->flexItemWillBeRemoved(*this);
-                if (isInTopLayerOrBackdrop(style(), element())) {
-                    // Since top layer's containing block is driven by the associated element's state (see Element::isInTopLayerOrBackdrop)
-                    // and this state is set before styleWillChange call, dirtying ancestors starting from _this_ fails to mark the current ancestor chain properly.
-                    protect(parent())->setChildNeedsLayout();
-                }
-            } else
-                scheduleLayout(protect(markContainingBlocksForLayout()));
-            
-            if (oldStyle->position() != PositionType::Static && newStyle.hasOutOfFlowPosition())
-                protect(parent())->setChildNeedsLayout();
-        }
-
-        auto shouldRemoveFromBlockLists = [&] {
-            if (isFloating())
-                return oldStyle->floating() != newStyle.floating() || newStyle.hasOutOfFlowPosition();
-            return isOutOfFlowPositioned() && oldStyle->position() != newStyle.position();
-        };
-        if (shouldRemoveFromBlockLists())
-            removeFloatingOrOutOfFlowChildFromBlockLists();
-    } else if (isBody())
-        view->repaintRootContents();
-
-    bool boxContributesSnapPositions = !newStyle.scrollSnapAlign().isNone();
-    if (boxContributesSnapPositions || (oldStyle && !oldStyle->scrollSnapAlign().isNone())) {
-        if (boxContributesSnapPositions)
-            view->registerBoxWithScrollSnapPositions(*this);
-        else
-            view->unregisterBoxWithScrollSnapPositions(*this);
-    }
-
-    if (newStyle.containerType().hasSizeContainment())
-        view->registerContainerQueryBox(*this);
-    else if (oldStyle && oldStyle->containerType().hasSizeContainment())
-        view->unregisterContainerQueryBox(*this);
-
-    // A pseudo-element is never selected as a query container, so there is nothing to track for it.
-    if (newStyle.containerType().hasScrollState() && nonPseudoElement())
-        view->registerScrollStateQueryBox(*this);
-    else if (oldStyle && oldStyle->containerType().hasScrollState())
-        view->unregisterScrollStateQueryBox(*this);
-
-    if (!newStyle.positionTryFallbacks().isNone() && newStyle.hasOutOfFlowPosition())
-        view->registerPositionTryBox(*this);
-    else if (oldStyle && !oldStyle->positionTryFallbacks().isNone() && oldStyle->hasOutOfFlowPosition())
-        view->unregisterPositionTryBox(*this);
-
-    if (oldStyle && Style::AnchorPositionEvaluator::isAnchorPositioned(newStyle) != Style::AnchorPositionEvaluator::isAnchorPositioned(*oldStyle))
-        view->frameView().clearCachedHasAnchorPositionedViewportConstrainedObjects();
-
-    RenderBoxModelObject::styleWillChange(diff, newStyle);
-}
-
 void RenderBox::invalidateAncestorBackgroundObscurationStatus()
 {
     auto parentToInvalidate = parent();
@@ -487,69 +413,6 @@ void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyl
     if (RenderBlock::hasPercentHeightContainerMap() && firstChild() && oldStyle && oldStyle->writingMode().isHorizontal() != newStyle->writingMode().isHorizontal())
         RenderBlock::clearPercentHeightDescendantsFrom(*this);
 
-    // If our zoom factor changes and we have a defined scrollLeft/Top, we need to adjust that value into the
-    // new zoomed coordinate space.
-    if (hasNonVisibleOverflow() && layer() && oldStyle && oldStyle->usedZoom() != newStyle->usedZoom()) {
-        if (CheckedPtr scrollableArea = layer()->scrollableArea()) {
-            ScrollPosition scrollPosition = scrollableArea->scrollPosition();
-            float zoomScaleFactor = newStyle->usedZoom() / oldStyle->usedZoom();
-            scrollPosition.scale(zoomScaleFactor);
-            scrollableArea->setPostLayoutScrollPosition(scrollPosition);
-        }
-    }
-
-    if (layer() && oldStyle && oldStyle->shouldPlaceVerticalScrollbarOnLeft() != newStyle->shouldPlaceVerticalScrollbarOnLeft()) {
-        if (CheckedPtr scrollableArea = layer()->scrollableArea())
-            scrollableArea->scrollbarsController().scrollbarLayoutDirectionChanged(shouldPlaceVerticalScrollbarOnLeft() ? UserInterfaceLayoutDirection::RTL : UserInterfaceLayoutDirection::LTR);
-    }
-
-    bool isDocElementRenderer = isDocumentElementRenderer();
-
-    if (layer() && oldStyle && oldStyle->scrollbarWidth() != newStyle->scrollbarWidth()) {
-        if (isDocElementRenderer)
-            protect(view().frameView())->scrollbarWidthChanged(Style::toPlatform(newStyle->scrollbarWidth()));
-        else if (CheckedPtr scrollableArea = layer()->scrollableArea())
-            scrollableArea->scrollbarWidthChanged(Style::toPlatform(newStyle->scrollbarWidth()));
-    }
-
-    if (layer() && oldStyle && oldStyle->scrollbarColor() != newStyle->scrollbarColor()) {
-        std::optional<ScrollbarColor> scrollbarColor;
-
-        if (auto value = newStyle->scrollbarColor().tryValue()) {
-            Style::ColorResolver colorResolver { newStyle.get() };
-            scrollbarColor = ScrollbarColor {
-                .thumbColor = colorResolver.colorResolvingCurrentColorApplyingColorFilter(value->thumb),
-                .trackColor = colorResolver.colorResolvingCurrentColorApplyingColorFilter(value->track)
-            };
-        }
-
-        if (isDocElementRenderer)
-            protect(view().frameView())->scrollbarColorDidChange(scrollbarColor);
-        else if (CheckedPtr scrollableArea = layer()->scrollableArea())
-            scrollableArea->scrollbarColorDidChange(scrollbarColor);
-    }
-
-#if ENABLE(DARK_MODE_CSS)
-    if (layer() && oldStyle && oldStyle->colorScheme() != newStyle->colorScheme()) {
-        if (CheckedPtr scrollableArea = layer()->scrollableArea())
-            scrollableArea->invalidateScrollbars();
-    }
-#endif
-
-    // Our opaqueness might have changed without triggering layout.
-    if (diff >= Style::DifferenceResult::Repaint && diff <= Style::DifferenceResult::RepaintLayer)
-        invalidateAncestorBackgroundObscurationStatus();
-
-    bool isBodyRenderer = isBody();
-
-    if (isDocElementRenderer || isBodyRenderer) {
-        CheckedRef view = this->view();
-        protect(view->frameView())->recalculateScrollbarOverlayStyle();
-
-        if (diff != Style::DifferenceResult::Equal)
-            protect(view->compositor())->rootOrBodyStyleChanged(*this, oldStyle);
-    }
-
     if ((oldStyle && !oldStyle->shapeOutside().isNone()) || !style().shapeOutside().isNone())
         updateShapeOutsideInfoAfterStyleChange(newStyle, oldStyle, diff);
     updateGridPositionAfterStyleChange(newStyle, oldStyle);
@@ -572,17 +435,6 @@ void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyl
             containingBlock->setNeedsLayoutAndInvalidateContentLogicalWidths();
         }
     }
-    if (oldStyle && Style::AnchorPositionEvaluator::isAnchorPositioned(*oldStyle)
-        && !Style::AnchorPositionEvaluator::isAnchorPositioned(style())) {
-        // Only out-of-flow code manages these, so if we're changing we need to clear them.
-        // Keep this in sync with willBeDestroyed().
-        protect(layoutContext())->unregisterAnchorScrollAdjusterFor(*this);
-    }
-
-    if ((layer() && diff == Style::DifferenceResult::Layout && hasNonVisibleOverflow())
-        || (oldStyle && oldStyle->isOverflowVisible() != style().isOverflowVisible()))
-        protect(layoutContext())->invalidateAnchorDependenciesForScroller(*this);
-
 #if ENABLE(SPATIAL_PORTAL)
     if (RefPtr element = this->element()) {
         auto oldSpatial = oldStyle ? oldStyle->spatial() : SpatialType::None;
@@ -662,8 +514,7 @@ void RenderBox::updateFromStyle()
 
     setFloating(!isOutOfFlowPositioned() && styleToUse->floating() != Float::None);
 
-    if (computeHasNonVisibleOverflow(*this, styleToUse))
-        setHasNonVisibleOverflow();
+    setHasNonVisibleOverflow(computeHasNonVisibleOverflow(*this, styleToUse));
     setHasTransformRelatedProperty(computeHasTransformRelatedProperty(*this, styleToUse));
     setHasReflection(!styleToUse->boxReflect().isNone());
 }
@@ -1192,7 +1043,7 @@ LayoutRect RenderBox::outlineBoundsForRepaint(const RenderLayerModelObject* repa
     // repaint containers. https://bugs.webkit.org/show_bug.cgi?id=23308
     box.move(view().frameView().layoutContext().layoutDelta());
 
-    return LayoutRect(snapRectToDevicePixels(box, document().deviceScaleFactor()));
+    return LayoutRect(snapRectToDevicePixels(box, documentState().deviceScaleFactor));
 }
 
 int RenderBox::reflectionOffset() const
@@ -2053,7 +1904,7 @@ LayoutRect RenderBox::maskClipRect(const LayoutPoint& paintOffset)
         LayoutRect borderImageRect = borderBoxRect();
         
         // Apply outsets to the border box.
-        borderImageRect.expand(protect(style())->maskBorderOutsets(document().deviceScaleFactor()));
+        borderImageRect.expand(protect(style())->maskBorderOutsets(documentState().deviceScaleFactor));
         return borderImageRect;
     }
 
@@ -2373,7 +2224,7 @@ LayoutUnit RenderBox::perpendicularContainingBlockLogicalHeight() const
         if (!containingBlockStyle->logicalMaxHeight().isNone() && !containingBlockStyle->logicalMaxHeight().isMaxContent())
             return false;
         // Quirks mode percentage walk can make auto-height blocks effectively definite.
-        if (document().inQuirksMode())
+        if (documentState().inQuirksMode())
             return false;
         // Multicol flow threads get their height from the column.
         if (containingBlock->isRenderMultiColumnFlow())
@@ -2451,7 +2302,7 @@ auto RenderBox::computeVisibleRectsUsingPaintOffset(const RepaintRects& rects) c
     auto adjustedRects = rects;
 
     if (hasLayer() && layer()->transform())
-        adjustedRects.transform(*layer()->transform(), document().deviceScaleFactor());
+        adjustedRects.transform(*layer()->transform(), documentState().deviceScaleFactor);
 
     adjustedRects.moveBy(location());
     return RenderBoxModelObject::computeVisibleRectsUsingPaintOffset(adjustedRects);
@@ -3331,7 +3182,7 @@ RenderBox::LogicalExtentComputedValues RenderBox::computeLogicalHeight(LayoutUni
     // height since we don't set a height in RenderView when we're printing. So without this quirk, the 
     // height has nothing to be a percentage of, and it ends up being 0. That is bad.
     auto paginatedContentNeedsBaseHeight = [&] {
-        if (!document().printing() || !computedLogicalHeight.isPercentOrCalculated() || isInline())
+        if (!documentState().printing || !computedLogicalHeight.isPercentOrCalculated() || isInline())
             return false;
         if (isDocumentElementRenderer())
             return true;
@@ -3739,7 +3590,7 @@ bool RenderBox::skipContainingBlockForPercentHeightCalculation(const RenderBox& 
 
     // For quirks mode, we skip most auto-height containing blocks when computing percentages.
     auto shouldSkipContainingBlockInQuirksMode = [&] {
-        ASSERT(document().inQuirksMode());
+        ASSERT(documentState().inQuirksMode());
         if (containingBlock.isRenderTableCell())
             return false;
         if (containingBlock.isOutOfFlowPositioned())
@@ -3758,7 +3609,7 @@ bool RenderBox::skipContainingBlockForPercentHeightCalculation(const RenderBox& 
             return false;
         return true;
     };
-    return document().inQuirksMode() && shouldSkipContainingBlockInQuirksMode();
+    return documentState().inQuirksMode() && shouldSkipContainingBlockInQuirksMode();
 }
 
 NODELETE static bool tableCellShouldHaveZeroInitialSize(const RenderTableCell& tableCell, const RenderBox& child, bool scrollsOverflowY)
@@ -4668,7 +4519,7 @@ LayoutRect RenderBox::applyVisualEffectOverflow(const LayoutRect& borderBox, Enu
 
     // Now compute border-image-outset overflow.
     if (style().hasBorderImageOutsets()) {
-        auto borderOutsets = style().borderImageOutsets(document().deviceScaleFactor());
+        auto borderOutsets = style().borderImageOutsets(documentState().deviceScaleFactor);
         convertOutsetsToOverflowCoordinates(borderOutsets, writingMode());
 
         overflowMinX = std::min(overflowMinX, borderBox.x() - borderOutsets.left());
@@ -4913,7 +4764,7 @@ bool RenderBox::hasUnsplittableScrollingOverflow() const
     // Fragmenting scrollbars is only problematic in interactive media, e.g. multicol on a
     // screen. If we're printing, which is non-interactive media, we should allow objects with
     // non-visible overflow to be paginated as normally.
-    if (document().printing())
+    if (documentState().printing)
         return false;
 
     // We do have overflow. We'll still be willing to paginate as long as the block
@@ -4924,6 +4775,11 @@ bool RenderBox::hasUnsplittableScrollingOverflow() const
     return style().logicalHeight().isSpecified()
         || (style().logicalMaxHeight().isSpecified() && (!style().logicalMaxHeight().isPercentOrCalculated() || percentageLogicalHeightIsResolvable()))
         || (style().logicalMinHeight().isSpecified() && style().logicalMinHeight().isPossiblyPositive() && (!style().logicalMinHeight().isPercentOrCalculated() || percentageLogicalHeightIsResolvable()));
+}
+
+bool RenderBox::stretchesToViewport() const
+{
+    return documentState().inQuirksMode() && style().logicalHeight().isAuto() && !style().logicalHeight().isCalcSize() && !isFloatingOrOutOfFlowPositioned() && (isDocumentElementRenderer() || isBody()) && !shouldComputeLogicalHeightFromAspectRatio() && !isInline();
 }
 
 bool RenderBox::isUnsplittableForPagination() const
@@ -5595,7 +5451,7 @@ bool RenderBox::hasAutoHeightOrContainingBlockWithAutoHeight(UpdatePercentageHei
 
     // We need the containing block to have a definite block-size in order to resolve the block-size of the descendant,
     // except when in quirks mode. Flexboxes follow strict behavior even in quirks mode, though.
-    if (!containingBlock || (document().inQuirksMode() && !containingBlock->isFlexibleBoxIncludingDeprecated()))
+    if (!containingBlock || (documentState().inQuirksMode() && !containingBlock->isFlexibleBoxIncludingDeprecated()))
         return false;
 
     return !containingBlock->hasDefiniteLogicalHeight();

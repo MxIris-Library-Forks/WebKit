@@ -80,12 +80,24 @@ static std::pair<ASCIILiteral, RetainPtr<NSString>> serviceNameAndIdentifier(Pro
         bool useEnhancedSecurity = client && client->shouldEnableEnhancedSecurity();
         if (!hasExtensionsInAppBundle) {
             if (!useCaptivePortal && !useEnhancedSecurity)
+#if PLATFORM(MAC)
+                return { "com.apple.WebKit.WebContent"_s, @"com.apple.WebKit.WebContent.Extension" };
+#else
                 return { "com.apple.WebKit.WebContent"_s, @"com.apple.WebKit.WebContent" };
+#endif
 
             if (useCaptivePortal)
+#if PLATFORM(MAC)
+                return { "com.apple.WebKit.WebContent"_s, @"com.apple.WebKit.WebContent.CaptivePortal.Extension" };
+#else
                 return { "com.apple.WebKit.WebContent"_s, @"com.apple.WebKit.WebContent.CaptivePortal" };
+#endif
 
+#if PLATFORM(MAC)
+            return { "com.apple.WebKit.WebContent"_s, @"com.apple.WebKit.WebContent.EnhancedSecurity.Extension" };
+#else
             return { "com.apple.WebKit.WebContent"_s, @"com.apple.WebKit.WebContent.EnhancedSecurity" };
+#endif
         }
         NSString *webContentAppex = nil;
 
@@ -100,12 +112,20 @@ static std::pair<ASCIILiteral, RetainPtr<NSString>> serviceNameAndIdentifier(Pro
     }
     case ProcessLauncher::ProcessType::Network:
         if (!hasExtensionsInAppBundle)
+#if PLATFORM(MAC)
+            return { "com.apple.WebKit.Networking"_s, @"com.apple.WebKit.Networking.Extension" };
+#else
             return { "com.apple.WebKit.Networking"_s, @"com.apple.WebKit.Networking" };
+#endif
         return { "com.apple.WebKit.Networking"_s, [NSString stringWithFormat:@"%@.NetworkingExtension", [[NSBundle mainBundle] bundleIdentifier]] };
 #if ENABLE(GPU_PROCESS)
     case ProcessLauncher::ProcessType::GPU:
         if (!hasExtensionsInAppBundle)
+#if PLATFORM(MAC)
+            return { "com.apple.WebKit.GPU"_s, @"com.apple.WebKit.GPU.Extension" };
+#else
             return { "com.apple.WebKit.GPU"_s, @"com.apple.WebKit.GPU" };
+#endif
         return { "com.apple.WebKit.GPU"_s, [NSString stringWithFormat:@"%@.GPUExtension", [[NSBundle mainBundle] bundleIdentifier]] };
 #endif
     }
@@ -312,10 +332,12 @@ void ProcessLauncher::finishLaunchingProcess(ASCIILiteral name, int retriesRemai
 
 void ProcessLauncher::tryFinishLaunchingProcess(ASCIILiteral name, Function<void()>&& onFailure)
 {
+#if !USE(EXTENSIONKIT)
     uuid_t uuid;
     uuid_generate(uuid);
 
     xpc_connection_set_oneshot_instance(m_xpcConnection.get(), uuid);
+#endif
 
     // Inherit UI process localization. It can be different from child process default localization:
     // 1. When the application and system frameworks simply have different localized resources available, we should match the application.

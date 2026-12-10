@@ -140,8 +140,8 @@ bool IsWgpuError(WGPUMapAsyncStatus mapAsyncStatus)
 
 bool operator==(const PackedRenderPassColorAttachment &a, const PackedRenderPassColorAttachment &b)
 {
-    return std::tie(a.view, a.depthSlice, a.loadOp, a.storeOp, a.clearValue) ==
-           std::tie(b.view, b.depthSlice, b.loadOp, b.storeOp, b.clearValue);
+    return std::tie(a.view, a.resolveTarget, a.depthSlice, a.loadOp, a.storeOp, a.clearValue) ==
+           std::tie(b.view, b.resolveTarget, b.depthSlice, b.loadOp, b.storeOp, b.clearValue);
 }
 
 bool operator==(const PackedRenderPassDepthStencilAttachment &a,
@@ -196,8 +196,9 @@ bool IsLoadStoreOnlyRenderPass(const PackedRenderPassDescriptor &desc)
 {
     for (const PackedRenderPassColorAttachment &colorAttachment : desc.colorAttachments)
     {
+        // A resolve target is written as the pass ends.
         if (colorAttachment.loadOp != WGPULoadOp_Load ||
-            colorAttachment.storeOp != WGPUStoreOp_Store)
+            colorAttachment.storeOp != WGPUStoreOp_Store || colorAttachment.resolveTarget)
         {
             return false;
         }
@@ -231,7 +232,7 @@ RenderPassEncoderHandle CreateRenderPass(const DawnProcTable *wgpu,
 
         colorAttachment.view          = packedColorAttachment.view.get();
         colorAttachment.depthSlice    = packedColorAttachment.depthSlice;
-        colorAttachment.resolveTarget = nullptr;
+        colorAttachment.resolveTarget = packedColorAttachment.resolveTarget.get();
         colorAttachment.loadOp        = packedColorAttachment.loadOp;
         colorAttachment.storeOp       = packedColorAttachment.storeOp;
         colorAttachment.clearValue    = {
@@ -289,6 +290,10 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
     glExtensions->textureStorageEXT = true;
     glExtensions->rgb8Rgba8OES      = true;
 
+    // Red and red-green textures. WebGPU samples, filters, renders to and blends r8unorm and
+    // rg8unorm, and r16float and rg16float, which GL_OES_texture_half_float adds.
+    glExtensions->textureRgEXT = true;
+
     glExtensions->EGLImageOES                  = true;
     glExtensions->EGLImageExternalOES          = true;
     glExtensions->EGLImageExternalEssl3OES     = true;
@@ -300,9 +305,23 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
     // Depth/stencil extensions
     glExtensions->packedDepthStencilOES = true;
 
+    // Half-float textures and color buffers. WebGPU samples, filters, renders to, blends and
+    // multisamples r16float, rg16float and rgba16float, with which the format table also emulates
+    // RGB16F and the luminance and alpha formats.
+    glExtensions->textureHalfFloatOES     = true;
+    glExtensions->colorBufferHalfFloatEXT = true;
+
     // Blit extensions
     glExtensions->framebufferBlitANGLE = true;
     glExtensions->framebufferBlitNV    = true;
+
+    // Multisampled renderbuffers, which blits resolve.
+    glExtensions->framebufferMultisampleANGLE = true;
+
+    // gl_SampleID, gl_SamplePosition, gl_SampleMaskIn, gl_SampleMask and gl_NumSamples. The WGSL
+    // translator implements them with the sample_index and sample_mask built-ins and the driver
+    // uniforms.
+    glExtensions->sampleVariablesOES = true;
 
     // Framebuffers are flipped with the viewport, the scissor and the driver uniforms, as window
     // surfaces are (FramebufferWgpu::getFlipY()).
@@ -310,6 +329,17 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
 
     // Occlusion queries use WebGPU occlusion query sets.
     glExtensions->occlusionQueryBooleanEXT = true;
+
+    // dFdx(), dFdy() and fwidth() are the derivatives of WGSL, which the WGSL translator flips like
+    // gl_FragCoord.
+    glExtensions->standardDerivativesOES = true;
+
+    // gl_FragDepthEXT is the frag_depth output of WGSL.
+    glExtensions->fragDepthEXT = true;
+
+    // The texture functions with an explicit level of detail or explicit derivatives are
+    // textureSampleLevel() and textureSampleGrad() of WGSL.
+    glExtensions->shaderTextureLodEXT = true;
 
     // Explicit context entry points are supported.
     glExtensions->explicitContextANGLE = true;
@@ -334,7 +364,11 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
     glCaps->minAliasedLineWidth   = 1.0f;
     glCaps->maxAliasedLineWidth   = 1.0f;
 
-    // "descriptor.sampleCount must be either 1 or 4."
+    // "descriptor.sampleCount must be either 1 or 4." The backend supports only 4x multisampling,
+    // and gives it to every required renderbuffer format. In ES 2.0 and 3.0 contexts, the front end
+    // doesn't multisample the integer formats, and the 32-bit float formats aren't renderable, so
+    // no context advertises 4x for the formats that WebGPU can't multisample. ES 3.1 and later
+    // contexts would, which is fine since the backend targets only ES 2.0 and 3.0.
     constexpr uint32_t kMaxSampleCount = 4;
 
     glCaps->maxDrawBuffers         = rx::LimitToInt(limitsWgpu.maxColorAttachments);
@@ -443,7 +477,9 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
     glCaps->maxVaryingVectors        = rx::LimitToInt(limitsWgpu.maxInterStageShaderVariables);
     glCaps->maxCombinedTextureImageUnits =
         rx::LimitToInt(limitsWgpu.maxSamplersPerShaderStage * kShaderStageCount);
-    glCaps->maxCombinedShaderOutputResources = 0;
+    // The fragment shader outputs are the only shader output resources, as there are no images or
+    // shader storage blocks.
+    glCaps->maxCombinedShaderOutputResources = glCaps->maxDrawBuffers;
 
     glCaps->maxUniformLocations                = maxUniformVectors;
     glCaps->maxAtomicCounterBufferBindings     = 0;
@@ -525,6 +561,27 @@ void CopyBufferToBuffer(const DawnProcTable *wgpu,
     RELEASE_ASSERT(src.size() == dst.size());
     wgpu->commandEncoderCopyBufferToBuffer(encoder.get(), src.buffer().get(), src.offset(),
                                            dst.buffer().get(), dst.offset(), src.size());
+}
+
+bool IsResolveSupported(WGPUTextureFormat format)
+{
+    // https://gpuweb.github.io/gpuweb/#texture-format-caps
+    switch (format)
+    {
+        case WGPUTextureFormat_R8Unorm:
+        case WGPUTextureFormat_R16Float:
+        case WGPUTextureFormat_RG8Unorm:
+        case WGPUTextureFormat_RG16Float:
+        case WGPUTextureFormat_RGBA8Unorm:
+        case WGPUTextureFormat_RGBA8UnormSrgb:
+        case WGPUTextureFormat_BGRA8Unorm:
+        case WGPUTextureFormat_BGRA8UnormSrgb:
+        case WGPUTextureFormat_RGB10A2Unorm:
+        case WGPUTextureFormat_RGBA16Float:
+            return true;
+        default:
+            return false;
+    }
 }
 
 ErrorScope::ErrorScope(const DawnProcTable *procTable,

@@ -37,6 +37,7 @@ class ImageQualityController;
 class RenderImage;
 class RenderLayerCompositor;
 class RenderLayoutState;
+class RenderTreeUpdater;
 class RenderCounter;
 
 namespace Layout {
@@ -47,8 +48,9 @@ class LayoutState;
 class RenderView final : public RenderBlockFlow {
     WTF_MAKE_TZONE_ALLOCATED(RenderView);
     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(RenderView);
+    friend class RenderTreeUpdater;
 public:
-    RenderView(Document&, UniqueRef<Style::ComputedStyle>&&);
+    RenderView(Document&, UniqueRef<Style::ComputedStyle>&&, const RenderTreeDocumentState&);
     virtual ~RenderView();
 
     ASCIILiteral renderName() const override { return "RenderView"_s; }
@@ -78,7 +80,8 @@ public:
     Layout::InitialContainingBlock& initialContainingBlock() LIFETIME_BOUND { return m_initialContainingBlock.get(); }
     const Layout::InitialContainingBlock& initialContainingBlock() const LIFETIME_BOUND { return m_initialContainingBlock.get(); }
     Layout::LayoutState& layoutState() LIFETIME_BOUND { return m_layoutState; }
-    void updateQuirksMode();
+
+    const RenderTreeDocumentState& documentState() const LIFETIME_BOUND { return m_documentState; }
 
     bool needsRepaintHackAfterCompositingLayerUpdateForDebugOverlaysOnly() const { return m_needsRepaintHackAfterCompositingLayerUpdateForDebugOverlaysOnly; };
     void setNeedsRepaintHackAfterCompositingLayerUpdateForDebugOverlaysOnly(bool value = true) { m_needsRepaintHackAfterCompositingLayerUpdateForDebugOverlaysOnly = value; }
@@ -117,7 +120,6 @@ public:
 
     RenderSelection& selection() LIFETIME_BOUND { return m_selection; }
 
-    NODELETE bool printing() const;
 
     Vector<FloatRect> localBorderBoxRects() const final;
     void absoluteQuads(Vector<FloatQuad>&, bool* wasFixed) const override;
@@ -241,6 +243,8 @@ protected:
     void willBeDestroyed() override;
 
 private:
+    void setDocumentState(const RenderTreeDocumentState&);
+
     void styleDidChange(Style::Difference, const Style::ComputedStyle* oldStyle) override;
 
     void mapLocalToContainer(const RenderLayerModelObject* repaintContainer, TransformState&, OptionSet<MapCoordinatesMode>, bool* wasFixed) const override;
@@ -292,6 +296,7 @@ private:
     unsigned m_renderersWithPixelMovingFilterCount { 0 };
     unsigned m_renderersWithCounterNodesCount { 0 };
     bool m_needsRepaintHackAfterCompositingLayerUpdateForDebugOverlaysOnly { false };
+    RenderTreeDocumentState m_documentState;
     bool m_needsEventRegionUpdateForNonCompositedFrame { false };
 
     TextAutosizingState m_textAutosizingState { TextAutosizingState::Normal };

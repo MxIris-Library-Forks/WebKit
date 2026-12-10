@@ -437,6 +437,27 @@ selectors = [
 ]
 requires = ["ENABLE_BLOCKING_OF_WEBCONTENT_FILE_WRITE"]
 
+# Used to show Office, iWork and RTF documents inline as web content by
+# converting them to HTML. There is no public API for this conversion;
+# rdar://192956280 requests that QLPreviewConverter become API.
+[[temporary-usage]]
+request = "rdar://192956280"
+cleanup = "rdar://192956366"
+classes = ["QLPreviewConverter"]
+selectors = [
+    { name = "finishConverting", class = "?" },
+    { name = "finishedAppendingData", class = "?" },
+    { name = "initWithConnection:delegate:response:options:", class = "?" },
+    { name = "previewFileName", class = "?" },
+    { name = "previewResponse", class = "?" },
+    { name = "previewUTI", class = "?" },
+    { name = "safeRequestForRequest:", class = "?" },
+]
+symbols = [
+    "QLPreviewGetSupportedMIMETypes",
+    "QLTypeCopyBestMimeTypeForFileNameAndMimeType",
+]
+
 [[not-web-essential]]
 # This is not really a permanent exception request; it's a bug to change
 # audit-spi to stop tracking WebPrivacy as SPI and instead treat it as a
@@ -658,6 +679,21 @@ symbols = [
     "CGIOSurfaceContextGetSurface",
 ]
 requires = ["ASSERT_ENABLED"]
+
+# These SPIs are temporarily being used to prevent file system writes during preview generation.
+# They can be removed once rdar://115494040 is fixed.
+[[temporary-usage]]
+request = "rdar://115494040"
+cleanup = "rdar://194538329"
+classes = ["TSPTemporaryDataStorage", "TSAPdfRenderingExporterDelegate", "TPRenderingExporter"]
+selectors = [
+    { name = "newCGContextForURL:", class = "?" },
+    { name = "newCGImageSource", class = "?" },
+    { name = "preparePage:", class = "?" },
+    { name = "boundsRect", class = "?" },
+    { name = "outputPageList", class = "?" },
+]
+requires = ["ENABLE_BLOCKING_OF_WEBCONTENT_FILE_WRITE"]
 
 # CommonCrypto functions that have public equivalents in CryptoKit.
 [[equivalent-api]]
@@ -950,7 +986,9 @@ symbols = [
     "MGGetSInt32Answer",
 ]
 
-# Use of CoreGraphics and CoreAnimation for WebKit's rendering and compositing.
+# Use of CoreGraphics and CoreAnimation for WebKit's rendering and compositing:
+# recording text drawing into display lists, IOSurface-backed contexts, graphics
+# state bookkeeping, partial repaints, drawing-style fast paths and native look.
 # Other browser engines can provide their own renderer and compositor
 # implementations.
 [[not-web-essential]]
@@ -962,7 +1000,137 @@ selectors = [
 ]
 symbols = [
     "CAIOSurfaceCreate",
+    "CGContextCreateWithDelegate",
+    "CGContextDelegateCreate",
+    "CGContextDelegateGetInfo",
+    "CGContextDelegateSetCallback",
+    "CGContextGetBaseCTM",
+    "CGContextGetFillColorAsColor",
+    "CGContextGetFontAntialiasingStyle",
+    "CGContextGetShouldAntialias",
+    "CGContextGetStrokeColorAsColor",
+    "CGContextGetType",
+    "CGContextSetBaseCTM",
+    "CGContextSetFontAntialiasingStyle",
     "CGContextSetOwnerIdentity",
+    "CGContextSetShouldAntialiasFonts",
+    "CGContextSetStyle",
+    "CGGStateGetAlpha",
+    "CGGStateGetCTM",
+    "CGGStateGetFillColor",
+    "CGGStateGetFont",
+    "CGGStateGetFontSize",
+    "CGGStateGetStrokeColor",
+    "CGGStateGetStyle",
     "CGIOSurfaceContextCreateWithOptions",
+    "CGIOSurfaceContextGetBitmapInfo",
+    "CGIOSurfaceContextGetColorSpace",
     "CGIOSurfaceContextInvalidateSurface",
+    "CGImageSetProperty",
+    "CGPatternCreateWithImage2",
+    "CGSNextRect",
+    "CGSRegionEnumerator",
+    "CGSReleaseRegionEnumerator",
+    "CGStyleCreateColorMatrix",
+    "CGStyleCreateFocusRingWithColor",
+    "CGStyleCreateGaussianBlur",
+    "CGStyleGetColor",
+    "CGStyleGetData",
+    "CGStyleGetType",
+]
+
+# Used for CSS gradients with premultiplied-alpha interpolation. Other browsers
+# can use public CGGradientCreateWithColorComponents with pre-sampled stops.
+[[equivalent-api]]
+request = "rdar://194669571"
+symbols = ["CGGradientCreateWithColorComponentsAndOptions"]
+
+# Used for HDR tone mapping under dynamic-range-limit. Other browsers can use
+# public CGImageGetContentAverageLightLevel (normalized to reference white rather
+# than in nits).
+[[equivalent-api]]
+request = "rdar://194669704"
+symbols = ["CGImageGetContentAverageLightLevelNits"]
+requires = ["HAVE_SUPPORT_HDR_DISPLAY_APIS"]
+
+# Only used to log color space names; no web-visible effect.
+[[not-web-essential]]
+request = "rdar://194669591"
+symbols = ["CGColorSpaceCopyICCProfileDescription"]
+
+# Used to purge the system font cache on memory pressure. Memory optimization
+# with no web-visible effect.
+[[not-web-essential]]
+request = "rdar://194647326"
+symbols = [
+    "GSFontInitialize",
+    "GSFontPurgeFontCache",
+]
+
+# Used to tune CoreGraphics' image caching. Memory and performance optimization
+# with no web-visible effect; images render the same without it.
+[[not-web-essential]]
+request = "rdar://194647385"
+symbols = [
+    "CGImageGetCachingFlags",
+    "CGImageSetCachingFlags",
+]
+
+# Used to start GameController monitoring, which is only needed because WebKit
+# soft-links GameController.framework. Apps that link GameController.framework
+# get controller monitoring automatically.
+[[not-web-essential]]
+request = "rdar://194648472"
+selectors = [
+    { name = "__openXPC_and_CBApplicationDidBecomeActive__", class = "?" },
+]
+
+# Used to show documents inline in WebKitLegacy (UIWebView). Modern WebKit does
+# not use these.
+[[not-web-essential]]
+request = "rdar://194668254"
+selectors = [
+    { name = "initWithData:name:uti:options:", class = "?" },
+    { name = "previewRequest", class = "?" },
+]
+symbols = [
+    "QLTypeCopyBestMimeTypeForURLAndMimeType",
+    "QLTypeCopyUTIForURLAndMimeType",
+]
+
+# Used for Apple-specific features (AR Quick Look, USDZ viewing and Visual Look
+# Up) that other browser engines do not implement. Other browsers can build
+# similar features with public QLPreviewController and VisionKit API.
+[[not-web-essential]]
+request = "rdar://194668393"
+classes = ["QLItem"]
+
+# Used for iPhone-only apps running in compatibility mode on iPad. A browser app
+# can ship as a universal app.
+[[not-web-essential]]
+request = "rdar://194670721"
+selectors = [
+    { name = "_classicMode", class = "?" },
+    { name = "_isClassic", class = "?" },
+]
+
+# Used to match the native look of focus rings and of the non-standard
+# -apple-system-* CSS colors. Other browsers can draw their own focus rings.
+[[not-web-essential]]
+request = "rdar://194670854"
+classes = [
+    "UIFocusRingStyle",
+]
+selectors = [
+    { name = "alphaThreshold", class = "?" },
+    { name = "maxAlpha", class = "?" },
+    { name = "tableCellDefaultSelectionTintColor", class = "?" },
+]
+
+# Used by WebKit's accessibility architecture to unregister detached wrappers.
+# Other browsers can use BrowserEngineKit's remote accessibility elements.
+[[not-web-essential]]
+request = "rdar://194670988"
+selectors = [
+    { name = "_accessibilityUnregister", class = "?" },
 ]

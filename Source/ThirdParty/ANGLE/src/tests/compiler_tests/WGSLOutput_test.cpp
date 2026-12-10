@@ -1162,6 +1162,278 @@ fn ANGLE_assignFunc_0(dest : ptr<function, i32>, src : u32) -> i32  {
     EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
 }
 
+// Test that mod() of floats is a function of the prelude that computes x - y * floor(x / y), for
+// each combination of argument types, instead of the % of WGSL, which truncates x / y.
+TEST_F(WGSLOutputTest, ModFloat)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform float f;
+        uniform vec3 v;
+
+        out vec4 color;
+
+        void main()
+        {
+            float a = mod(f, 2.0);
+            vec3 b = mod(v, f);
+            vec3 c = mod(v, v);
+            vec3 d = mod(v, 3.0);
+            color = vec4(a + b.x + c.x + d.x);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_mod_0(x : f32, y : f32) -> f32 {
+  return x - y * floor(x / y);
+}
+fn ANGLE_mod_1(x : vec3<f32>, y : f32) -> vec3<f32> {
+  return x - y * floor(x / y);
+}
+fn ANGLE_mod_2(x : vec3<f32>, y : vec3<f32>) -> vec3<f32> {
+  return x - y * floor(x / y);
+}
+)";
+    const std::string &mainString =
+        R"(fn _umain()
+{
+  var _ua : f32 = (ANGLE_mod_0((ANGLE_defaultUniformBlock)._uf, 2.0f));
+  var _ub : vec3<f32> = (ANGLE_mod_1((ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uf));
+  var _uc : vec3<f32> = (ANGLE_mod_2((ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uv));
+  var _ud : vec3<f32> = (ANGLE_mod_1((ANGLE_defaultUniformBlock)._uv, 3.0f));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(notFoundInCode(" % ")) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that == and != of arrays, and of structs that contain arrays, are functions of the prelude
+// that compare all of the elements, and that != of vectors is true if any of the components
+// differ.
+TEST_F(WGSLOutputTest, ArrayEquality)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform vec2 u;
+
+        struct S
+        {
+            vec2 v[2];
+        };
+
+        out vec4 color;
+
+        void main()
+        {
+            vec2 a[2] = vec2[2](u, u);
+            S s = S(a);
+            bool b = a == vec2[2](u, vec2(1.0));
+            bool c = s != S(a);
+            bool d = u != vec2(1.0);
+            color = vec4(b, c, d, 1.0);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_equal_0(a : array<vec2<f32>, 2>, b : array<vec2<f32>, 2>) -> bool {
+  for (var i = 0u; i < 2u; i++) {
+    if (!(all(a[i] == b[i]))) {
+      return false;
+    }
+  }
+  return true;
+}
+fn ANGLE_equal_1(a : _uS_0, b : _uS_0) -> bool {
+  return ANGLE_equal_0(a._uv, b._uv);
+}
+)";
+    const std::string &mainString =
+        R"(  var _ub : bool = (ANGLE_equal_0(_ua, array<vec2<f32>, 2>((ANGLE_defaultUniformBlock)._uu, vec2<f32>(1.0f, 1.0f))));
+  var _uc : bool = (!ANGLE_equal_1(_us, _uS_0(_ua)));
+  var _ud : bool = (any(((ANGLE_defaultUniformBlock)._uu) != (vec2<f32>(1.0f, 1.0f))));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that faceforward(), reflect() and refract() of floats are functions of the prelude, as the
+// WGSL built-ins take vectors only.
+TEST_F(WGSLOutputTest, GeometricFunctionsOfFloats)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform float f;
+        uniform vec2 v;
+
+        out vec4 color;
+
+        void main()
+        {
+            float a = faceforward(f, 2.0, f);
+            float b = reflect(f, 2.0);
+            float c = refract(f, 2.0, f);
+            vec2 d = faceforward(v, v, v) + reflect(v, v) + refract(v, v, f);
+            color = vec4(a, b, c, d.x);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_faceForward_0(x : f32, y : f32, z : f32) -> f32 {
+  return select(-x, x, z * y < 0.0);
+}
+fn ANGLE_reflect_1(x : f32, y : f32) -> f32 {
+  return x - 2.0 * y * x * y;
+}
+fn ANGLE_refract_2(x : f32, y : f32, z : f32) -> f32 {
+  let k = 1.0 - z * z * (1.0 - y * x * y * x);
+  if (k < 0.0) {
+    return 0.0;
+  }
+  return z * x - (z * y * x + sqrt(k)) * y;
+}
+)";
+    const std::string &mainString =
+        R"(  var _ua : f32 = (ANGLE_faceForward_0((ANGLE_defaultUniformBlock)._uf, 2.0f, (ANGLE_defaultUniformBlock)._uf));
+  var _ub : f32 = (ANGLE_reflect_1((ANGLE_defaultUniformBlock)._uf, 2.0f));
+  var _uc : f32 = (ANGLE_refract_2((ANGLE_defaultUniformBlock)._uf, 2.0f, (ANGLE_defaultUniformBlock)._uf));
+  var _ud : vec2<f32> = (((faceForward((ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uv)) + (reflect((ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uv))) + (refract((ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uv, (ANGLE_defaultUniformBlock)._uf)));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that matrixCompMult() is a function of the prelude that multiplies the columns of the
+// matrices.
+TEST_F(WGSLOutputTest, MatrixCompMult)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform mat2 m2;
+        uniform mat3x4 m34;
+
+        out vec4 color;
+
+        void main()
+        {
+            mat2 a = matrixCompMult(m2, m2);
+            mat3x4 b = matrixCompMult(m34, m34);
+            color = vec4(a[0], b[0].xy);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_matrixCompMult_0(x : mat2x2<f32>, y : mat2x2<f32>) -> mat2x2<f32> {
+  return mat2x2<f32>(x[0] * y[0], x[1] * y[1]);
+}
+fn ANGLE_matrixCompMult_1(x : mat3x4<f32>, y : mat3x4<f32>) -> mat3x4<f32> {
+  return mat3x4<f32>(x[0] * y[0], x[1] * y[1], x[2] * y[2]);
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode("var _ub : mat3x4<f32> = (ANGLE_matrixCompMult_1("))
+        << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that outerProduct() is a function of the prelude whose column i is c * r[i].
+TEST_F(WGSLOutputTest, OuterProduct)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform vec2 c;
+        uniform vec3 r;
+
+        out vec4 color;
+
+        void main()
+        {
+            mat3x2 a = outerProduct(c, r);
+            color = vec4(a[0], a[2]);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_outerProduct_0(x : vec2<f32>, y : vec3<f32>) -> mat3x2<f32> {
+  return mat3x2<f32>(x * y[0], x * y[1], x * y[2]);
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode("var _ua : mat3x2<f32> = (ANGLE_outerProduct_0("))
+        << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that inverse() is a function of the prelude for each size of matrix.
+TEST_F(WGSLOutputTest, Inverse)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform mat2 m2;
+        uniform mat3 m3;
+        uniform mat4 m4;
+
+        out vec4 color;
+
+        void main()
+        {
+            mat2 a = inverse(m2);
+            mat3 b = inverse(m3);
+            mat4 c = inverse(m4);
+            color = vec4(a[0], b[0].x, c[0].x);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_inverse_0(x : mat2x2<f32>) -> mat2x2<f32> {
+  let d = x[0][0] * x[1][1] - x[1][0] * x[0][1];
+  return mat2x2<f32>(x[1][1], -x[0][1], -x[1][0], x[0][0]) * (1.0 / d);
+}
+fn ANGLE_inverse_1(x : mat3x3<f32>) -> mat3x3<f32> {
+  let r0 = cross(x[1], x[2]);
+  let r1 = cross(x[2], x[0]);
+  let r2 = cross(x[0], x[1]);
+  return transpose(mat3x3<f32>(r0, r1, r2)) * (1.0 / dot(x[0], r0));
+}
+fn ANGLE_inverse_2(x : mat4x4<f32>) -> mat4x4<f32> {
+  let b00 = x[0][0] * x[1][1] - x[0][1] * x[1][0];
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode("var _uc : mat4x4<f32> = (ANGLE_inverse_2("))
+        << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that mix() with a bool or bvec selector is select(), whose arguments are in the same order.
+TEST_F(WGSLOutputTest, MixWithBoolSelector)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform float f;
+        uniform vec3 v;
+        uniform bool b;
+        uniform bvec3 bv;
+
+        out vec4 color;
+
+        void main()
+        {
+            float a = mix(f, 2.0, b);
+            vec3 c = mix(v, vec3(1.0), bv);
+            color = vec4(a, c);
+        })";
+    const std::string &mainString =
+        R"(  var _ua : f32 = (select((ANGLE_defaultUniformBlock)._uf, 2.0f, bool((ANGLE_defaultUniformBlock)._ub)));
+  var _uc : vec3<f32> = (select((ANGLE_defaultUniformBlock)._uv, vec3<f32>(1.0f, 1.0f, 1.0f), (vec3<u32>(0u) != (ANGLE_defaultUniformBlock)._ubv)));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
 TEST_F(WGSLOutputTest, GLFragColorWithUniform)
 {
     const std::string &shaderString =
@@ -3064,6 +3336,853 @@ fn wgslMain() -> ANGLE_Output_Annotated
   _umain();
   var ANGLE_output_annotated : ANGLE_Output_Annotated;
   ANGLE_output_annotated._ufragColor = ANGLE_output_global._ufragColor;
+  return ANGLE_output_annotated;
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str()));
+}
+
+// Test that each element of an array of samplers is a WGSL sampler and texture of its own, which
+// the texture functions of the element indexed with a constant expression use.
+TEST_F(WGSLOutputTest, SamplerArrays)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform sampler2D a[2];
+        uniform samplerCube c[2];
+
+        out vec4 color;
+
+        void main()
+        {
+            const int k = 1;
+            color = texture(a[0], vec2(0.5)) + texture(a[k], vec2(0.5)) +
+                    texture(c[1], vec3(1.0));
+        })";
+    const std::string &declarationsString =
+        R"(@group(1) @binding(@@@@@@) var ANGLE_sampler_a__0 : sampler;
+@group(1) @binding(@@@@@@) var ANGLE_texture_a__0 : texture_2d<f32>;
+@group(1) @binding(@@@@@@) var ANGLE_sampler_a__1 : sampler;
+@group(1) @binding(@@@@@@) var ANGLE_texture_a__1 : texture_2d<f32>;
+@group(1) @binding(@@@@@@) var ANGLE_sampler_c__0 : sampler;
+@group(1) @binding(@@@@@@) var ANGLE_texture_c__0 : texture_cube<f32>;
+@group(1) @binding(@@@@@@) var ANGLE_sampler_c__1 : sampler;
+@group(1) @binding(@@@@@@) var ANGLE_texture_c__1 : texture_cube<f32>;
+)";
+    const std::string &mainString =
+        R"(  (ANGLE_output_global._ucolor) = (((textureSample(ANGLE_texture_a__0, ANGLE_sampler_a__0, (vec2<f32>(0.5f, 0.5f)).xy)) + (textureSample(ANGLE_texture_a__1, ANGLE_sampler_a__1, (vec2<f32>(0.5f, 0.5f)).xy))) + (textureSample(ANGLE_texture_c__1, ANGLE_sampler_c__1, (vec3<f32>(1.0f, 1.0f, 1.0f)).xyz)));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(declarationsString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the texture function of an element of an array of samplers indexed with a loop index,
+// which ESSL 1.00 allows, is the selection of the function of each element.
+TEST_F(WGSLOutputTest, SamplerArraysIndexedWithLoopIndex)
+{
+    const std::string &shaderString =
+        R"(precision highp float;
+
+        uniform sampler2D a[3];
+
+        void main()
+        {
+            vec4 color = vec4(0.0);
+            for (int i = 0; i < 3; ++i)
+            {
+                color += texture2D(a[i], vec2(0.5));
+            }
+            gl_FragColor = color;
+        })";
+    const std::string &loopString =
+        R"(select(select(textureSample(ANGLE_texture_a__0, ANGLE_sampler_a__0, (vec2<f32>(0.5f, 0.5f)).xy), textureSample(ANGLE_texture_a__1, ANGLE_sampler_a__1, (vec2<f32>(0.5f, 0.5f)).xy), (_ui) == 1i), textureSample(ANGLE_texture_a__2, ANGLE_sampler_a__2, (vec2<f32>(0.5f, 0.5f)).xy), (_ui) == 2i))";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(loopString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the texture functions of EXT_shader_texture_lod are textureSampleLevel() and
+// textureSampleGrad().
+TEST_F(WGSLOutputTest, ShaderTextureLodEXT)
+{
+    const std::string &shaderString =
+        R"(#extension GL_EXT_shader_texture_lod : require
+        precision highp float;
+
+        uniform sampler2D s;
+        uniform samplerCube c;
+        uniform vec2 d;
+
+        void main()
+        {
+            gl_FragColor = texture2DLodEXT(s, d, 1.0) + texture2DGradEXT(s, d, d, d) +
+                           texture2DProjGradEXT(s, vec3(d, 2.0), d, d) +
+                           textureCubeGradEXT(c, vec3(d, 1.0), vec3(d, 0.0), vec3(d, 0.0));
+        })";
+    const std::string &mainString =
+        R"(  (ANGLE_output_global.gl_FragColor_) = ((((textureSampleLevel(ANGLE_texture_s, ANGLE_sampler_s, ((ANGLE_defaultUniformBlock)._ud).xy, 1.0f)) + (textureSampleGrad(ANGLE_texture_s, ANGLE_sampler_s, ((ANGLE_defaultUniformBlock)._ud).xy, (ANGLE_defaultUniformBlock)._ud, (ANGLE_defaultUniformBlock)._ud))) + (textureSampleGrad(ANGLE_texture_s, ANGLE_sampler_s, (vec3<f32>((ANGLE_defaultUniformBlock)._ud, 2.0f)).xy / (vec3<f32>((ANGLE_defaultUniformBlock)._ud, 2.0f)).z, (ANGLE_defaultUniformBlock)._ud, (ANGLE_defaultUniformBlock)._ud))) + (textureSampleGrad(ANGLE_texture_c, ANGLE_sampler_c, (vec3<f32>((ANGLE_defaultUniformBlock)._ud, 1.0f)).xyz, vec3<f32>((ANGLE_defaultUniformBlock)._ud, 0.0f), vec3<f32>((ANGLE_defaultUniformBlock)._ud, 0.0f))));
+)";
+    getResources()->EXT_shader_texture_lod = 1;
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that gl_FragDepthEXT of EXT_frag_depth is the frag_depth output.
+TEST_F(WGSLOutputTest, FragDepthEXT)
+{
+    const std::string &shaderString =
+        R"(#extension GL_EXT_frag_depth : require
+        precision highp float;
+
+        uniform float f;
+
+        void main()
+        {
+            gl_FragDepthEXT = f;
+            gl_FragColor = vec4(1.0);
+        })";
+    getResources()->EXT_frag_depth = 1;
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode("@builtin(frag_depth) gl_FragDepthEXT_ : f32,"))
+        << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(
+        foundInCode("(ANGLE_output_global.gl_FragDepthEXT_) = ((ANGLE_defaultUniformBlock)._uf);"))
+        << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that dFdx() and dFdy() are multiplied by the fragment flip of the driver uniforms, as the
+// backend flips the framebuffer coordinates of WebGPU like gl_FragCoord, and that fwidth() is not.
+TEST_F(WGSLOutputTest, Derivatives)
+{
+    const std::string &shaderString =
+        R"(#extension GL_OES_standard_derivatives : enable
+        precision highp float;
+
+        varying vec2 v;
+
+        void main()
+        {
+            gl_FragColor = vec4(dFdx(v.x), dFdy(v), fwidth(v.y));
+        })";
+    const std::string &mainString =
+        R"(  (ANGLE_output_global.gl_FragColor_) = (vec4<f32>((dpdx((ANGLE_input_global._uv).x)) * ((unpack4x8snorm((ANGLEUniforms).flipXY)).x), (dpdy(ANGLE_input_global._uv)) * ((unpack4x8snorm((ANGLEUniforms).flipXY)).y), fwidth((ANGLE_input_global._uv).y)));
+)";
+    getResources()->OES_standard_derivatives = 1;
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the shaders that use a construct that the WGSL translator doesn't support fail to
+// compile, with an error that names the construct, instead of producing invalid WGSL.
+TEST_F(WGSLOutputTest, UnsupportedConstructsFailCompilation)
+{
+    const char *kDepthRange = R"(precision highp float;
+void main()
+{
+    gl_FragColor = vec4(gl_DepthRange.near, gl_DepthRange.far, 0.0, 1.0);
+})";
+    std::string code;
+    std::string infoLog;
+    EXPECT_FALSE(compileTestShader(GL_FRAGMENT_SHADER, SH_GLES2_SPEC, SH_WGSL_OUTPUT, kDepthRange,
+                                   getResources(), {}, &code, &infoLog));
+    EXPECT_NE(infoLog.find("ERROR: 'gl_DepthRange' : not supported by the WGSL translator"),
+              std::string::npos)
+        << infoLog;
+
+    const char *kIsNaN = R"(#version 300 es
+precision highp float;
+uniform float f;
+out vec4 color;
+void main()
+{
+    color = vec4(isnan(f), 0.0, 0.0, 1.0);
+})";
+    infoLog.clear();
+    EXPECT_FALSE(compileTestShader(GL_FRAGMENT_SHADER, SH_GLES3_SPEC, SH_WGSL_OUTPUT, kIsNaN,
+                                   getResources(), {}, &code, &infoLog));
+    EXPECT_NE(infoLog.find("ERROR: 'isnan' : not supported by the WGSL translator"),
+              std::string::npos)
+        << infoLog;
+}
+// Test that the scalar arguments of min(), max(), clamp(), step() and smoothstep() of vectors are
+// converted into vectors, as the WGSL built-ins take arguments of a single type.
+TEST_F(WGSLOutputTest, VectorFunctionsWithScalarArguments)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform float f;
+        uniform vec3 v;
+        uniform ivec2 iv;
+
+        out vec4 color;
+
+        void main()
+        {
+            vec3 a = min(v, f) + max(v, 1.0) + clamp(v, f, 1.0) + step(f, v) + smoothstep(0.0, f, v);
+            ivec2 b = clamp(iv, 0, 1);
+            color = vec4(a, b.x);
+        })";
+    const std::string &mainString =
+        R"(  var _ua : vec3<f32> = (((((min((ANGLE_defaultUniformBlock)._uv, vec3<f32>((ANGLE_defaultUniformBlock)._uf))) + (max((ANGLE_defaultUniformBlock)._uv, vec3<f32>(1.0f)))) + (clamp((ANGLE_defaultUniformBlock)._uv, vec3<f32>((ANGLE_defaultUniformBlock)._uf), vec3<f32>(1.0f)))) + (step(vec3<f32>((ANGLE_defaultUniformBlock)._uf), (ANGLE_defaultUniformBlock)._uv))) + (smoothstep(vec3<f32>(0.0f), vec3<f32>((ANGLE_defaultUniformBlock)._uf), (ANGLE_defaultUniformBlock)._uv)));
+  var _ub : vec2<i32> = (clamp((ANGLE_defaultUniformBlock)._uiv, vec2<i32>(0i), vec2<i32>(1i)));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the expression statements that WGSL doesn't accept as statements, such as the calls
+// of built-in functions, are phony assignments.
+TEST_F(WGSLOutputTest, ExpressionStatements)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform float f;
+
+        out vec4 color;
+
+        float g(float x)
+        {
+            return x;
+        }
+
+        void main()
+        {
+            float x = f;
+            sin(g(x));
+            g(x) + 1.0;
+            vec2(g(x));
+            g(x);
+            color = vec4(x);
+        })";
+    const std::string &mainString =
+        R"(  _ = sin(_ug(_ux));
+  _ = (_ug(_ux)) + (1.0f);
+  _ = vec2<f32>(_ug(_ux));
+  _ug(_ux);
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the int constant -2147483648 is an AbstractInt converted into i32, as the literal
+// 2147483648i is out of the range of i32.
+TEST_F(WGSLOutputTest, MinimumIntConstant)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+        precision highp int;
+
+        uniform int i;
+
+        out vec4 color;
+
+        void main()
+        {
+            int m = i + int(0x80000000u);
+            ivec2 v = ivec2(-2147483647 - 1, i);
+            color = vec4(m, v, 1.0);
+        })";
+    compile(shaderString);
+    EXPECT_TRUE(
+        foundInCode("var _um : i32 = (((ANGLE_defaultUniformBlock)._ui) + (i32(-2147483648)));"))
+        << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode("vec2<i32>(i32(-2147483648), (ANGLE_defaultUniformBlock)._ui)"))
+        << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the integer functions of ESSL 3.10 are the WGSL built-ins, with u32 offsets and bits,
+// and with their results converted into ints for uints.
+TEST_F(WGSLOutputTest, IntegerFunctions)
+{
+    const std::string &shaderString =
+        R"(#version 310 es
+        precision highp float;
+        precision highp int;
+
+        uniform int i;
+        uniform uvec2 u;
+
+        out vec4 color;
+
+        void main()
+        {
+            int a = bitfieldExtract(i, 1, i);
+            uvec2 b = bitfieldInsert(u, u, i, 2);
+            int c = bitfieldReverse(i) + bitCount(i) + findLSB(i) + findMSB(i);
+            ivec2 d = bitCount(u) + findLSB(u) + findMSB(u);
+            color = vec4(a, b.x, c, d.x);
+        })";
+    const std::string &preludeString =
+        R"(fn ANGLE_bitfieldExtract_0(x : i32, y : i32, z : i32) -> i32 {
+  return extractBits(x, u32(y), u32(z));
+}
+fn ANGLE_bitfieldInsert_1(x : vec2<u32>, y : vec2<u32>, z : i32, w : i32) -> vec2<u32> {
+  return insertBits(x, y, u32(z), u32(w));
+}
+)";
+    const std::string &mainString =
+        R"(  var _ua : i32 = (ANGLE_bitfieldExtract_0((ANGLE_defaultUniformBlock)._ui, 1i, (ANGLE_defaultUniformBlock)._ui));
+  var _ub : vec2<u32> = (ANGLE_bitfieldInsert_1((ANGLE_defaultUniformBlock)._uu, (ANGLE_defaultUniformBlock)._uu, (ANGLE_defaultUniformBlock)._ui, 2i));
+  var _uc : i32 = ((((reverseBits((ANGLE_defaultUniformBlock)._ui)) + (countOneBits((ANGLE_defaultUniformBlock)._ui))) + (firstTrailingBit((ANGLE_defaultUniformBlock)._ui))) + (firstLeadingBit((ANGLE_defaultUniformBlock)._ui)));
+  var _ud : vec2<i32> = (((vec2<i32>(countOneBits((ANGLE_defaultUniformBlock)._uu))) + (vec2<i32>(firstTrailingBit((ANGLE_defaultUniformBlock)._uu)))) + (vec2<i32>(firstLeadingBit((ANGLE_defaultUniformBlock)._uu))));
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(preludeString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+class WGSLSampleVariablesOutputTest : public WGSLOutputTest
+{
+  public:
+    WGSLSampleVariablesOutputTest()
+    {
+        getResources()->OES_sample_variables = 1;
+        getResources()->MaxSamples           = 4;
+    }
+};
+
+// Tests that gl_SampleID is the sample_index input, which makes the shader run per sample.
+TEST_F(WGSLSampleVariablesOutputTest, SampleID)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+out vec4 color;
+void main()
+{
+    color = vec4(float(gl_SampleID), 0.0, 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(diagnostic(warning,derivative_uniformity);
+struct ANGLE_Input_Global {
+  gl_SampleID_ : i32,
+};
+
+var<private> ANGLE_input_global : ANGLE_Input_Global;
+
+struct ANGLE_Input_Annotated {
+  @builtin(sample_index) gl_SampleID_ : u32,
+};
+
+struct ANGLE_Output_Global {
+  _ucolor : vec4<f32>,
+};
+
+var<private> ANGLE_output_global : ANGLE_Output_Global;
+
+struct ANGLE_Output_Annotated {
+  @location(@@@@@@) _ucolor : vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
+
+struct ANGLEDepthRangeParams
+{
+  near : f32,
+  far : f32,
+  diff : f32,
+};
+
+;
+
+struct ANGLEUniformBlock
+{
+  @align(16) depthRange : vec2<f32>,
+  renderArea : u32,
+  flipXY : u32,
+  misc : u32,
+  baseInstance : i32,
+  acbBufferOffsets : vec2<u32>,
+};
+
+;
+
+fn _umain()
+{
+  (ANGLE_output_global._ucolor) = (vec4<f32>(f32(ANGLE_input_global.gl_SampleID_), 0.0f, 0.0f, 1.0f));
+}
+@fragment
+fn wgslMain(ANGLE_input_annotated : ANGLE_Input_Annotated) -> ANGLE_Output_Annotated
+{
+  ANGLE_input_global.gl_SampleID_ = i32(ANGLE_input_annotated.gl_SampleID_);
+  _umain();
+  var ANGLE_output_annotated : ANGLE_Output_Annotated;
+  ANGLE_output_annotated._ucolor = ANGLE_output_global._ucolor;
+  return ANGLE_output_annotated;
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str()));
+}
+
+// Tests that gl_SamplePosition is computed from the sample_index input and flipped like
+// gl_FragCoord.
+TEST_F(WGSLSampleVariablesOutputTest, SamplePosition)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+out vec4 color;
+void main()
+{
+    color = vec4(gl_SamplePosition, 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(diagnostic(warning,derivative_uniformity);
+struct ANGLE_Input_Global {
+  gl_SampleID_ : i32,
+};
+
+var<private> ANGLE_input_global : ANGLE_Input_Global;
+
+struct ANGLE_Input_Annotated {
+  @builtin(sample_index) gl_SampleID_ : u32,
+};
+
+struct ANGLE_Output_Global {
+  _ucolor : vec4<f32>,
+};
+
+var<private> ANGLE_output_global : ANGLE_Output_Global;
+
+struct ANGLE_Output_Annotated {
+  @location(@@@@@@) _ucolor : vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
+
+var<private> ANGLE_samplePosition : vec2<f32>;
+
+struct ANGLEDepthRangeParams
+{
+  near : f32,
+  far : f32,
+  diff : f32,
+};
+
+;
+
+struct ANGLEUniformBlock
+{
+  @align(16) depthRange : vec2<f32>,
+  renderArea : u32,
+  flipXY : u32,
+  misc : u32,
+  baseInstance : i32,
+  acbBufferOffsets : vec2<u32>,
+};
+
+;
+
+fn _umain()
+{
+  {
+    (ANGLE_samplePosition) = (vec2<f32>(0.5f, 0.5f));
+    if (((((ANGLEUniforms).misc) >> (6u)) & (63u)) > (1u))
+    {
+      (ANGLE_samplePosition) = (vec2<f32>((vec4<f32>(0.375f, 0.875f, 0.125f, 0.625f))[clamp((ANGLE_input_global.gl_SampleID_), 0, 3)], (vec4<f32>(0.125f, 0.375f, 0.625f, 0.875f))[clamp((ANGLE_input_global.gl_SampleID_), 0, 3)]));
+    }
+    (ANGLE_samplePosition) = ((((ANGLE_samplePosition) - (0.5f)) * ((unpack4x8snorm((ANGLEUniforms).flipXY)).xy)) + (0.5f));
+  }
+  (ANGLE_output_global._ucolor) = (vec4<f32>(ANGLE_samplePosition, 0.0f, 1.0f));
+}
+@fragment
+fn wgslMain(ANGLE_input_annotated : ANGLE_Input_Annotated) -> ANGLE_Output_Annotated
+{
+  ANGLE_input_global.gl_SampleID_ = i32(ANGLE_input_annotated.gl_SampleID_);
+  _umain();
+  var ANGLE_output_annotated : ANGLE_Output_Annotated;
+  ANGLE_output_annotated._ucolor = ANGLE_output_global._ucolor;
+  return ANGLE_output_annotated;
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str()));
+}
+
+// Tests that gl_SampleMaskIn is the sample_mask input without the samples that sample coverage
+// excludes.
+TEST_F(WGSLSampleVariablesOutputTest, SampleMaskIn)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+out vec4 color;
+void main()
+{
+    color = vec4(float(gl_SampleMaskIn[0]), 0.0, 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(diagnostic(warning,derivative_uniformity);
+struct ANGLE_Input_Global {
+  gl_SampleMaskIn_ : array<i32, 1>,
+};
+
+var<private> ANGLE_input_global : ANGLE_Input_Global;
+
+struct ANGLE_Input_Annotated {
+  @builtin(sample_mask) gl_SampleMaskIn_ : u32,
+};
+
+struct ANGLE_Output_Global {
+  _ucolor : vec4<f32>,
+};
+
+var<private> ANGLE_output_global : ANGLE_Output_Global;
+
+struct ANGLE_Output_Annotated {
+  @location(@@@@@@) _ucolor : vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
+
+var<private> ANGLE_sampleMaskIn : array<i32, 1>;
+
+struct ANGLEDepthRangeParams
+{
+  near : f32,
+  far : f32,
+  diff : f32,
+};
+
+;
+
+struct ANGLEUniformBlock
+{
+  @align(16) depthRange : vec2<f32>,
+  renderArea : u32,
+  flipXY : u32,
+  misc : u32,
+  baseInstance : i32,
+  acbBufferOffsets : vec2<u32>,
+};
+
+;
+
+fn _umain()
+{
+  ((ANGLE_sampleMaskIn)[0i]) = (i32((u32((ANGLE_input_global.gl_SampleMaskIn_)[0i])) & ((((ANGLEUniforms).misc) >> (25u)) & (15u))));
+  (ANGLE_output_global._ucolor) = (vec4<f32>(f32((ANGLE_sampleMaskIn)[0i]), 0.0f, 0.0f, 1.0f));
+}
+@fragment
+fn wgslMain(ANGLE_input_annotated : ANGLE_Input_Annotated) -> ANGLE_Output_Annotated
+{
+  ANGLE_input_global.gl_SampleMaskIn_[0] = bitcast<i32>(ANGLE_input_annotated.gl_SampleMaskIn_);
+  _umain();
+  var ANGLE_output_annotated : ANGLE_Output_Annotated;
+  ANGLE_output_annotated._ucolor = ANGLE_output_global._ucolor;
+  return ANGLE_output_annotated;
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str()));
+}
+
+// Tests that gl_SampleMaskIn has only the bit of the current sample when the shader runs per
+// sample.
+TEST_F(WGSLSampleVariablesOutputTest, SampleMaskInPerSample)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+out vec4 color;
+void main()
+{
+    color = vec4(float(gl_SampleMaskIn[0]), float(gl_SampleID), 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(diagnostic(warning,derivative_uniformity);
+struct ANGLE_Input_Global {
+  gl_SampleMaskIn_ : array<i32, 1>,
+  gl_SampleID_ : i32,
+};
+
+var<private> ANGLE_input_global : ANGLE_Input_Global;
+
+struct ANGLE_Input_Annotated {
+  @builtin(sample_mask) gl_SampleMaskIn_ : u32,
+  @builtin(sample_index) gl_SampleID_ : u32,
+};
+
+struct ANGLE_Output_Global {
+  _ucolor : vec4<f32>,
+};
+
+var<private> ANGLE_output_global : ANGLE_Output_Global;
+
+struct ANGLE_Output_Annotated {
+  @location(@@@@@@) _ucolor : vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
+
+var<private> ANGLE_sampleMaskIn : array<i32, 1>;
+
+struct ANGLEDepthRangeParams
+{
+  near : f32,
+  far : f32,
+  diff : f32,
+};
+
+;
+
+struct ANGLEUniformBlock
+{
+  @align(16) depthRange : vec2<f32>,
+  renderArea : u32,
+  flipXY : u32,
+  misc : u32,
+  baseInstance : i32,
+  acbBufferOffsets : vec2<u32>,
+};
+
+;
+
+fn _umain()
+{
+  ((ANGLE_sampleMaskIn)[0i]) = (i32(((u32((ANGLE_input_global.gl_SampleMaskIn_)[0i])) & ((((ANGLEUniforms).misc) >> (25u)) & (15u))) & ((1u) << (u32(ANGLE_input_global.gl_SampleID_)))));
+  (ANGLE_output_global._ucolor) = (vec4<f32>(f32((ANGLE_sampleMaskIn)[0i]), f32(ANGLE_input_global.gl_SampleID_), 0.0f, 1.0f));
+}
+@fragment
+fn wgslMain(ANGLE_input_annotated : ANGLE_Input_Annotated) -> ANGLE_Output_Annotated
+{
+  ANGLE_input_global.gl_SampleMaskIn_[0] = bitcast<i32>(ANGLE_input_annotated.gl_SampleMaskIn_);
+  ANGLE_input_global.gl_SampleID_ = i32(ANGLE_input_annotated.gl_SampleID_);
+  _umain();
+  var ANGLE_output_annotated : ANGLE_Output_Annotated;
+  ANGLE_output_annotated._ucolor = ANGLE_output_global._ucolor;
+  return ANGLE_output_annotated;
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str()));
+}
+
+// Tests that gl_SampleMask is the sample_mask output, with all of the bits set for single-sampled
+// framebuffers.
+TEST_F(WGSLSampleVariablesOutputTest, SampleMask)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+uniform highp int u_mask;
+out vec4 color;
+void main()
+{
+    gl_SampleMask[0] = u_mask;
+    color = vec4(1.0, 0.0, 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(diagnostic(warning,derivative_uniformity);
+struct ANGLE_Output_Global {
+  _ucolor : vec4<f32>,
+  gl_SampleMask_ : array<i32, 1>,
+};
+
+var<private> ANGLE_output_global : ANGLE_Output_Global;
+
+struct ANGLE_Output_Annotated {
+  @location(@@@@@@) _ucolor : vec4<f32>,
+  @builtin(sample_mask) gl_SampleMask_ : u32,
+};
+
+@group(0) @binding(1) var<uniform> ANGLE_defaultUniformBlock : ANGLE_DefaultUniformBlock;
+@group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
+
+struct ANGLEDepthRangeParams
+{
+  near : f32,
+  far : f32,
+  diff : f32,
+};
+
+;
+
+struct ANGLEUniformBlock
+{
+  @align(16) depthRange : vec2<f32>,
+  renderArea : u32,
+  flipXY : u32,
+  misc : u32,
+  baseInstance : i32,
+  acbBufferOffsets : vec2<u32>,
+};
+
+;
+
+struct ANGLE_DefaultUniformBlock
+{
+  @align(16) _uu_mask : i32,
+};
+
+;
+
+fn _umain()
+{
+  ((ANGLE_output_global.gl_SampleMask_)[0i]) = ((ANGLE_defaultUniformBlock)._uu_mask);
+  (ANGLE_output_global._ucolor) = (vec4<f32>(1.0f, 0.0f, 0.0f, 1.0f));
+  if (((((ANGLEUniforms).misc) >> (6u)) & (63u)) == (1u))
+  {
+    ((ANGLE_output_global.gl_SampleMask_)[0i]) = (-1i);
+  }
+  if (bool((((ANGLEUniforms).misc) >> (21u)) & (1u)))
+  {
+    ((ANGLE_output_global.gl_SampleMask_)[0i]) &= (i32(((1030416u) >> ((u32(((clamp((ANGLE_output_global._ucolor).w, 0.0f, 1.0f)) * (4.0f)) + (0.5f))) << (2u))) & (15u)));
+  }
+}
+@fragment
+fn wgslMain() -> ANGLE_Output_Annotated
+{
+  _umain();
+  var ANGLE_output_annotated : ANGLE_Output_Annotated;
+  ANGLE_output_annotated._ucolor = ANGLE_output_global._ucolor;
+  ANGLE_output_annotated.gl_SampleMask_ = bitcast<u32>(ANGLE_output_global.gl_SampleMask_[0]);
+  return ANGLE_output_annotated;
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str()));
+}
+
+// Tests that a shader that writes gl_SampleMask ANDs it with the coverage of the alpha of the
+// output linked to color number zero when alpha to coverage is enabled, as WebGPU pipelines can't
+// enable alpha to coverage when the fragment shader writes sample_mask.
+TEST_F(WGSLSampleVariablesOutputTest, SampleMaskWithAlphaToCoverage)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+uniform highp int u_mask;
+layout(location = 1) out vec4 color1;
+layout(location = 0) out vec4 color0;
+void main()
+{
+    gl_SampleMask[0] = u_mask;
+    color0 = vec4(1.0, 0.0, 0.0, 0.5);
+    color1 = vec4(0.0, 1.0, 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(fn _umain()
+{
+  ((ANGLE_output_global.gl_SampleMask_)[0i]) = ((ANGLE_defaultUniformBlock)._uu_mask);
+  (ANGLE_output_global._ucolor0) = (vec4<f32>(1.0f, 0.0f, 0.0f, 0.5f));
+  (ANGLE_output_global._ucolor1) = (vec4<f32>(0.0f, 1.0f, 0.0f, 1.0f));
+  if (((((ANGLEUniforms).misc) >> (6u)) & (63u)) == (1u))
+  {
+    ((ANGLE_output_global.gl_SampleMask_)[0i]) = (-1i);
+  }
+  if (bool((((ANGLEUniforms).misc) >> (21u)) & (1u)))
+  {
+    ((ANGLE_output_global.gl_SampleMask_)[0i]) &= (i32(((1030416u) >> ((u32(((clamp((ANGLE_output_global._ucolor0).w, 0.0f, 1.0f)) * (4.0f)) + (0.5f))) << (2u))) & (15u)));
+  }
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Tests that a shader that writes gl_SampleMask doesn't emulate alpha to coverage when the output
+// linked to color number zero is an integer, as alpha to coverage is skipped for integer formats.
+TEST_F(WGSLSampleVariablesOutputTest, SampleMaskWithIntegerColorZero)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+uniform highp int u_mask;
+out uvec4 color;
+void main()
+{
+    gl_SampleMask[0] = u_mask;
+    color = uvec4(1u);
+})";
+    const std::string &outputString =
+        R"(fn _umain()
+{
+  ((ANGLE_output_global.gl_SampleMask_)[0i]) = ((ANGLE_defaultUniformBlock)._uu_mask);
+  (ANGLE_output_global._ucolor) = (vec4<u32>(1u, 1u, 1u, 1u));
+  if (((((ANGLEUniforms).misc) >> (6u)) & (63u)) == (1u))
+  {
+    ((ANGLE_output_global.gl_SampleMask_)[0i]) = (-1i);
+  }
+}
+)";
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(outputString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Tests that gl_NumSamples is the sample count of the driver uniforms.
+TEST_F(WGSLSampleVariablesOutputTest, NumSamples)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+#extension GL_OES_sample_variables : require
+precision highp float;
+out vec4 color;
+void main()
+{
+    color = vec4(float(gl_NumSamples), 0.0, 0.0, 1.0);
+})";
+    const std::string &outputString =
+        R"(diagnostic(warning,derivative_uniformity);
+struct ANGLE_Output_Global {
+  _ucolor : vec4<f32>,
+};
+
+var<private> ANGLE_output_global : ANGLE_Output_Global;
+
+struct ANGLE_Output_Annotated {
+  @location(@@@@@@) _ucolor : vec4<f32>,
+};
+
+@group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
+
+struct ANGLEDepthRangeParams
+{
+  near : f32,
+  far : f32,
+  diff : f32,
+};
+
+;
+
+struct ANGLEUniformBlock
+{
+  @align(16) depthRange : vec2<f32>,
+  renderArea : u32,
+  flipXY : u32,
+  misc : u32,
+  baseInstance : i32,
+  acbBufferOffsets : vec2<u32>,
+};
+
+;
+
+fn _umain()
+{
+  (ANGLE_output_global._ucolor) = (vec4<f32>(f32(i32((((ANGLEUniforms).misc) >> (6u)) & (63u))), 0.0f, 0.0f, 1.0f));
+}
+@fragment
+fn wgslMain() -> ANGLE_Output_Annotated
+{
+  _umain();
+  var ANGLE_output_annotated : ANGLE_Output_Annotated;
+  ANGLE_output_annotated._ucolor = ANGLE_output_global._ucolor;
   return ANGLE_output_annotated;
 }
 )";

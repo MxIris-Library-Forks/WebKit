@@ -5360,7 +5360,7 @@ void Page::recomputeTextAutoSizingInAllFrames()
     });
 }
 
-OptionSet<FilterRenderingMode> Page::preferredFilterRenderingModes(const GraphicsContext& context) const
+OptionSet<FilterRenderingMode> Page::preferredFilterRenderingModes(const GraphicsContext& context, IsRenderingSVGFilter isRenderingSVGFilter) const
 {
     OptionSet<FilterRenderingMode> modes = FilterRenderingMode::Software;
 #if USE(CORE_IMAGE)
@@ -5374,13 +5374,16 @@ OptionSet<FilterRenderingMode> Page::preferredFilterRenderingModes(const Graphic
 #endif
 
     UNUSED_PARAM(context);
+    UNUSED_PARAM(isRenderingSVGFilter);
 
 #if USE(GRAPHICS_CONTEXT_FILTERS)
 #if !HAVE(FIX_FOR_RADAR_104392017)
     if (context.renderingMode() == RenderingMode::Accelerated || !context.knownToHaveFloatBasedBacking()) {
 #endif
+        // A CGStyle is applied in the color space of the destination context, so SVG filters can only use it for sRGB destinations.
         // FIXME: Remove the RenderingMode::PDFDocument check once CG applies filters correctly on PDF contexts (rdar://176473171).
-        if (!context.hasDropShadow() && context.renderingMode() != RenderingMode::PDFDocument && settings().graphicsContextFiltersEnabled())
+        if (!context.hasDropShadow() && context.renderingMode() != RenderingMode::PDFDocument && settings().graphicsContextFiltersEnabled()
+            && (isRenderingSVGFilter == IsRenderingSVGFilter::No || context.colorSpace() == ColorSpace::SRGB()))
             modes.add(FilterRenderingMode::GraphicsContext);
 #if !HAVE(FIX_FOR_RADAR_104392017)
     }
@@ -6183,80 +6186,50 @@ void Page::respondToReappliedWritingToolsEditing(EditCommandComposition* command
 
 Vector<FloatRect> Page::proofreadingSessionSuggestionTextRectsInRootViewCoordinates(const CharacterRange& enclosingRangeRelativeToSessionRange) const
 {
-    RefPtr localTopDocument = this->localTopDocument();
-    if (!localTopDocument) {
-        ASSERT_NOT_REACHED();
-        return { };
-    }
-
     auto scope = m_writingToolsController->activeSessionRange();
     if (!scope) {
         ASSERT_NOT_REACHED();
         return { };
     }
 
-    return IntelligenceTextEffectsSupport::writingToolsTextSuggestionRectsInRootViewCoordinates(*localTopDocument, *scope, enclosingRangeRelativeToSessionRange);
+    return IntelligenceTextEffectsSupport::writingToolsTextSuggestionRectsInRootViewCoordinates(protect(scope->start.document()), *scope, enclosingRangeRelativeToSessionRange);
 }
 
 void Page::updateTextVisibilityForActiveWritingToolsSession(const CharacterRange& rangeRelativeToSessionRange, bool visible, const WTF::UUID& identifier)
 {
-    RefPtr localTopDocument = this->localTopDocument();
-    if (!localTopDocument) {
-        ASSERT_NOT_REACHED();
-        return;
-    }
-
     auto scope = m_writingToolsController->activeSessionRange();
     if (!scope) {
         ASSERT_NOT_REACHED();
         return;
     }
 
-    IntelligenceTextEffectsSupport::updateTextVisibility(*localTopDocument, *scope, rangeRelativeToSessionRange, visible, identifier);
+    IntelligenceTextEffectsSupport::updateTextVisibility(protect(scope->start.document()), *scope, rangeRelativeToSessionRange, visible, identifier);
 }
 
 RefPtr<TextIndicator> Page::textPreviewDataForActiveWritingToolsSession(const CharacterRange& rangeRelativeToSessionRange)
 {
-    RefPtr localTopDocument = this->localTopDocument();
-    if (!localTopDocument) {
-        ASSERT_NOT_REACHED();
-        return nullptr;
-    }
-
     auto scope = m_writingToolsController->activeSessionRange();
     if (!scope) {
         ASSERT_NOT_REACHED();
         return nullptr;
     }
 
-    return IntelligenceTextEffectsSupport::textPreviewDataForRange(*localTopDocument, *scope, rangeRelativeToSessionRange);
+    return IntelligenceTextEffectsSupport::textPreviewDataForRange(protect(scope->start.document()), *scope, rangeRelativeToSessionRange);
 }
 
 void Page::decorateTextReplacementsForActiveWritingToolsSession(const CharacterRange& rangeRelativeToSessionRange)
 {
-    RefPtr localTopDocument = this->localTopDocument();
-    if (!localTopDocument) {
-        ASSERT_NOT_REACHED();
-        return;
-    }
-
     auto scope = m_writingToolsController->activeSessionRange();
     if (!scope) {
         ASSERT_NOT_REACHED();
         return;
     }
 
-    IntelligenceTextEffectsSupport::decorateWritingToolsTextReplacements(*localTopDocument, *scope, rangeRelativeToSessionRange);
+    IntelligenceTextEffectsSupport::decorateWritingToolsTextReplacements(protect(scope->start.document()), *scope, rangeRelativeToSessionRange);
 }
 
 void Page::setSelectionForActiveWritingToolsSession(const CharacterRange& rangeRelativeToSessionRange)
 {
-    RefPtr localTopDocument = this->localTopDocument();
-    if (!localTopDocument) {
-        ASSERT_NOT_REACHED();
-        return;
-    }
-
     auto scope = m_writingToolsController->activeSessionRange();
     if (!scope) {
         ASSERT_NOT_REACHED();
@@ -6268,7 +6241,7 @@ void Page::setSelectionForActiveWritingToolsSession(const CharacterRange& rangeR
     if (visibleSelection.isNoneOrOrphaned())
         return;
 
-    localTopDocument->selection().setSelection(visibleSelection);
+    protect(scope->start.document())->selection().setSelection(visibleSelection);
 }
 
 std::optional<SimpleRange> Page::contextRangeForActiveWritingToolsSession() const

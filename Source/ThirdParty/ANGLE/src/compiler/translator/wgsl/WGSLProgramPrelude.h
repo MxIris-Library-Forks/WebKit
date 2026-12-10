@@ -21,6 +21,10 @@ struct WGSLWrapperFunction
     ImmutableString suffix;
 };
 
+// WGSL has == and != only for scalars and vectors, so the values of the other types are compared
+// with functions of the prelude.
+bool NeedsEqualFunction(const TType &type);
+
 class WGSLProgramPrelude
 {
   public:
@@ -44,6 +48,12 @@ class WGSLProgramPrelude
     WGSLWrapperFunction equal(const TType &type);
     WGSLWrapperFunction notEqual(const TType &type);
 
+    // Returns the name of a function that implements the GLSL built-in function |op| with
+    // arguments of the types |argTypes|, for the built-ins that WGSL has no equivalent of.
+    ImmutableString builtInFunction(TOperator op,
+                                    const TType &returnType,
+                                    std::initializer_list<const TType *> argTypes);
+
     void outputPrelude(TInfoSinkBase &sink);
 
   private:
@@ -53,6 +63,20 @@ class WGSLProgramPrelude
     FuncId registerEqual(const TType &type);
 
     FuncId mUniqueFuncId = 0;
+
+    struct BuiltInFunction
+    {
+        TOperator op;
+        TType returnType;
+        TVector<TType> argTypes;
+
+        bool operator<(const BuiltInFunction &other) const
+        {
+            return std::tie(op, returnType, argTypes) <
+                   std::tie(other.op, other.returnType, other.argTypes);
+        }
+    };
+    TMap<BuiltInFunction, FuncId> mBuiltInFunctions;
 
     TMap<TType, FuncId> mPreIncrementedTypes;
     TMap<TType, FuncId> mPreDecrementedTypes;

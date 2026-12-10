@@ -41,6 +41,7 @@
 #import <pal/spi/cocoa/NetworkSPI.h>
 #import <pal/spi/cocoa/WebPrivacySPI.h>
 #import <time.h>
+#import <wtf/ASCIICType.h>
 #import <wtf/BlockPtr.h>
 #import <wtf/Borrow.h>
 #import <wtf/JSONValues.h>
@@ -339,10 +340,17 @@ void LinkComponentHidingController::updateList(CompletionHandler<void()>&& compl
 }
 
 using LinkFilteringRulesCallback = CompletionHandler<void(Vector<WebCore::LinkDecorationFilteringData>&&)>;
-void requestLinkDecorationFilteringData(LinkFilteringRulesCallback&& callback)
+
+unsigned AllowedLinkDecorationFilteringController::resourceTypeValue() const
 {
+    return WPResourceTypeAllowedLinkFilteringData;
+}
+
+void AllowedLinkDecorationFilteringController::updateList(CompletionHandler<void()>&& completionHandler)
+{
+    RELEASE_ASSERT(RunLoop::isMain());
     if (!PAL::isWebPrivacyFrameworkAvailable()) {
-        callback({ });
+        completionHandler();
         return;
     }
 
@@ -351,39 +359,33 @@ void requestLinkDecorationFilteringData(LinkFilteringRulesCallback&& callback)
     }();
 
     if (!canRequestAllowedQueryParameters) {
-        callback({ });
+        completionHandler();
         return;
     }
 
-    static NeverDestroyed<Vector<LinkFilteringRulesCallback, 1>> lookupCallbacks;
-    lookupCallbacks->append(WTF::move(callback));
-    if (lookupCallbacks->size() > 1)
+    static NeverDestroyed<Vector<CompletionHandler<void()>, 1>> lookupCompletionHandlers;
+    lookupCompletionHandlers->append(WTF::move(completionHandler));
+    if (lookupCompletionHandlers->size() > 1)
         return;
 
-    auto options = adoptNS([PAL::allocWPResourceRequestOptionsInstance() init]);
+    RetainPtr options = adoptNS([PAL::allocWPResourceRequestOptionsInstance() init]);
     [options setAfterUpdates:NO];
 
     [[PAL::getWPResourcesClassSingleton() sharedInstance] requestAllowedLinkFilteringData:options.get() completionHandler:^(WPLinkFilteringData *data, NSError *error) {
-        Vector<WebCore::LinkDecorationFilteringData> result;
         if (error)
             RELEASE_LOG_ERROR(ResourceLoadStatistics, "Failed to request allowed query parameters from WebPrivacy.");
         else {
+            Vector<WebCore::LinkDecorationFilteringData> result;
             RetainPtr rules = [data rules];
             for (WPLinkFilteringRule *rule : rules.get()) {
                 auto domain = WebCore::RegistrableDomain { URL { makeString("http://"_s, String { rule.domain }) } };
                 result.append(WebCore::LinkDecorationFilteringData { WTF::move(domain), { }, rule.queryParameter });
             }
+            setCachedListData(WTF::move(result));
         }
 
-        auto callbacks = std::exchange(lookupCallbacks.get(), { });
-        Borrow borrowedCallbacks = callbacks;
-        for (int i = borrowedCallbacks->size() - 1; i >= 0; --i) {
-            auto& callback = borrowedCallbacks[i];
-            if (i)
-                callback(Vector { result });
-            else
-                callback(WTF::move(result));
-        }
+        for (auto& completionHandler : std::exchange(lookupCompletionHandlers.get(), { }))
+            completionHandler();
     }];
 }
 
@@ -495,6 +497,21 @@ void StorageAccessUserAgentStringQuirkController::updateList(CompletionHandler<v
     }];
 }
 
+#if USE(APPLE_INTERNAL_SDK) && __has_include(<WebKitAdditions/WebPrivacyHelpersAdditions.mm>)
+#import <WebKitAdditions/WebPrivacyHelpersAdditions.mm>
+#else
+static bool isEmbeddedHighValueFraudTargetDomain(const WebCore::RegistrableDomain&)
+{
+    return false;
+}
+#endif
+
+static bool canRequestHighValueFraudTargetDomainsFromWebPrivacy()
+{
+    static bool canRequest = PAL::isWebPrivacyFrameworkAvailable() && [PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(requestHighValueFraudTargetDomains:completionHandler:)];
+    return canRequest;
+}
+
 HighValueFraudTargetDomainsController& HighValueFraudTargetDomainsController::singleton()
 {
     static MainRunLoopNeverDestroyed<HighValueFraudTargetDomainsController> sharedInstance;
@@ -508,6 +525,9 @@ HighValueFraudTargetDomainsController::HighValueFraudTargetDomainsController()
     : m_retryTimer(RunLoop::mainSingleton(), "HighValueFraudTargetDomainsController::RetryTimer"_s, [this] { update(); })
     , m_nextRetryDelay(highValueFraudTargetDomainsInitialRetryDelay)
 {
+    if (!canRequestHighValueFraudTargetDomainsFromWebPrivacy())
+        return;
+
     scheduleNextUpdate(ContinuousApproximateTime::now());
     update();
 
@@ -540,7 +560,7 @@ void HighValueFraudTargetDomainsController::update()
     if (m_hasInjectedDomainsForTesting)
         return;
 
-    if (!PAL::isWebPrivacyFrameworkAvailable() || ![PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(requestHighValueFraudTargetDomains:completionHandler:)])
+    if (!canRequestHighValueFraudTargetDomainsFromWebPrivacy())
         return;
 
     RetainPtr options = adoptNS([PAL::allocWPResourceRequestOptionsInstance() init]);
@@ -587,14 +607,19 @@ void HighValueFraudTargetDomainsController::update()
 
 bool HighValueFraudTargetDomainsController::contains(const WebCore::RegistrableDomain& domain) const
 {
-    auto now = ContinuousApproximateTime::now();
-    if (now > m_nextScheduledUpdateTime) {
-        auto mutableThis = const_cast<HighValueFraudTargetDomainsController*>(this);
-        mutableThis->scheduleNextUpdate(now);
-        mutableThis->update();
+    if (canRequestHighValueFraudTargetDomainsFromWebPrivacy()) {
+        auto now = ContinuousApproximateTime::now();
+        if (now > m_nextScheduledUpdateTime) {
+            auto mutableThis = const_cast<HighValueFraudTargetDomainsController*>(this);
+            mutableThis->scheduleNextUpdate(now);
+            mutableThis->update();
+        }
     }
 
-    return m_domains.contains(domain);
+    if (m_didReceiveInitialData)
+        return m_domains.contains(domain);
+
+    return isEmbeddedHighValueFraudTargetDomain(domain);
 }
 
 void HighValueFraudTargetDomainsController::setDomainsForTesting(HashSet<WebCore::RegistrableDomain>&& domains)

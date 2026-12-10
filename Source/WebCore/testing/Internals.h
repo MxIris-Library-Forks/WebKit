@@ -367,7 +367,6 @@ public:
         String property;
         double speed;
         bool isThreaded;
-        bool hasHighImpact;
     };
     struct ScrollingNodeID {
         uint64_t nodeIdentifier;
@@ -841,6 +840,7 @@ public:
 
     bool isFromCurrentWorld(JSC::JSValue) const;
     JSC::JSValue evaluateInWorldIgnoringException(const String& name, const String& source);
+    void clearWorldWrappers(const String& name);
 
     void setUsesOverlayScrollbars(bool);
 

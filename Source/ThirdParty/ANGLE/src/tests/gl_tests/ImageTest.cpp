@@ -126,6 +126,27 @@ uint32_t ToRGB9E5(GLColorRGB color)
     uint32_t blue  = static_cast<uint32_t>(color.B * 511.0 / 255.0 + 0.5);
     return 0x78000000 | blue << 18 | green << 9 | red;
 }
+
+// The sibling of an EGLImage that a test respecifies.
+enum class RespecifiedSibling
+{
+    Source,
+    Target,
+};
+
+// How a test respecifies a texture sibling of an EGLImage.
+enum class TextureRespecification
+{
+    TexImage,
+    TexStorage,
+};
+
+// Whether a test destroys the EGLImage and its other sibling after respecifying a sibling.
+enum class DestroyImageAndOtherSibling
+{
+    No,
+    Yes,
+};
 }  // anonymous namespace
 
 class ImageTest : public ANGLETest<>
@@ -1290,6 +1311,13 @@ void main()
     void SourceRenderbufferTargetTexture_helper(const EGLint *attribs);
     void SourceRenderbufferTargetTextureExternal_helper(const EGLint *attribs);
     void SourceRenderbufferTargetRenderbuffer_helper(const EGLint *attribs);
+    void Respecify2DSiblingWhileAttachedToFramebuffer_helper(
+        RespecifiedSibling respecifiedSibling,
+        TextureRespecification respecification,
+        DestroyImageAndOtherSibling destroyImageAndOtherSibling);
+    void RespecifyRenderbufferSiblingWhileAttachedToFramebuffer_helper(
+        RespecifiedSibling respecifiedSibling,
+        DestroyImageAndOtherSibling destroyImageAndOtherSibling);
     void FixedRatedCompressionBasicHelper(const GLint *attribs);
     void FixedRatedCompressionImageAttribCheck(EGLImageKHR image,
                                                const GLint *attribs,
@@ -3957,6 +3985,256 @@ TEST_P(ImageTest, Target2DRebindWhileAttachedToFramebufferDestroyPrevious)
     eglDestroyImageKHR(window->getDisplay(), imageB);
 }
 
+// Attach a sibling of a 2D texture image to a framebuffer and read it, so that the framebuffer uses
+// the image. Then respecify the sibling, which orphans the image, and draw to it. The drawing goes
+// to the respecified texture, and the other sibling keeps the contents of the image. Optionally,
+// destroy the image and the other sibling and draw again.
+void ImageTest::Respecify2DSiblingWhileAttachedToFramebuffer_helper(
+    RespecifiedSibling respecifiedSibling,
+    TextureRespecification respecification,
+    DestroyImageAndOtherSibling destroyImageAndOtherSibling)
+{
+    EGLWindow *window = getEGLWindow();
+    ANGLE_SKIP_TEST_IF(!hasOESExt() || !hasBaseExt() || !has2DTextureExt());
+    ANGLE_SKIP_TEST_IF(respecification == TextureRespecification::TexStorage &&
+                       getClientMajorVersion() < 3 &&
+                       (!IsGLExtensionEnabled("GL_EXT_texture_storage") ||
+                        !IsGLExtensionEnabled("GL_OES_rgb8_rgba8")));
+
+    ANGLE_GL_PROGRAM(drawRed, essl1_shaders::vs::Simple(), essl1_shaders::fs::Red());
+    ANGLE_GL_PROGRAM(drawGreen, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
+
+    GLTexture source;
+    EGLImageKHR image;
+    createEGLImage2DTextureSource(1, 1, GL_RGBA, GL_UNSIGNED_BYTE, kDefaultAttribs,
+                                  GLColor::blue.data(), source, &image);
+    GLTexture target;
+    createEGLImageTargetTexture2D(image, target);
+
+    GLTexture &respecified = respecifiedSibling == RespecifiedSibling::Source ? source : target;
+    GLTexture &other       = respecifiedSibling == RespecifiedSibling::Source ? target : source;
+
+    GLFramebuffer framebuffer;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, respecified, 0);
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::blue);
+
+    glBindTexture(GL_TEXTURE_2D, respecified);
+    switch (respecification)
+    {
+        case TextureRespecification::TexImage:
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            break;
+        case TextureRespecification::TexStorage:
+            if (getClientMajorVersion() >= 3)
+            {
+                glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1);
+            }
+            else
+            {
+                glTexStorage2DEXT(GL_TEXTURE_2D, 1, GL_RGBA8_OES, 1, 1);
+            }
+            break;
+    }
+    ASSERT_GL_NO_ERROR();
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+
+    drawQuad(drawRed, essl1_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    verifyResults2D(respecified, GLColor::red.data());
+    verifyResults2D(other, GLColor::blue.data());
+    ASSERT_GL_NO_ERROR();
+
+    if (destroyImageAndOtherSibling == DestroyImageAndOtherSibling::Yes)
+    {
+        eglDestroyImageKHR(window->getDisplay(), image);
+        image = EGL_NO_IMAGE_KHR;
+        other.reset();
+
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+        drawQuad(drawGreen, essl1_shaders::PositionAttrib(), 0.5f);
+        EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        verifyResults2D(respecified, GLColor::green.data());
+        ASSERT_GL_NO_ERROR();
+    }
+
+    if (image != EGL_NO_IMAGE_KHR)
+    {
+        eglDestroyImageKHR(window->getDisplay(), image);
+    }
+}
+
+// Respecify the target texture with glTexImage2D while it is attached to a framebuffer, and draw.
+TEST_P(ImageTest, Target2DRespecifyWithTexImageWhileAttachedToFramebuffer)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Target,
+                                                        TextureRespecification::TexImage,
+                                                        DestroyImageAndOtherSibling::No);
+}
+
+// Respecify the target texture with glTexImage2D while it is attached to a framebuffer, destroy
+// the image and the source, and draw.
+TEST_P(ImageTest, Target2DRespecifyWithTexImageWhileAttachedToFramebufferDestroyImage)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Target,
+                                                        TextureRespecification::TexImage,
+                                                        DestroyImageAndOtherSibling::Yes);
+}
+
+// Respecify the target texture with glTexStorage2D while it is attached to a framebuffer, and
+// draw.
+TEST_P(ImageTest, Target2DRespecifyWithTexStorageWhileAttachedToFramebuffer)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Target,
+                                                        TextureRespecification::TexStorage,
+                                                        DestroyImageAndOtherSibling::No);
+}
+
+// Respecify the target texture with glTexStorage2D while it is attached to a framebuffer, destroy
+// the image and the source, and draw.
+TEST_P(ImageTest, Target2DRespecifyWithTexStorageWhileAttachedToFramebufferDestroyImage)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Target,
+                                                        TextureRespecification::TexStorage,
+                                                        DestroyImageAndOtherSibling::Yes);
+}
+
+// Respecify the source texture with glTexImage2D while it is attached to a framebuffer, and draw.
+TEST_P(ImageTest, Source2DRespecifyWithTexImageWhileAttachedToFramebuffer)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Source,
+                                                        TextureRespecification::TexImage,
+                                                        DestroyImageAndOtherSibling::No);
+}
+
+// Respecify the source texture with glTexImage2D while it is attached to a framebuffer, destroy
+// the image and the target, and draw.
+TEST_P(ImageTest, Source2DRespecifyWithTexImageWhileAttachedToFramebufferDestroyImage)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Source,
+                                                        TextureRespecification::TexImage,
+                                                        DestroyImageAndOtherSibling::Yes);
+}
+
+// Respecify the source texture with glTexStorage2D while it is attached to a framebuffer, and
+// draw.
+TEST_P(ImageTest, Source2DRespecifyWithTexStorageWhileAttachedToFramebuffer)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Source,
+                                                        TextureRespecification::TexStorage,
+                                                        DestroyImageAndOtherSibling::No);
+}
+
+// Respecify the source texture with glTexStorage2D while it is attached to a framebuffer, destroy
+// the image and the target, and draw.
+TEST_P(ImageTest, Source2DRespecifyWithTexStorageWhileAttachedToFramebufferDestroyImage)
+{
+    Respecify2DSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Source,
+                                                        TextureRespecification::TexStorage,
+                                                        DestroyImageAndOtherSibling::Yes);
+}
+
+// Attach a sibling of a renderbuffer image to a framebuffer and read it, so that the framebuffer
+// uses the image. Then respecify the sibling with glRenderbufferStorage, which orphans the image,
+// and draw to it. The drawing goes to the respecified renderbuffer, and the other sibling keeps
+// the contents of the image. Optionally, destroy the image and the other sibling and draw again.
+void ImageTest::RespecifyRenderbufferSiblingWhileAttachedToFramebuffer_helper(
+    RespecifiedSibling respecifiedSibling,
+    DestroyImageAndOtherSibling destroyImageAndOtherSibling)
+{
+    EGLWindow *window = getEGLWindow();
+    ANGLE_SKIP_TEST_IF(!hasOESExt() || !hasBaseExt() || !hasRenderbufferExt());
+
+    ANGLE_GL_PROGRAM(drawRed, essl1_shaders::vs::Simple(), essl1_shaders::fs::Red());
+    ANGLE_GL_PROGRAM(drawGreen, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
+    ANGLE_GL_PROGRAM(drawBlue, essl1_shaders::vs::Simple(), essl1_shaders::fs::Blue());
+
+    GLRenderbuffer source;
+    EGLImageKHR image;
+    createEGLImageRenderbufferSource(1, 1, GL_RGBA8_OES, kDefaultAttribs, source, &image);
+    GLRenderbuffer target;
+    createEGLImageTargetRenderbuffer(image, target);
+
+    GLRenderbuffer &respecified =
+        respecifiedSibling == RespecifiedSibling::Source ? source : target;
+    GLRenderbuffer &other = respecifiedSibling == RespecifiedSibling::Source ? target : source;
+
+    GLFramebuffer framebuffer;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, other);
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+    drawQuad(drawBlue, essl1_shaders::PositionAttrib(), 0.5f);
+
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, respecified);
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::blue);
+
+    glBindRenderbuffer(GL_RENDERBUFFER, respecified);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8_OES, 1, 1);
+    ASSERT_GL_NO_ERROR();
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+
+    drawQuad(drawRed, essl1_shaders::PositionAttrib(), 0.5f);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+
+    verifyResultsRenderbuffer(other, GLColor::blue.data());
+    ASSERT_GL_NO_ERROR();
+
+    if (destroyImageAndOtherSibling == DestroyImageAndOtherSibling::Yes)
+    {
+        eglDestroyImageKHR(window->getDisplay(), image);
+        image = EGL_NO_IMAGE_KHR;
+        other.reset();
+
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+        drawQuad(drawGreen, essl1_shaders::PositionAttrib(), 0.5f);
+        EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+        ASSERT_GL_NO_ERROR();
+    }
+
+    if (image != EGL_NO_IMAGE_KHR)
+    {
+        eglDestroyImageKHR(window->getDisplay(), image);
+    }
+}
+
+// Respecify the target renderbuffer while it is attached to a framebuffer, and draw.
+TEST_P(ImageTest, TargetRenderbufferRespecifyWhileAttachedToFramebuffer)
+{
+    RespecifyRenderbufferSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Target,
+                                                                  DestroyImageAndOtherSibling::No);
+}
+
+// Respecify the target renderbuffer while it is attached to a framebuffer, destroy the image and
+// the source, and draw.
+TEST_P(ImageTest, TargetRenderbufferRespecifyWhileAttachedToFramebufferDestroyImage)
+{
+    RespecifyRenderbufferSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Target,
+                                                                  DestroyImageAndOtherSibling::Yes);
+}
+
+// Respecify the source renderbuffer while it is attached to a framebuffer, and draw.
+TEST_P(ImageTest, SourceRenderbufferRespecifyWhileAttachedToFramebuffer)
+{
+    RespecifyRenderbufferSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Source,
+                                                                  DestroyImageAndOtherSibling::No);
+}
+
+// Respecify the source renderbuffer while it is attached to a framebuffer, destroy the image and
+// the target, and draw.
+TEST_P(ImageTest, SourceRenderbufferRespecifyWhileAttachedToFramebufferDestroyImage)
+{
+    RespecifyRenderbufferSiblingWhileAttachedToFramebuffer_helper(RespecifiedSibling::Source,
+                                                                  DestroyImageAndOtherSibling::Yes);
+}
+
 #if defined(ANGLE_ENABLE_WGPU)
 // Testing source WebGPU Texture EGL image, target 2D texture
 TEST_P(ImageTest, SourceWebGPUTextureTarget2D)
@@ -4039,6 +4317,171 @@ TEST_P(ImageTest, SourceWebGPUTextureRenderbuffer)
     eglDestroyImageKHR(window->getDisplay(), image);
     wgpu.textureRelease(source);
 }
+
+// The ImageTest helpers, without the programs that ImageTest compiles, which the tests don't use.
+// In ES 3.0 contexts, the WGSL translator fails to compile some of them: it translates GLSL
+// textureSize() into WGSL textureDimensions(), which returns vec2<u32> or vec3<u32>, without the
+// cast to an ivec, so expressions like textureSize(tex, 0) - ivec2(1) fail with "no matching
+// overload for operator -(vec2<u32>, vec2<i32>)".
+class ImageTestWebGPU : public ImageTest
+{
+  protected:
+    void testSetUp() override { mTextureProgram = 0; }
+};
+
+// Testing a resolve of 4x renderbuffers into a texture bound to an EGL image of a WebGPU texture,
+// as WebGL resolves its antialiased drawing buffer: with and without alpha, which the image drops
+// with EGL_TEXTURE_INTERNAL_FORMAT_ANGLE GL_RGB8, and with and without depth and stencil.
+TEST_P(ImageTestWebGPU, SourceWebGPUTextureMultisampleResolve)
+{
+    EGLWindow *window = getEGLWindow();
+
+    ANGLE_SKIP_TEST_IF(!hasOESExt() || !hasBaseExt() || !has2DTextureExt());
+    ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
+    const bool isES3 = getClientMajorVersion() >= 3;
+    if (!isES3)
+    {
+        ASSERT_TRUE(IsGLExtensionEnabled("GL_ANGLE_framebuffer_multisample"));
+        ASSERT_TRUE(IsGLExtensionEnabled("GL_ANGLE_framebuffer_blit"));
+        ASSERT_TRUE(IsGLExtensionEnabled("GL_OES_rgb8_rgba8"));
+        ASSERT_TRUE(IsGLExtensionEnabled("GL_OES_packed_depth_stencil"));
+    }
+
+    const DawnProcTable &wgpu = getWebGPUProcs();
+    constexpr GLsizei kSize   = 16;
+
+    ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), essl1_shaders::fs::UniformColor());
+    glUseProgram(program);
+    const GLint colorLocation = glGetUniformLocation(program, essl1_shaders::ColorUniform());
+    ASSERT_NE(-1, colorLocation);
+    const GLint positionLocation = glGetAttribLocation(program, essl1_shaders::PositionAttrib());
+    ASSERT_NE(-1, positionLocation);
+
+    // The lower right half of the framebuffer, whose edge crosses the pixels on the diagonal.
+    constexpr std::array<GLfloat, 6> kTriangle = {-1, -1, 1, -1, 1, 1};
+    GLBuffer vertexBuffer;
+    glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(kTriangle), kTriangle.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(positionLocation, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glEnableVertexAttribArray(positionLocation);
+
+    auto renderbufferStorageMultisample = [isES3](GLenum internalFormat) {
+        if (isES3)
+        {
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, internalFormat, kSize, kSize);
+        }
+        else
+        {
+            glRenderbufferStorageMultisampleANGLE(GL_RENDERBUFFER, 4, internalFormat, kSize, kSize);
+        }
+    };
+
+    for (bool hasAlpha : {true, false})
+    {
+        for (bool hasDepthStencil : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message()
+                         << (hasAlpha ? "RGBA8" : "RGB8") << (hasDepthStencil ? ", D24S8" : ""));
+
+            WGPUTextureDescriptor desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+            desc.usage     = WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst |
+                             WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+            desc.dimension = WGPUTextureDimension_2D;
+            desc.size      = {kSize, kSize, 1};
+            desc.format    = WGPUTextureFormat_RGBA8Unorm;
+            const EGLint rgbAttribs[]  = {EGL_TEXTURE_INTERNAL_FORMAT_ANGLE, GL_RGB8, EGL_NONE};
+            const EGLint rgbaAttribs[] = {EGL_NONE};
+            WGPUTexture source;
+            EGLImageKHR image;
+            createEGLImageWebGPUTextureClientBufferSource(desc, hasAlpha ? rgbaAttribs : rgbAttribs,
+                                                          {}, 0, &source, &image);
+            GLTexture texture;
+            createEGLImageTargetTexture2D(image, texture);
+            GLFramebuffer resolveFramebuffer;
+            glBindFramebuffer(GL_FRAMEBUFFER, resolveFramebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+
+            GLRenderbuffer color;
+            glBindRenderbuffer(GL_RENDERBUFFER, color);
+            renderbufferStorageMultisample(hasAlpha ? GL_RGBA8_OES : GL_RGB8_OES);
+            GLFramebuffer multisampledFramebuffer;
+            glBindFramebuffer(GL_FRAMEBUFFER, multisampledFramebuffer);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+            GLRenderbuffer depthStencil;
+            if (hasDepthStencil)
+            {
+                glBindRenderbuffer(GL_RENDERBUFFER, depthStencil);
+                renderbufferStorageMultisample(GL_DEPTH24_STENCIL8_OES);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                          depthStencil);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER,
+                                          depthStencil);
+            }
+            ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+
+            glViewport(0, 0, kSize, kSize);
+            glClearColor(0, 0, 1, 0.5f);
+            glClearDepthf(1);
+            glClearStencil(0);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+            if (hasDepthStencil)
+            {
+                glEnable(GL_DEPTH_TEST);
+                glDepthFunc(GL_LESS);
+            }
+            glUniform4f(colorLocation, 1, 0, 0, 0.5f);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            if (hasDepthStencil)
+            {
+                // Green fails the depth test against red, and the stencil test.
+                glUniform4f(colorLocation, 0, 1, 0, 0.5f);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glDisable(GL_DEPTH_TEST);
+                glEnable(GL_STENCIL_TEST);
+                glStencilFunc(GL_EQUAL, 1, 0xFF);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glDisable(GL_STENCIL_TEST);
+            }
+            ASSERT_GL_NO_ERROR();
+
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, multisampledFramebuffer);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFramebuffer);
+            if (isES3)
+            {
+                glBlitFramebuffer(0, 0, kSize, kSize, 0, 0, kSize, kSize, GL_COLOR_BUFFER_BIT,
+                                  GL_NEAREST);
+            }
+            else
+            {
+                glBlitFramebufferANGLE(0, 0, kSize, kSize, 0, 0, kSize, kSize, GL_COLOR_BUFFER_BIT,
+                                       GL_NEAREST);
+            }
+            ASSERT_GL_NO_ERROR();
+
+            glBindFramebuffer(GL_FRAMEBUFFER, resolveFramebuffer);
+            const GLubyte alpha = hasAlpha ? 128 : 255;
+            EXPECT_PIXEL_NEAR(0, kSize - 1, 0, 0, 255, alpha, 1);
+            EXPECT_PIXEL_NEAR(kSize - 1, 0, 255, 0, 0, alpha, 1);
+            for (GLint i = 0; i < kSize; ++i)
+            {
+                // The edge covers some of the samples of the pixels on the diagonal.
+                const GLColor pixel = ReadColor(i, i);
+                EXPECT_GT(pixel.R, 0) << "pixel " << i;
+                EXPECT_LT(pixel.R, 255) << "pixel " << i;
+                EXPECT_EQ(0, pixel.G) << "pixel " << i;
+                EXPECT_NEAR(255, pixel.R + pixel.B, 1) << "pixel " << i;
+                EXPECT_NEAR(alpha, pixel.A, 1) << "pixel " << i;
+            }
+
+            eglDestroyImageKHR(window->getDisplay(), image);
+            wgpu.textureRelease(source);
+        }
+    }
+}
+
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(ImageTestWebGPU);
+ANGLE_INSTANTIATE_TEST(ImageTestWebGPU, ES2_WEBGPU(), ES3_WEBGPU());
 #endif  // defined(ANGLE_ENABLE_WGPU)
 
 // Testing source AHB EGL image, target 2D texture and delete when in use
@@ -16340,50 +16783,197 @@ TEST_P(ImageTest, CreateImageWithNonCurrentContextTwoThreads)
 // EGLImage of a WebGPU texture is also read outside of GL, so an EGLImage target that stops using
 // the image records the updates staged for it, and they come before the work that is submitted
 // next. The tests attach an EGLImage target of a WebGPU texture that holds red to a framebuffer,
-// release the target, and read the texture through WebGPU.
-class ImageTestWebGPURobustInit : public ImageTest
+// make the target stop using the image in each of the ways that EGL_KHR_image_base and
+// EGL_KHR_gl_image allow, and read the texture through WebGPU.
+namespace
+{
+enum class ImageTargetKind
+{
+    Texture,
+    Renderbuffer,
+};
+
+// How the target stops using the image.
+enum class ImageTargetLeave
+{
+    // The target is bound to another EGLImage.
+    Rebind,
+    // The target is bound to the same EGLImage again.
+    RebindSameImage,
+    // The target texture is respecified.
+    TexImage2D,
+    TexStorage2D,
+    CopyTexImage2D,
+    CopyTextureCHROMIUM,
+    CompressedTexImage2D,
+    // The target texture is not mipmap complete, so glGenerateMipmap respecifies it.
+    GenerateMipmap,
+    // The target renderbuffer is respecified.
+    RenderbufferStorage,
+    RenderbufferStorageMultisample,
+    // The target is deleted.
+    Delete,
+    // The context of the target is destroyed, which deletes the target.
+    DestroyContext,
+};
+
+struct ImageTargetLeaveCase
+{
+    ImageTargetKind target;
+    ImageTargetLeave leave;
+};
+
+using ImageTestWebGPURobustInitParams = std::tuple<angle::PlatformParameters, ImageTargetLeaveCase>;
+
+const char *ImageTargetLeaveName(ImageTargetLeave leave)
+{
+    switch (leave)
+    {
+        case ImageTargetLeave::Rebind:
+            return "Rebind";
+        case ImageTargetLeave::RebindSameImage:
+            return "RebindSameImage";
+        case ImageTargetLeave::TexImage2D:
+            return "TexImage2D";
+        case ImageTargetLeave::TexStorage2D:
+            return "TexStorage2D";
+        case ImageTargetLeave::CopyTexImage2D:
+            return "CopyTexImage2D";
+        case ImageTargetLeave::CopyTextureCHROMIUM:
+            return "CopyTextureCHROMIUM";
+        case ImageTargetLeave::CompressedTexImage2D:
+            return "CompressedTexImage2D";
+        case ImageTargetLeave::GenerateMipmap:
+            return "GenerateMipmap";
+        case ImageTargetLeave::RenderbufferStorage:
+            return "RenderbufferStorage";
+        case ImageTargetLeave::RenderbufferStorageMultisample:
+            return "RenderbufferStorageMultisample";
+        case ImageTargetLeave::Delete:
+            return "Delete";
+        case ImageTargetLeave::DestroyContext:
+            return "DestroyContext";
+    }
+    return "";
+}
+
+std::string ImageTestWebGPURobustInitPrint(
+    const ::testing::TestParamInfo<ImageTestWebGPURobustInitParams> &info)
+{
+    const ImageTargetLeaveCase &leaveCase = std::get<1>(info.param);
+    std::stringstream ss;
+    ss << std::get<0>(info.param) << "__"
+       << (leaveCase.target == ImageTargetKind::Texture ? "Texture" : "Renderbuffer") << "_"
+       << ImageTargetLeaveName(leaveCase.leave);
+    return ss.str();
+}
+
+// Every way that a target texture or renderbuffer can stop using its image in OpenGL ES 3.0 with
+// the extensions of the WebGPU back end.
+constexpr ImageTargetLeaveCase kImageTargetLeaveCases[] = {
+    {ImageTargetKind::Texture, ImageTargetLeave::Rebind},
+    {ImageTargetKind::Texture, ImageTargetLeave::RebindSameImage},
+    {ImageTargetKind::Texture, ImageTargetLeave::TexImage2D},
+    {ImageTargetKind::Texture, ImageTargetLeave::TexStorage2D},
+    {ImageTargetKind::Texture, ImageTargetLeave::CopyTexImage2D},
+    {ImageTargetKind::Texture, ImageTargetLeave::CopyTextureCHROMIUM},
+    {ImageTargetKind::Texture, ImageTargetLeave::CompressedTexImage2D},
+    {ImageTargetKind::Texture, ImageTargetLeave::GenerateMipmap},
+    {ImageTargetKind::Texture, ImageTargetLeave::Delete},
+    {ImageTargetKind::Texture, ImageTargetLeave::DestroyContext},
+    {ImageTargetKind::Renderbuffer, ImageTargetLeave::Rebind},
+    {ImageTargetKind::Renderbuffer, ImageTargetLeave::RebindSameImage},
+    {ImageTargetKind::Renderbuffer, ImageTargetLeave::RenderbufferStorage},
+    {ImageTargetKind::Renderbuffer, ImageTargetLeave::RenderbufferStorageMultisample},
+    {ImageTargetKind::Renderbuffer, ImageTargetLeave::Delete},
+    {ImageTargetKind::Renderbuffer, ImageTargetLeave::DestroyContext},
+};
+}  // anonymous namespace
+
+class ImageTestWebGPURobustInit : public ANGLETest<ImageTestWebGPURobustInitParams>
 {
   protected:
     static constexpr uint32_t kSize = 4;
 
-    enum class Target
+    ImageTestWebGPURobustInit()
     {
-        Texture,
-        Renderbuffer,
-    };
+        setWindowWidth(kSize);
+        setWindowHeight(kSize);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+        setRobustResourceInit(true);
+    }
 
-    enum class Release
+    ImageTargetKind targetKind() const { return std::get<1>(GetParam()).target; }
+    ImageTargetLeave leave() const { return std::get<1>(GetParam()).leave; }
+
+    bool hasWebGPUExtensions() const
     {
-        // The target is bound to another EGLImage.
-        Rebind,
-        // The target is given storage of its own.
-        Respecify,
-        // The target is deleted.
-        Delete,
-    };
+        EGLDisplay display = getEGLWindow()->getDisplay();
+        if (!IsEGLClientExtensionEnabled("EGL_EXT_device_query") ||
+            !IsEGLDisplayExtensionEnabled(display, kWebGPUTextureExt))
+        {
+            return false;
+        }
+        EGLAttrib device = 0;
+        EXPECT_EGL_TRUE(eglQueryDisplayAttribEXT(display, EGL_DEVICE_EXT, &device));
+        return IsEGLDeviceExtensionEnabled(reinterpret_cast<EGLDeviceEXT>(device),
+                                           kWebGPUDeviceExt);
+    }
 
-    ImageTestWebGPURobustInit() { setRobustResourceInit(true); }
+    const DawnProcTable &getWebGPUProcs() const { return dawn::native::GetProcs(); }
 
-    // The tests use none of the programs of ImageTest.
-    void testSetUp() override {}
-    void testTearDown() override {}
+    // Returns the device and the adapter of the display, which the caller releases.
+    void getWebGPUDeviceAndAdapter(WGPUDevice *deviceOut, WGPUAdapter *adapterOut)
+    {
+        EGLAttrib eglDevice = 0;
+        EXPECT_EGL_TRUE(
+            eglQueryDisplayAttribEXT(getEGLWindow()->getDisplay(), EGL_DEVICE_EXT, &eglDevice));
+        EGLAttrib deviceAttrib = 0;
+        EXPECT_EGL_TRUE(eglQueryDeviceAttribEXT(reinterpret_cast<EGLDeviceEXT>(eglDevice),
+                                                EGL_WEBGPU_DEVICE_ANGLE, &deviceAttrib));
+        EGLAttrib adapterAttrib = 0;
+        EXPECT_EGL_TRUE(eglQueryDeviceAttribEXT(reinterpret_cast<EGLDeviceEXT>(eglDevice),
+                                                EGL_WEBGPU_ADAPTER_ANGLE, &adapterAttrib));
+        *deviceOut  = reinterpret_cast<WGPUDevice>(deviceAttrib);
+        *adapterOut = reinterpret_cast<WGPUAdapter>(adapterAttrib);
+    }
 
+    // Creates a WebGPU texture that holds red and an EGLImage of it.
     void createRedWebGPUTextureImage(WGPUTexture *textureOut, EGLImageKHR *imageOut)
     {
-        std::vector<GLubyte> data;
-        for (uint32_t i = 0; i < kSize * kSize; ++i)
-        {
-            data.insert(data.end(), {255, 0, 0, 255});
-        }
+        const DawnProcTable &wgpu = getWebGPUProcs();
+        WGPUDevice device         = nullptr;
+        WGPUAdapter adapter       = nullptr;
+        getWebGPUDeviceAndAdapter(&device, &adapter);
+
         WGPUTextureDescriptor desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
         desc.usage     = WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst |
                          WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
         desc.dimension = WGPUTextureDimension_2D;
         desc.size      = {kSize, kSize, 1};
         desc.format    = WGPUTextureFormat_RGBA8Unorm;
+        *textureOut    = wgpu.deviceCreateTexture(device, &desc);
+
+        const std::vector<GLColor> data(kSize * kSize, GLColor::red);
+        WGPUTexelCopyTextureInfo copyDest    = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        copyDest.texture                     = *textureOut;
+        WGPUTexelCopyBufferLayout dataLayout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        dataLayout.bytesPerRow               = kSize * sizeof(GLColor);
+        WGPUQueue queue                      = wgpu.deviceGetQueue(device);
+        wgpu.queueWriteTexture(queue, &copyDest, data.data(), data.size() * sizeof(GLColor),
+                               &dataLayout, &desc.size);
+        wgpu.queueRelease(queue);
+        wgpu.adapterRelease(adapter);
+        wgpu.deviceRelease(device);
+
         const EGLint attribs[] = {EGL_NONE};
-        createEGLImageWebGPUTextureClientBufferSource(desc, attribs, data, kSize * 4, textureOut,
-                                                      imageOut);
+
+        *imageOut = eglCreateImageKHR(getEGLWindow()->getDisplay(), EGL_NO_CONTEXT,
+                                      EGL_WEBGPU_TEXTURE_ANGLE, *textureOut, attribs);
+        ASSERT_EGL_SUCCESS();
     }
 
     // Reads the texture through WebGPU, after the work that GL has submitted.
@@ -16392,14 +16982,9 @@ class ImageTestWebGPURobustInit : public ImageTest
         constexpr uint32_t kBytesPerRow = 256;
 
         const DawnProcTable &wgpu = getWebGPUProcs();
-        WGPUDevice device         = getWebGPUDevice();
-        EGLAttrib eglDevice       = 0;
-        EXPECT_EGL_TRUE(
-            eglQueryDisplayAttribEXT(getEGLWindow()->getDisplay(), EGL_DEVICE_EXT, &eglDevice));
-        EGLAttrib adapterAttrib = 0;
-        EXPECT_EGL_TRUE(eglQueryDeviceAttribEXT(reinterpret_cast<EGLDeviceEXT>(eglDevice),
-                                                EGL_WEBGPU_ADAPTER_ANGLE, &adapterAttrib));
-        WGPUAdapter adapter   = reinterpret_cast<WGPUAdapter>(adapterAttrib);
+        WGPUDevice device         = nullptr;
+        WGPUAdapter adapter       = nullptr;
+        getWebGPUDeviceAndAdapter(&device, &adapter);
         WGPUInstance instance = wgpu.adapterGetInstance(adapter);
 
         WGPUBufferDescriptor bufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -16453,24 +17038,40 @@ class ImageTestWebGPURobustInit : public ImageTest
     }
 
     // Creates the WebGPU texture `mSource` that holds red, the framebuffer `mFramebuffer` and the
-    // EGLImage target `mTexture` or `mRenderbuffer` of `target`, attached to it.
-    void setUpTarget(Target target)
+    // EGLImage target `mTarget`, attached to it. When the target leaves the image by the
+    // destruction of its context, they are created in a context of their own, which stays current
+    // until then.
+    void setUpTarget()
     {
-        createRedWebGPUTextureImage(&mSource, &mImage);
-        mTarget = target;
-        glBindFramebuffer(GL_FRAMEBUFFER, mFramebuffer);
-        if (target == Target::Texture)
+        if (leave() == ImageTargetLeave::DestroyContext)
         {
-            createEGLImageTargetTexture2D(mImage, mTexture);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mTexture,
-                                   0);
+            EGLWindow *window = getEGLWindow();
+            mTargetContext    = window->createContext(EGL_NO_CONTEXT, nullptr);
+            ASSERT_NE(mTargetContext, EGL_NO_CONTEXT);
+            ASSERT_EGL_TRUE(eglMakeCurrent(window->getDisplay(), window->getSurface(),
+                                           window->getSurface(), mTargetContext));
+        }
+
+        createRedWebGPUTextureImage(&mSource, &mImage);
+        glGenFramebuffers(1, &mFramebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, mFramebuffer);
+        if (targetKind() == ImageTargetKind::Texture)
+        {
+            glGenTextures(1, &mTarget);
+            glBindTexture(GL_TEXTURE_2D, mTarget);
+            glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, mImage);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mTarget, 0);
         }
         else
         {
-            createEGLImageTargetRenderbuffer(mImage, mRenderbuffer);
+            glGenRenderbuffers(1, &mTarget);
+            glBindRenderbuffer(GL_RENDERBUFFER, mTarget);
+            glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, mImage);
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
-                                      mRenderbuffer);
+                                      mTarget);
         }
+        ASSERT_GL_NO_ERROR();
         ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
     }
 
@@ -16482,43 +17083,119 @@ class ImageTestWebGPURobustInit : public ImageTest
         ASSERT_GL_NO_ERROR();
     }
 
-    void releaseTarget(Release release)
+    // Deletes the framebuffer, so that it doesn't keep the target alive, and the target.
+    void deleteTarget()
     {
-        switch (release)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &mFramebuffer);
+        mFramebuffer = 0;
+        if (targetKind() == ImageTargetKind::Texture)
         {
-            case Release::Rebind:
+            glDeleteTextures(1, &mTarget);
+        }
+        else
+        {
+            glDeleteRenderbuffers(1, &mTarget);
+        }
+        mTarget = 0;
+    }
+
+    void leaveImage()
+    {
+        // The data that respecifies the target texture, blue.
+        const std::vector<GLColor> blue(kSize * kSize, GLColor::blue);
+        glBindTexture(GL_TEXTURE_2D, targetKind() == ImageTargetKind::Texture ? mTarget : 0);
+        glBindRenderbuffer(GL_RENDERBUFFER,
+                           targetKind() == ImageTargetKind::Renderbuffer ? mTarget : 0);
+
+        switch (leave())
+        {
+            case ImageTargetLeave::Rebind:
                 createRedWebGPUTextureImage(&mOtherSource, &mOtherImage);
-                if (mTarget == Target::Texture)
+                if (targetKind() == ImageTargetKind::Texture)
                 {
-                    glBindTexture(GL_TEXTURE_2D, mTexture);
                     glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, mOtherImage);
                 }
                 else
                 {
-                    glBindRenderbuffer(GL_RENDERBUFFER, mRenderbuffer);
                     glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, mOtherImage);
                 }
                 break;
-            case Release::Respecify:
-                if (mTarget == Target::Texture)
+            case ImageTargetLeave::RebindSameImage:
+                if (targetKind() == ImageTargetKind::Texture)
                 {
-                    glBindTexture(GL_TEXTURE_2D, mTexture);
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA,
-                                 GL_UNSIGNED_BYTE, nullptr);
+                    glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, mImage);
                 }
                 else
                 {
-                    glBindRenderbuffer(GL_RENDERBUFFER, mRenderbuffer);
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, kSize, kSize);
+                    glEGLImageTargetRenderbufferStorageOES(GL_RENDERBUFFER, mImage);
                 }
                 break;
-            case Release::Delete:
-                // Delete the framebuffer first, so that the target isn't kept alive by it.
-                glBindFramebuffer(GL_FRAMEBUFFER, 0);
-                mFramebuffer.reset();
-                mTexture.reset();
-                mRenderbuffer.reset();
+            case ImageTargetLeave::TexImage2D:
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                             nullptr);
                 break;
+            case ImageTargetLeave::TexStorage2D:
+                glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, kSize, kSize);
+                break;
+            case ImageTargetLeave::CopyTexImage2D:
+            {
+                GLRenderbuffer colorbuffer;
+                glBindRenderbuffer(GL_RENDERBUFFER, colorbuffer);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, kSize, kSize);
+                GLFramebuffer copySource;
+                glBindFramebuffer(GL_FRAMEBUFFER, copySource);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
+                                          colorbuffer);
+                const GLfloat blueColor[] = {0, 0, 1, 1};
+                glClearBufferfv(GL_COLOR, 0, blueColor);
+                glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 0, 0, kSize, kSize, 0);
+                glBindFramebuffer(GL_FRAMEBUFFER, mFramebuffer);
+                break;
+            }
+            case ImageTargetLeave::CopyTextureCHROMIUM:
+            {
+                GLTexture copySource;
+                glBindTexture(GL_TEXTURE_2D, copySource);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                             blue.data());
+                glCopyTextureCHROMIUM(copySource, 0, GL_TEXTURE_2D, mTarget, 0, GL_RGBA,
+                                      GL_UNSIGNED_BYTE, GL_FALSE, GL_FALSE, GL_FALSE);
+                break;
+            }
+            case ImageTargetLeave::CompressedTexImage2D:
+            {
+                // One 4x4 block of GL_COMPRESSED_RGBA8_ETC2_EAC, which is in OpenGL ES 3.0.
+                const std::vector<GLubyte> block(16, 0);
+                glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA8_ETC2_EAC, kSize, kSize,
+                                       0, static_cast<GLsizei>(block.size()), block.data());
+                break;
+            }
+            case ImageTargetLeave::GenerateMipmap:
+                // EGL_KHR_gl_image: glGenerateMipmap orphans the image of a texture that is not
+                // mipmap complete. The image has only level 0.
+                glGenerateMipmap(GL_TEXTURE_2D);
+                break;
+            case ImageTargetLeave::RenderbufferStorage:
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, kSize, kSize);
+                break;
+            case ImageTargetLeave::RenderbufferStorageMultisample:
+                glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, kSize, kSize);
+                break;
+            case ImageTargetLeave::Delete:
+                deleteTarget();
+                break;
+            case ImageTargetLeave::DestroyContext:
+            {
+                EGLWindow *window = getEGLWindow();
+                ASSERT_EGL_TRUE(eglMakeCurrent(window->getDisplay(), window->getSurface(),
+                                               window->getSurface(), window->getContext()));
+                ASSERT_EGL_TRUE(eglDestroyContext(window->getDisplay(), mTargetContext));
+                mTargetContext = EGL_NO_CONTEXT;
+                mFramebuffer   = 0;
+                mTarget        = 0;
+                break;
+            }
         }
         ASSERT_GL_NO_ERROR();
     }
@@ -16530,10 +17207,10 @@ class ImageTestWebGPURobustInit : public ImageTest
         const std::vector<GLColor> external = readWebGPUTexture(mSource);
         EXPECT_EQ(external, std::vector<GLColor>(kSize * kSize, expected)) << "through WebGPU";
 
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        mFramebuffer.reset();
-        mTexture.reset();
-        mRenderbuffer.reset();
+        if (mTarget != 0)
+        {
+            deleteTarget();
+        }
         eglDestroyImageKHR(getEGLWindow()->getDisplay(), mImage);
         getWebGPUProcs().textureRelease(mSource);
         if (mOtherSource)
@@ -16544,77 +17221,41 @@ class ImageTestWebGPURobustInit : public ImageTest
         ASSERT_GL_NO_ERROR();
     }
 
-    void testInvalidateThenRelease(Target target, Release release)
-    {
-        ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
-        setUpTarget(target);
-        invalidateAttachment();
-        releaseTarget(release);
-        expectSourceAfterFinish(GLColor::transparentBlack);
-    }
-
-    WGPUTexture mSource      = nullptr;
-    EGLImageKHR mImage       = EGL_NO_IMAGE_KHR;
-    WGPUTexture mOtherSource = nullptr;
-    EGLImageKHR mOtherImage  = EGL_NO_IMAGE_KHR;
-    Target mTarget           = Target::Texture;
-    GLTexture mTexture;
-    GLRenderbuffer mRenderbuffer;
-    GLFramebuffer mFramebuffer;
+    WGPUTexture mSource       = nullptr;
+    EGLImageKHR mImage        = EGL_NO_IMAGE_KHR;
+    WGPUTexture mOtherSource  = nullptr;
+    EGLImageKHR mOtherImage   = EGL_NO_IMAGE_KHR;
+    EGLContext mTargetContext = EGL_NO_CONTEXT;
+    GLuint mTarget            = 0;
+    GLuint mFramebuffer       = 0;
 };
 
-// An invalidated EGLImage target texture that is bound to another image initializes the image.
-TEST_P(ImageTestWebGPURobustInit, InvalidateTextureTargetThenRebind)
+// An invalidated EGLImage target that stops using the image initializes the image.
+TEST_P(ImageTestWebGPURobustInit, InvalidateThenLeave)
 {
-    testInvalidateThenRelease(Target::Texture, Release::Rebind);
+    ANGLE_SKIP_TEST_IF(!hasWebGPUExtensions());
+    setUpTarget();
+    invalidateAttachment();
+    leaveImage();
+    expectSourceAfterFinish(GLColor::transparentBlack);
 }
 
-// An invalidated EGLImage target texture that is respecified initializes the image.
-TEST_P(ImageTestWebGPURobustInit, InvalidateTextureTargetThenRespecify)
+// An EGLImage target that is not invalidated keeps the contents of the image when it stops using
+// the image.
+TEST_P(ImageTestWebGPURobustInit, LeaveKeepsContents)
 {
-    testInvalidateThenRelease(Target::Texture, Release::Respecify);
-}
-
-// An invalidated EGLImage target texture that is deleted initializes the image.
-TEST_P(ImageTestWebGPURobustInit, InvalidateTextureTargetThenDelete)
-{
-    testInvalidateThenRelease(Target::Texture, Release::Delete);
-}
-
-// An invalidated EGLImage target renderbuffer that is bound to another image initializes the image.
-TEST_P(ImageTestWebGPURobustInit, InvalidateRenderbufferTargetThenRebind)
-{
-    testInvalidateThenRelease(Target::Renderbuffer, Release::Rebind);
-}
-
-// An invalidated EGLImage target renderbuffer that is respecified initializes the image.
-TEST_P(ImageTestWebGPURobustInit, InvalidateRenderbufferTargetThenRespecify)
-{
-    testInvalidateThenRelease(Target::Renderbuffer, Release::Respecify);
-}
-
-// An invalidated EGLImage target renderbuffer that is deleted initializes the image.
-TEST_P(ImageTestWebGPURobustInit, InvalidateRenderbufferTargetThenDelete)
-{
-    testInvalidateThenRelease(Target::Renderbuffer, Release::Delete);
-}
-
-// An EGLImage target that is not invalidated keeps the contents of the image when it is bound to
-// another image.
-TEST_P(ImageTestWebGPURobustInit, RebindTextureTargetKeepsContents)
-{
-    ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
-    setUpTarget(Target::Texture);
-    releaseTarget(Release::Rebind);
+    ANGLE_SKIP_TEST_IF(!hasWebGPUExtensions());
+    setUpTarget();
+    leaveImage();
     expectSourceAfterFinish(GLColor::red);
 }
 
 // A glClear whose scissor intersects no pixel leaves the initialization of an invalidated
-// attachment staged, and binding the target to another image records it.
-TEST_P(ImageTestWebGPURobustInit, InvalidateThenClearWithEmptyScissorThenRebind)
+// attachment staged, and the target that stops using the image records it.
+TEST_P(ImageTestWebGPURobustInit, InvalidateThenClearWithEmptyScissorThenLeave)
 {
-    ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
-    setUpTarget(Target::Texture);
+    ANGLE_SKIP_TEST_IF(!hasWebGPUExtensions());
+    setUpTarget();
     invalidateAttachment();
 
     // OpenGL ES 3.0 section 4.2.3: Clear applies the scissor test, so it clears no pixel.
@@ -16625,16 +17266,16 @@ TEST_P(ImageTestWebGPURobustInit, InvalidateThenClearWithEmptyScissorThenRebind)
     glDisable(GL_SCISSOR_TEST);
     EXPECT_GL_NO_ERROR();
 
-    releaseTarget(Release::Rebind);
+    leaveImage();
     expectSourceAfterFinish(GLColor::transparentBlack);
 }
 
 // A glClearBufferfv whose scissor is outside of the framebuffer leaves the initialization of an
-// invalidated attachment staged, and binding the target to another image records it.
-TEST_P(ImageTestWebGPURobustInit, InvalidateThenClearBufferWithScissorOutsideFramebufferThenRebind)
+// invalidated attachment staged, and the target that stops using the image records it.
+TEST_P(ImageTestWebGPURobustInit, InvalidateThenClearBufferWithScissorOutsideFramebufferThenLeave)
 {
-    ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
-    setUpTarget(Target::Texture);
+    ANGLE_SKIP_TEST_IF(!hasWebGPUExtensions());
+    setUpTarget();
     invalidateAttachment();
 
     // OpenGL ES 3.0 section 4.2.3: ClearBuffer* applies the scissor test like Clear.
@@ -16645,61 +17286,73 @@ TEST_P(ImageTestWebGPURobustInit, InvalidateThenClearBufferWithScissorOutsideFra
     glDisable(GL_SCISSOR_TEST);
     EXPECT_GL_NO_ERROR();
 
-    releaseTarget(Release::Rebind);
+    leaveImage();
     expectSourceAfterFinish(GLColor::transparentBlack);
 }
 
 // A triangle fan draw that covers no pixel leaves the initialization of an invalidated attachment
-// staged, and binding the target to another image records it.
-TEST_P(ImageTestWebGPURobustInit, InvalidateThenTriangleFanOutsideViewportThenRebind)
+// staged, and the target that stops using the image records it.
+TEST_P(ImageTestWebGPURobustInit, InvalidateThenTriangleFanOutsideViewportThenLeave)
 {
-    ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
-    setUpTarget(Target::Texture);
+    ANGLE_SKIP_TEST_IF(!hasWebGPUExtensions());
+    setUpTarget();
     invalidateAttachment();
 
-    // The fan is right of the clip volume, so it covers no pixel. The WebGPU back end doesn't draw
-    // triangle fans yet.
-    ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
-    const GLfloat vertices[] = {2, -1, 3, -1, 3, 1, 2, 1};
-    GLBuffer vertexBuffer;
-    glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-    const GLint positionLocation = glGetAttribLocation(program, essl1_shaders::PositionAttrib());
-    glVertexAttribPointer(positionLocation, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-    glEnableVertexAttribArray(positionLocation);
-    glUseProgram(program);
-    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-    EXPECT_GL_NO_ERROR();
-    glDisableVertexAttribArray(positionLocation);
+    // The objects are deleted in the context of the target, which may be destroyed when the target
+    // stops using the image.
+    {
+        // The fan is right of the clip volume, so it covers no pixel. The WebGPU back end doesn't
+        // draw triangle fans yet.
+        ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
+        const GLfloat vertices[] = {2, -1, 3, -1, 3, 1, 2, 1};
+        GLBuffer vertexBuffer;
+        glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+        const GLint positionLocation =
+            glGetAttribLocation(program, essl1_shaders::PositionAttrib());
+        glVertexAttribPointer(positionLocation, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+        glEnableVertexAttribArray(positionLocation);
+        glUseProgram(program);
+        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+        EXPECT_GL_NO_ERROR();
+        glDisableVertexAttribArray(positionLocation);
+    }
 
-    releaseTarget(Release::Rebind);
+    leaveImage();
     expectSourceAfterFinish(GLColor::transparentBlack);
 }
 
 // A draw with a vertex attribute that has no enabled array leaves the initialization of an
-// invalidated attachment staged, and binding the target to another image records it.
-TEST_P(ImageTestWebGPURobustInit, InvalidateThenDrawWithAttributeWithoutArrayThenRebind)
+// invalidated attachment staged, and the target that stops using the image records it.
+TEST_P(ImageTestWebGPURobustInit, InvalidateThenDrawWithAttributeWithoutArrayThenLeave)
 {
-    ANGLE_SKIP_TEST_IF(!hasWebGPUDeviceExt() || !hasWebGPUTextureExt());
-    setUpTarget(Target::Texture);
+    ANGLE_SKIP_TEST_IF(!hasWebGPUExtensions());
+    setUpTarget();
     invalidateAttachment();
 
-    // OpenGL ES 3.0 section 2.9: the position comes from the current generic attribute value, the
-    // same for all vertices, so the triangle covers no pixel. The WebGPU back end doesn't implement
-    // attributes without arrays yet: its pipeline creation fails, so the draw generates
-    // INVALID_OPERATION before the render pass of the draw starts.
-    ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
-    glUseProgram(program);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    const GLenum drawError = glGetError();
-    EXPECT_TRUE(drawError == GL_NO_ERROR || drawError == GL_INVALID_OPERATION) << drawError;
+    // The program is deleted in the context of the target, which may be destroyed when the target
+    // stops using the image.
+    {
+        // OpenGL ES 3.0 section 2.9: the position comes from the current generic attribute value,
+        // the same for all vertices, so the triangle covers no pixel. The WebGPU back end doesn't
+        // implement attributes without arrays yet: its pipeline creation fails, so the draw
+        // generates INVALID_OPERATION before the render pass of the draw starts.
+        ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
+        glUseProgram(program);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        const GLenum drawError = glGetError();
+        EXPECT_TRUE(drawError == GL_NO_ERROR || drawError == GL_INVALID_OPERATION) << drawError;
+    }
 
-    releaseTarget(Release::Rebind);
+    leaveImage();
     expectSourceAfterFinish(GLColor::transparentBlack);
 }
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(ImageTestWebGPURobustInit);
-ANGLE_INSTANTIATE_TEST(ImageTestWebGPURobustInit, ES3_WEBGPU());
+ANGLE_INSTANTIATE_TEST_COMBINE_1(ImageTestWebGPURobustInit,
+                                 ImageTestWebGPURobustInitPrint,
+                                 testing::ValuesIn(kImageTargetLeaveCases),
+                                 ES3_WEBGPU());
 #endif  // defined(ANGLE_ENABLE_WGPU)
 
 ANGLE_INSTANTIATE_TEST_ES2_AND_ES3_AND(ImageTest,

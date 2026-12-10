@@ -152,21 +152,6 @@ RenderObject* firstContentfulChild(RenderBoxModelObject& renderer)
     return firstContentfulChild(const_cast<const RenderBoxModelObject&>(renderer));
 }
 
-void RenderBoxModelObject::styleWillChange(Style::Difference diff, const Style::ComputedStyle& newStyle)
-{
-    CheckedPtr oldStyle = hasInitializedStyle() ? &style() : nullptr;
-
-    if (oldStyle)
-        removeOutOfFlowBoxesIfNeededOnStyleChange(*oldStyle, newStyle);
-
-    if (Style::AnchorPositionEvaluator::isAnchor(newStyle))
-        protect(view())->registerAnchor(*this);
-    else if (oldStyle && Style::AnchorPositionEvaluator::isAnchor(*oldStyle))
-        protect(view())->unregisterAnchor(*this);
-
-    RenderLayerModelObject::styleWillChange(diff, newStyle);
-}
-
 void RenderBoxModelObject::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
 {
     RenderLayerModelObject::styleDidChange(diff, oldStyle);
@@ -281,8 +266,6 @@ void RenderBoxModelObject::updateFromStyle()
 {
     RenderLayerModelObject::updateFromStyle();
 
-    // Set the appropriate bits for a box model object.  Since all bits are cleared in styleWillChange,
-    // we only check for bits that could possibly be set to true.
     CheckedRef styleToUse = style();
     setHasVisibleBoxDecorations(hasVisibleBoxDecorationStyle());
     setInline(styleToUse->display().isInlineType());
@@ -817,7 +800,7 @@ bool RenderBoxModelObject::fixedBackgroundPaintsInLocalCoordinates() const
 
 bool RenderBoxModelObject::borderObscuresBackgroundEdge(const FloatSize& contextScale) const
 {
-    auto edges = borderEdges(usedStyle(), document().deviceScaleFactor());
+    auto edges = borderEdges(usedStyle(), documentState().deviceScaleFactor);
 
     for (auto side : allBoxSides) {
         auto& currEdge = edges.at(side);
@@ -839,7 +822,7 @@ bool RenderBoxModelObject::borderObscuresBackground() const
     if (!style().borderImageSource().isNone())
         return false;
 
-    auto edges = borderEdges(usedStyle(), document().deviceScaleFactor());
+    auto edges = borderEdges(usedStyle(), documentState().deviceScaleFactor);
 
     for (auto side : allBoxSides) {
         if (!edges.at(side).obscuresBackground())
@@ -1552,7 +1535,7 @@ static bool applySpatialPortalProjectionToVisibleRects(const RenderBoxModelObjec
     transform = *portalProjection * transform;
     if (!scrollOffset.isZero())
         transform.translateRight(scrollOffset.width(), scrollOffset.height());
-    adjustedRects.transform(transform, renderer.document().deviceScaleFactor());
+    adjustedRects.transform(transform, renderer.documentState().deviceScaleFactor);
     return true;
 }
 #endif
@@ -1646,7 +1629,7 @@ auto RenderBoxModelObject::computeVisibleRectsInContainer(const RepaintRects& re
             // in the parent's coordinate space that encloses us.
             if (hasLayer() && layer()->isTransformed()) {
                 state.hasPositionFixedDescendant = styleToUse.position() == PositionType::Fixed;
-                adjustedRects.transform(protect(layer())->currentTransform(), document().deviceScaleFactor());
+                adjustedRects.transform(protect(layer())->currentTransform(), documentState().deviceScaleFactor);
             } else if (styleToUse.position() == PositionType::Fixed)
                 state.hasPositionFixedDescendant = true;
         }

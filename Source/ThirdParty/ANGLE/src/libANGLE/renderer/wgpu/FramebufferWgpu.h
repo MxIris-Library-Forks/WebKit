@@ -82,6 +82,11 @@ class FramebufferWgpu : public FramebufferImpl
                                     GLfloat *xy) const override;
 
     RenderTargetWgpu *getReadPixelsRenderTarget() const;
+    // Replaces the read render target `renderTarget`, whose staged updates are recorded, with the
+    // render target that a read reads: the color buffer that the multisampled color buffer of a
+    // default framebuffer is resolved into, after the resolve, else `renderTarget` itself.
+    angle::Result getResolvedReadRenderTarget(ContextWgpu *contextWgpu,
+                                              RenderTargetWgpu **renderTarget);
 
     angle::Result flushOneColorAttachmentUpdate(const gl::Context *context, uint32_t colorIndexGL);
 
@@ -107,6 +112,16 @@ class FramebufferWgpu : public FramebufferImpl
     {
         return mCurrentDepthStencilFormat;
     }
+
+    // The color attachments whose format has no alpha, but which are stored in a format with alpha.
+    // Their alpha is 1 (OpenGL ES 3.0 section 4.1), so draws must not write it.
+    gl::DrawBufferMask getEmulatedAlphaAttachmentMask() const
+    {
+        return mEmulatedAlphaAttachmentMask;
+    }
+
+    // The WebGPU sample count of the attachments, which the render pipelines must have.
+    uint32_t getCurrentSampleCount() const { return mCurrentSampleCount; }
 
     // Whether the framebuffer is rendered to with a negated y coordinate, so that the bottom row
     // in GL window coordinates is the last row of its images in the y-down WebGPU coordinates. A
@@ -145,6 +160,8 @@ class FramebufferWgpu : public FramebufferImpl
                             float clearDepthValue,
                             uint32_t clearStencilValue);
 
+    void updateCurrentSampleCount();
+
     angle::Result blitColorAttachment(const gl::Context *context,
                                       const BlitGeometry &geometry,
                                       RenderTargetWgpu *readRenderTarget,
@@ -175,7 +192,9 @@ class FramebufferWgpu : public FramebufferImpl
     RenderTargetCache<RenderTargetWgpu> mRenderTargetCache;
 
     gl::DrawBuffersArray<WGPUTextureFormat> mCurrentColorAttachmentFormats;
+    gl::DrawBufferMask mEmulatedAlphaAttachmentMask;
     WGPUTextureFormat mCurrentDepthStencilFormat = WGPUTextureFormat_Undefined;
+    uint32_t mCurrentSampleCount                 = 1;
 
     // Whether this framebuffer is a window surface, which is rendered to with a negated y
     // coordinate.

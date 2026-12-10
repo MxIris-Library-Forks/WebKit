@@ -94,6 +94,7 @@
 #include "WebConsoleAgent.h"
 #include "WebDebuggerAgent.h"
 #include "WebGLRenderingContextBase.h"
+#include "WebInjectedScriptManager.h"
 #include "WebSocketFrame.h"
 #include "WorkerInspectorController.h"
 #include "WorkerOrWorkletGlobalScope.h"
@@ -164,6 +165,19 @@ void InspectorInstrumentation::didClearWindowObjectInWorldImpl(InstrumentingAgen
         pageAgent->didClearWindowObjectInWorld(frame, world);
 
     evaluatePageProxyBootstrapScript(instrumentingAgents, frame, world);
+}
+
+void InspectorInstrumentation::willDestroyJSWindowProxyImpl(InstrumentingAgents& instrumentingAgents, LocalFrame& frame, JSC::JSGlobalObject& globalObject)
+{
+    if (CheckedPtr frameRuntimeAgent = frame.inspectorController().instrumentingAgents().enabledFrameRuntimeAgent())
+        frameRuntimeAgent->willDestroyJSWindowProxy(globalObject);
+    else
+        Ref { frame.inspectorController().injectedScriptManager() }->discardInjectedScriptFor(globalObject);
+
+    if (CheckedPtr pageRuntimeAgent = instrumentingAgents.enabledPageRuntimeAgent())
+        pageRuntimeAgent->willDestroyJSWindowProxy(globalObject);
+    else if (RefPtr page = frame.page())
+        Ref { page->inspectorController().injectedScriptManager() }->discardInjectedScriptFor(globalObject);
 }
 
 bool InspectorInstrumentation::isDebuggerPausedImpl(InstrumentingAgents& instrumentingAgents)
@@ -536,6 +550,8 @@ void InspectorInstrumentation::didScrollImpl(InstrumentingAgents& instrumentingA
 {
     if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
         pageAgent->didScroll();
+    if (CheckedPtr pageProxy { instrumentingAgents.enabledPageProxy() })
+        pageProxy->didScroll();
 }
 
 bool InspectorInstrumentation::handleTouchEventImpl(Node& node)
@@ -834,6 +850,8 @@ void InspectorInstrumentation::didLayoutImpl(InstrumentingAgents& instrumentingA
     });
     if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
         pageAgent->didLayout();
+    if (CheckedPtr pageProxy { instrumentingAgents.enabledPageProxy() })
+        pageProxy->didLayout();
 }
 
 void InspectorInstrumentation::willCompositeImpl(InstrumentingAgents& instrumentingAgents)
@@ -903,6 +921,8 @@ void InspectorInstrumentation::didRecalculateStyleImpl(InstrumentingAgents& inst
         networkAgent->didRecalculateStyle();
     if (CheckedPtr pageAgent = instrumentingAgents.enabledPageAgent())
         pageAgent->didRecalculateStyle();
+    if (CheckedPtr pageProxy { instrumentingAgents.enabledPageProxy() })
+        pageProxy->didRecalculateStyle();
 }
 
 void InspectorInstrumentation::didScheduleStyleRecalculationImpl(InstrumentingAgents& instrumentingAgents, Document& document)

@@ -564,15 +564,13 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
 #if !ENABLE(LLINT_EMBEDDED_OPCODE_ID) || ASSERT_ENABLED
 HashMap<Opcode, OpcodeID>& Interpreter::opcodeIDTable()
 {
-    static LazyNeverDestroyed<HashMap<Opcode, OpcodeID>> opcodeIDTable;
-
-    static std::once_flag initializeKey;
-    std::call_once(initializeKey, [&] {
-        opcodeIDTable.construct();
+    static NeverDestroyed<HashMap<Opcode, OpcodeID>> opcodeIDTable = [] {
+        HashMap<Opcode, OpcodeID> table;
         const Opcode* opcodeTable = LLInt::opcodeMap();
         for (unsigned i = 0; i < NUMBER_OF_BYTECODE_IDS; ++i)
-            opcodeIDTable->add(opcodeTable[i], static_cast<OpcodeID>(i));
-    });
+            table.add(opcodeTable[i], static_cast<OpcodeID>(i));
+        return table;
+    }();
 
     return opcodeIDTable;
 }
@@ -1416,7 +1414,7 @@ ALWAYS_INLINE JSValue Interpreter::executeCallImpl(VM& vm, JSObject* function, c
     if (vm.disallowVMEntryCount) [[unlikely]]
         return VM::checkVMEntryPermission();
 
-    RefPtr<JSC::JITCode> jitCode;
+    void* entry = nullptr;
     ProtoCallFrame protoCallFrame;
     {
         DeferTraps deferTraps(vm); // We can't jettison this code if we're about to run it.
@@ -1432,7 +1430,7 @@ ALWAYS_INLINE JSValue Interpreter::executeCallImpl(VM& vm, JSObject* function, c
         {
             AssertNoGC assertNoGC; // Ensure no GC happens. GC can replace CodeBlock in Executable.
             if (isJSCall)
-                jitCode = functionExecutable->generatedJITCodeForCall();
+                entry = functionExecutable->generatedJITCodeAddressForCall();
             protoCallFrame.init(newCodeBlock, globalObject, function, thisValue, context, argsCount, args.data());
         }
     }
@@ -1440,8 +1438,8 @@ ALWAYS_INLINE JSValue Interpreter::executeCallImpl(VM& vm, JSObject* function, c
     // Execute the code:
     scope.release();
     if (isJSCall) {
-        ASSERT(jitCode == functionExecutable->generatedJITCodeForCall().ptr());
-        return JSValue::decode(vmEntryToJavaScript(jitCode->addressForCall(), &vm, &protoCallFrame));
+        ASSERT(entry == functionExecutable->generatedJITCodeAddressForCall());
+        return JSValue::decode(vmEntryToJavaScript(entry, &vm, &protoCallFrame));
     }
 
 #if ENABLE(WEBASSEMBLY)

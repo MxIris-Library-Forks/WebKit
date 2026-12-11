@@ -1858,6 +1858,14 @@ void NetworkProcess::setExemptAllowlistedCookiesFromITP(PAL::SessionID sessionID
     completionHandler();
 }
 
+void NetworkProcess::setScriptWrittenStorageRemovalEnabled(PAL::SessionID sessionID, bool enabled, CompletionHandler<void()>&& completionHandler)
+{
+    if (CheckedPtr session = networkSession(sessionID))
+        session->setScriptWrittenStorageRemovalEnabled(enabled, WTF::move(completionHandler));
+    else
+        completionHandler();
+}
+
 void NetworkProcess::setFirstPartyWebsiteDataRemovalModeForTesting(PAL::SessionID sessionID, WebCore::FirstPartyWebsiteDataRemovalMode mode, CompletionHandler<void()>&& completionHandler)
 {
     if (CheckedPtr session = networkSession(sessionID)) {
@@ -1892,6 +1900,13 @@ void NetworkProcess::setThirdPartyCNAMEDomainForTesting(PAL::SessionID sessionID
 {
     if (CheckedPtr session = networkSession(sessionID))
         session->setThirdPartyCNAMEDomainForTesting(WTF::move(domain));
+    completionHandler();
+}
+
+void NetworkProcess::setResolvedCNAMEChainForTesting(PAL::SessionID sessionID, String&& host, Vector<String>&& chain, CompletionHandler<void()>&& completionHandler)
+{
+    if (CheckedPtr session = networkSession(sessionID))
+        session->setResolvedCNAMEChainForTesting(WTF::move(host), WTF::move(chain));
     completionHandler();
 }
 

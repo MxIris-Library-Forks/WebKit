@@ -333,7 +333,6 @@ public:
     // Returns timeout duration for GPU process connections. Thread-safe.
     NODELETE Seconds gpuProcessTimeoutDuration() const;
     void gpuProcessConnectionClosed();
-    void gpuProcessConnectionDidClose(IPC::Connection&);
     void gpuProcessConnectionDidBecomeUnresponsive();
 
 #if PLATFORM(COCOA) && USE(LIBWEBRTC)
@@ -532,6 +531,7 @@ public:
 #endif
 
     bool requiresScriptTrackingPrivacyProtections(const URL&, const WebCore::SecurityOrigin& topOrigin) const;
+    bool requiresScriptTrackingPrivacyProtections(const Vector<String>& cnameChain, const WebCore::SecurityOrigin& topOrigin) const;
     bool shouldAllowScriptAccess(const URL&, const WebCore::SecurityOrigin& topOrigin, WebCore::ScriptTrackingPrivacyCategory) const;
     bool requiresConsistentPrivacyQuirkForDomain(const URL&) const;
 

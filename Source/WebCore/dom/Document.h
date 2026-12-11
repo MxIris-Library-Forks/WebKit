@@ -153,6 +153,7 @@ class DocumentSharedObjectPool;
 class DocumentSyncData;
 class DocumentTimeline;
 class AnimationTimelinesController;
+class AnimationTriggersController;
 class DocumentType;
 class EditingBehavior;
 class Editor;
@@ -721,6 +722,7 @@ public:
     // Other methods (not part of DOM)
     bool isSynthesized() const { return m_isSynthesized; }
 
+    DocumentClasses documentClasses() const { return m_documentClasses; }
     bool isHTMLDocument() const { return m_documentClasses.contains(DocumentClass::HTML); }
     bool isXHTMLDocument() const { return m_documentClasses.contains(DocumentClass::XHTML); }
     bool isXMLDocument() const { return m_documentClasses.contains(DocumentClass::XML); }
@@ -2015,6 +2017,8 @@ public:
     WEBCORE_EXPORT bool hasProgressBasedScrollDrivenAnimation() const;
     StyleOriginatedTimelinesController* styleOriginatedTimelinesController() LIFETIME_BOUND { return m_styleOriginatedTimelinesController.get(); }
     StyleOriginatedTimelinesController& ensureStyleOriginatedTimelinesController();
+    AnimationTriggersController* animationTriggersController() { return m_animationTriggersController.get(); }
+    AnimationTriggersController& ensureAnimationTriggersController();
     void keyframesRuleDidChange(const String& name);
 
     void addTopLayerElement(Element&);
@@ -2780,6 +2784,7 @@ private:
     RefPtr<DocumentTimeline> m_timeline;
     const std::unique_ptr<AnimationTimelinesController> m_timelinesController;
     const std::unique_ptr<StyleOriginatedTimelinesController> m_styleOriginatedTimelinesController;
+    const std::unique_ptr<AnimationTriggersController> m_animationTriggersController;
 
     RefPtr<WindowEventLoop> m_eventLoop;
     const std::unique_ptr<EventLoopTaskGroup> m_documentTaskGroup;

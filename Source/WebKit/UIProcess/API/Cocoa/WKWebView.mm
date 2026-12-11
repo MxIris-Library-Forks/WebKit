@@ -186,6 +186,7 @@
 #import <WebCore/LegacySchemeRegistry.h>
 #import <WebCore/MIMETypeRegistry.h>
 #import <WebCore/MarkupExclusionRule.h>
+#import <WebCore/NodeHTMLConverter.h>
 #import <WebCore/PageColorSampler.h>
 #import <WebCore/Pagination.h>
 #import <WebCore/Permissions.h>
@@ -3009,8 +3010,9 @@ std::optional<WebCore::JSHandleIdentifier> WebKit::jsHandleIdentifierInFrame(con
         return;
     }
     if (!_intelligenceTextEffectCoordinator) {
+        bool hasPendingTextAnimations = _writingToolsTextReplacementsFinished && _partialIntelligenceTextAnimationCount;
         _page->setWritingToolsActive(false);
-        _page->didEndWritingToolsSession(*webSession, accepted);
+        _page->didEndWritingToolsSession(*webSession, accepted, hasPendingTextAnimations);
         return;
     }
 
@@ -4659,6 +4661,11 @@ FOR_EACH_PRIVATE_WKCONTENTVIEW_ACTION(FORWARD_ACTION_TO_WKCONTENTVIEW)
     THROW_IF_SUSPENDED;
     if (auto blockIntent = WebCore::BlockPresentationIntent::fromPresentationIntent(intent))
         _page->applyBlockPresentationIntent(*blockIntent);
+}
+
++ (BOOL)_presentationIntentHTMLInterchangeEnabled
+{
+    return WebCore::presentationIntentHTMLInterchangeEnabled();
 }
 
 - (id <_WKTextManipulationDelegate>)_textManipulationDelegate

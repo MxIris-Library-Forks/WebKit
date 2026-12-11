@@ -26,27 +26,28 @@
 #include "config.h"
 #include "AnimationTrigger.h"
 
-#include "Document.h"
-#include "DocumentTimeline.h"
+#include "WebAnimation.h"
 
 namespace WebCore {
 
-Ref<AnimationTrigger> AnimationTrigger::create(Document& document, AnimationTriggerOptions&& options)
-{
-    auto timeline = [&] -> Ref<AnimationTimeline> {
-        if (options.timeline && *options.timeline)
-            return options.timeline->releaseNonNull();
-        return document.timeline();
-    }();
+AnimationTrigger::~AnimationTrigger() = default;
 
-    return adoptRef(*new AnimationTrigger(WTF::move(timeline), options.behavior));
+void AnimationTrigger::animationWasAttached(WebAnimation& animation)
+{
+    m_animations.add(animation, State::Pending);
 }
 
-AnimationTrigger::AnimationTrigger(Ref<AnimationTimeline>&& timeline, std::optional<AnimationTriggerBehavior> behavior)
-    : m_timeline(WTF::move(timeline))
+void AnimationTrigger::animationWasDetached(WebAnimation& animation)
 {
-    if (behavior)
-        m_behavior = *behavior;
+    m_animations.remove(animation);
+}
+
+Vector<Ref<WebAnimation>> AnimationTrigger::animations() const
+{
+    Vector<Ref<WebAnimation>> animations;
+    for (auto [animation, state] : m_animations)
+        animations.append(animation);
+    return animations;
 }
 
 } // namespace WebCore

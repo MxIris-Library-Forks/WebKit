@@ -31,6 +31,7 @@
 #include <WebCore/RenderObjectEnums.h>
 #include <WebCore/RenderStyleConstants.h>
 #include <WebCore/RenderTreeDocumentState.h>
+#include <WebCore/RenderTreePageSettings.h>
 #include <WebCore/RepaintRectCalculation.h>
 #include <WebCore/StyleImageClient.h>
 #include <wtf/CheckedPtr.h>
@@ -557,7 +558,7 @@ public:
     bool isRenderMathMLRoot() const { return type() == Type::MathMLRoot; }
     bool isRenderMathMLSpace() const { return type() == Type::MathMLSpace; }
     virtual bool isRenderMathMLSquareRoot() const { return false; }
-    virtual bool isRenderMathMLScripts() const { return false; }
+    bool isRenderMathMLScripts() const { return type() == Type::MathMLScripts || type() == Type::MathMLUnderOver; }
     virtual bool isRenderMathMLToken() const { return false; }
     bool isRenderMathMLUnderOver() const { return type() == Type::MathMLUnderOver; }
 #endif // ENABLE(MATHML)
@@ -766,6 +767,7 @@ public:
 
     NODELETE inline Document& document() const; // Defined in RenderObjectDocument.h
     NODELETE inline const RenderTreeDocumentState& documentState() const LIFETIME_BOUND; // Defined in RenderObjectDocument.h
+    NODELETE inline const RenderTreePageSettings& pageSettings() const LIFETIME_BOUND; // Defined in RenderObjectDocument.h
     inline TreeScope& treeScopeForSVGReferences() const; // Defined in RenderObjectInlines.h
     inline LocalFrame& frame() const; // Defined in RenderObjectDocument.h
     inline Page& page() const; // Defined in RenderObjectInlines.h

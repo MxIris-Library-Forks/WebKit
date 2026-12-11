@@ -244,14 +244,9 @@ AccessibilityObject* AccessibilityNodeObject::ownerParentObject() const
     if (!anyObjectHasAriaOwns())
         return nullptr;
 
-    auto owners = this->owners();
-    AX_ASSERT(owners.size() <= 1);
-    if (owners.isEmpty())
-        return nullptr;
-
-    // The owner is kept alive by the cache, so look it up there instead of returning a pointer into the local vector.
+    // This is called on every parentObject() step, so avoid owners(), which copies the relation set and allocates a vector.
     CheckedPtr cache = axObjectCache();
-    return cache ? cache->objectForID(owners.first()->objectID()) : nullptr;
+    return cache ? cache->ownerForObject(*this) : nullptr;
 }
 
 AccessibilityObject* AccessibilityNodeObject::parentObject() const
@@ -930,7 +925,7 @@ bool AccessibilityNodeObject::canHaveChildren() const
         return false;
 
     if (CheckedPtr renderer = this->renderer(); renderer && renderer->isOutsideListMarker())
-        return listMarkerUsesContentProperty(renderer->style(), protect(renderer->document()));
+        return listMarkerUsesContentProperty(renderer->style(), renderer->pageSettings());
 
     // Markers are exposed as markerText(), so ignore any children.
     if (CheckedPtr renderer = this->renderer(); renderer && renderer->isListMarkerBox())

@@ -50,24 +50,8 @@ void RenderSVGBlock::updateFromStyle()
 {
     RenderBlockFlow::updateFromStyle();
 
-    if (documentState().layerBasedSVGEngineEnabled) {
+    if (pageSettings().layerBasedSVGEngineEnabled)
         updateHasSVGTransformFlags();
-        return;
-    }
-
-    // RenderSVGlock, used by Render(SVGText|ForeignObject), is not allowed to call setHasNonVisibleOverflow(true).
-    // RenderBlock assumes a layer to be present when the overflow clip functionality is requested. Both
-    // Render(SVGText|ForeignObject) return 'false' on 'requiresLayer'. Fine for RenderSVGText.
-    //
-    // If we want to support overflow rules for <foreignObject> we can choose between two solutions:
-    // a) make LegacyRenderSVGForeignObject require layers and SVG layer aware
-    // b) refactor overflow logic out of RenderLayer (as suggested by dhyatt), which is a large task
-    //
-    // Until this is resolved, disable overflow support. Opera/FF don't support it as well at the moment (Feb 2010).
-    //
-    // Note: This does NOT affect overflow handling on outer/inner <svg> elements - this is handled
-    // manually by LegacyRenderSVGRoot - which owns the documents enclosing root layer and thus works fine.
-    setHasNonVisibleOverflow(false);
 }
 
 bool RenderSVGBlock::needsHasSVGTransformFlags() const
@@ -77,7 +61,7 @@ bool RenderSVGBlock::needsHasSVGTransformFlags() const
 
 Vector<FloatRect> RenderSVGBlock::localBorderBoxRects() const
 {
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return RenderBlockFlow::localBorderBoxRects();
 
     // This code path should never be taken for SVG, as we're assuming useTransforms=true everywhere, absoluteQuads should be used.
@@ -87,7 +71,7 @@ Vector<FloatRect> RenderSVGBlock::localBorderBoxRects() const
 
 void RenderSVGBlock::absoluteQuads(Vector<FloatQuad>& quads, bool* wasFixed) const
 {
-    if (documentState().layerBasedSVGEngineEnabled) {
+    if (pageSettings().layerBasedSVGEngineEnabled) {
         quads.append(localToAbsoluteQuad(FloatRect { { }, borderBoxSize() }, MapCoordinatesMode::UseTransforms, wasFixed));
         return;
     }
@@ -97,7 +81,7 @@ void RenderSVGBlock::absoluteQuads(Vector<FloatQuad>& quads, bool* wasFixed) con
 
 void RenderSVGBlock::willBeDestroyed()
 {
-    if (documentState().layerBasedSVGEngineEnabled) {
+    if (pageSettings().layerBasedSVGEngineEnabled) {
         RenderBlockFlow::willBeDestroyed();
         return;
     }
@@ -108,7 +92,7 @@ void RenderSVGBlock::willBeDestroyed()
 
 void RenderSVGBlock::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
 {
-    if (documentState().layerBasedSVGEngineEnabled) {
+    if (pageSettings().layerBasedSVGEngineEnabled) {
         RenderBlockFlow::styleDidChange(diff, oldStyle);
         return;
     }
@@ -121,7 +105,7 @@ void RenderSVGBlock::styleDidChange(Style::Difference diff, const Style::Compute
 
 FloatRect RenderSVGBlock::referenceBoxRect(CSSBoxType boxType) const
 {
-    if (documentState().layerBasedSVGEngineEnabled) {
+    if (pageSettings().layerBasedSVGEngineEnabled) {
         // Skip RenderBox::referenceBoxRect() implementation (generic CSS, not SVG), if LBSE is enabled.
         return RenderElement::referenceBoxRect(boxType);
     }
@@ -133,7 +117,7 @@ void RenderSVGBlock::computeInFlowOverflow(LayoutRect contentArea, OptionSet<Com
 {
     RenderBlockFlow::computeInFlowOverflow(contentArea, options);
 
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return;
 
     const auto& textShadow = style().textShadow();
@@ -147,14 +131,14 @@ void RenderSVGBlock::computeInFlowOverflow(LayoutRect contentArea, OptionSet<Com
 
 LayoutRect RenderSVGBlock::clippedOverflowRect(const RenderLayerModelObject* repaintContainer, const VisibleRectContext& context) const
 {
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return RenderBlockFlow::clippedOverflowRect(repaintContainer, context);
     return SVGRenderSupport::clippedOverflowRectForRepaint(*this, repaintContainer, context);
 }
 
 auto RenderSVGBlock::rectsForRepaintingAfterLayout(const RenderLayerModelObject* repaintContainer, RepaintOutlineBounds repaintOutlineBounds) const -> RepaintRects
 {
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return RenderBlockFlow::rectsForRepaintingAfterLayout(repaintContainer, repaintOutlineBounds);
 
     auto rects = RepaintRects { SVGRenderSupport::clippedOverflowRectForRepaint(*this, repaintContainer, visibleRectContextForRepaint()) };
@@ -166,7 +150,7 @@ auto RenderSVGBlock::rectsForRepaintingAfterLayout(const RenderLayerModelObject*
 
 auto RenderSVGBlock::computeVisibleRectsInContainer(const RepaintRects& rects, const RenderLayerModelObject* container, const VisibleRectContext& context, VisibleRectState state) const -> std::optional<RepaintRects>
 {
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return computeVisibleRectsInSVGContainer(rects, container, context, state);
 
     // FIXME: computeFloatVisibleRectInContainer() needs to be merged with computeVisibleRectsInContainer().
@@ -179,13 +163,13 @@ auto RenderSVGBlock::computeVisibleRectsInContainer(const RepaintRects& rects, c
 
 std::optional<FloatRect> RenderSVGBlock::computeFloatVisibleRectInContainer(const FloatRect& rect, const RenderLayerModelObject* container, const VisibleRectContext& context, VisibleRectState state) const
 {
-    ASSERT(!documentState().layerBasedSVGEngineEnabled);
+    ASSERT(!pageSettings().layerBasedSVGEngineEnabled);
     return SVGRenderSupport::computeFloatVisibleRectInContainer(*this, rect, container, context, state);
 }
 
 void RenderSVGBlock::mapLocalToContainer(const RenderLayerModelObject* ancestorContainer, TransformState& transformState, OptionSet<MapCoordinatesMode> mode, bool* wasFixed) const
 {
-    if (documentState().layerBasedSVGEngineEnabled) {
+    if (pageSettings().layerBasedSVGEngineEnabled) {
         mapLocalToSVGContainer(ancestorContainer, transformState, mode, wasFixed);
         return;
     }
@@ -195,7 +179,7 @@ void RenderSVGBlock::mapLocalToContainer(const RenderLayerModelObject* ancestorC
 
 const RenderElement* RenderSVGBlock::pushMappingToContainer(const RenderLayerModelObject* ancestorToStopAt, RenderGeometryMap& geometryMap) const
 {
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return RenderBlock::pushMappingToContainer(ancestorToStopAt, geometryMap);
     return SVGRenderSupport::pushMappingToContainer(*this, ancestorToStopAt, geometryMap);
 }

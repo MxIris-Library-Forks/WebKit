@@ -1715,8 +1715,6 @@ list(APPEND WebKit_PRIVATE_FRAMEWORK_HEADERS
     UIProcess/API/C/cocoa/WKContextPrivateMac.h
     UIProcess/API/C/cocoa/WKNotificationPrivateMac.h
     UIProcess/API/C/cocoa/WKPagePrivateMac.h
-    UIProcess/API/C/cocoa/WKProtectionSpaceNS.h
-    UIProcess/API/C/cocoa/WKWebsiteDataStoreRefPrivateMac.h
 
     UIProcess/API/C/mac/WKInspectorPrivateMac.h
 
@@ -1897,13 +1895,10 @@ list(APPEND WebKit_PRIVATE_FRAMEWORK_HEADERS
     Shared/API/c/WKActionMenuItemTypes.h
     Shared/API/c/WKActionMenuTypes.h
     Shared/API/c/WKImmediateActionTypes.h
-    Shared/API/c/WKRenderLayer.h
-    Shared/API/c/WKRenderObject.h
     Shared/API/c/WKUserContentURLPattern.h
 
     UIProcess/_WKWebViewPrintFormatter.h
 
-    UIProcess/API/C/WKContextMenuListener.h
     UIProcess/API/C/WKKeyValueStorageManager.h
 
     UIProcess/API/C/cg/WKIconDatabaseCG.h

@@ -370,6 +370,14 @@ void NetworkProcessProxy::getNetworkProcessConnection(WebProcessProxy& webProces
         if (!page->corsDisablingPatterns().isEmpty())
             corsDisablingPatternsPerPage.add(page->webPageIDInMainFrameProcess(), page->corsDisablingPatterns());
     }
+    for (auto& weakRemotePage : webProcessProxy.remotePages()) {
+        RefPtr remotePage { weakRemotePage };
+        if (!remotePage)
+            continue;
+        RefPtr page = remotePage->page();
+        if (page && !page->corsDisablingPatterns().isEmpty())
+            corsDisablingPatternsPerPage.add(remotePage->pageID(), page->corsDisablingPatterns());
+    }
     auto& cookiesData = webProcessProxy.allowedFirstPartiesForCookiesData();
     NetworkProcessConnectionParameters parameters {
         .sharedPreferencesForWebProcess = *webProcessProxy.sharedPreferencesForWebProcess(),
@@ -550,7 +558,8 @@ void NetworkProcessProxy::networkProcessDidTerminate(ProcessTerminationReason re
         processPool->networkProcessDidTerminate(*this, reason);
     for (auto& websiteDataStore : copyToVectorOf<Ref<WebsiteDataStore>>(m_websiteDataStores))
         websiteDataStore->networkProcessDidTerminate(*this);
-    for (auto& task : m_dataTasks.values())
+    auto dataTasks = copyToVector(m_dataTasks.values());
+    for (auto& task : borrow(dataTasks))
         task->networkProcessCrashed();
     m_dataTasks.clear();
 }
@@ -1445,6 +1454,16 @@ void NetworkProcessProxy::setFirstPartyWebsiteDataRemovalModeForTesting(PAL::Ses
     sendWithAsyncReply(Messages::NetworkProcess::SetFirstPartyWebsiteDataRemovalModeForTesting(sessionID, mode), WTF::move(completionHandler));
 }
 
+void NetworkProcessProxy::setScriptWrittenStorageRemovalEnabled(PAL::SessionID sessionID, bool enabled, CompletionHandler<void()>&& completionHandler)
+{
+    if (!canSendMessage()) {
+        completionHandler();
+        return;
+    }
+
+    sendWithAsyncReply(Messages::NetworkProcess::SetScriptWrittenStorageRemovalEnabled(sessionID, enabled), WTF::move(completionHandler));
+}
+
 void NetworkProcessProxy::setExemptAllowlistedCookiesFromITP(PAL::SessionID sessionID, bool exempt, CompletionHandler<void()>&& completionHandler)
 {
     if (!canSendMessage()) {
@@ -1473,6 +1492,11 @@ void NetworkProcessProxy::setFirstPartyHostCNAMEDomainForTesting(PAL::SessionID 
 void NetworkProcessProxy::setThirdPartyCNAMEDomainForTesting(PAL::SessionID sessionID, const WebCore::RegistrableDomain& domain, CompletionHandler<void()>&& completionHandler)
 {
     sendWithAsyncReply(Messages::NetworkProcess::SetThirdPartyCNAMEDomainForTesting(sessionID, domain), WTF::move(completionHandler));
+}
+
+void NetworkProcessProxy::setResolvedCNAMEChainForTesting(PAL::SessionID sessionID, const String& host, const Vector<String>& chain, CompletionHandler<void()>&& completionHandler)
+{
+    sendWithAsyncReply(Messages::NetworkProcess::SetResolvedCNAMEChainForTesting(sessionID, host, chain), WTF::move(completionHandler));
 }
 
 void NetworkProcessProxy::setDomainsWithUserInteraction(HashSet<WebCore::RegistrableDomain>&& domains)
@@ -2019,8 +2043,8 @@ void NetworkProcessProxy::processPushMessage(PAL::SessionID sessionID, const Web
             permissions = WebNotificationManagerProxy::serviceWorkerManagerSingleton().notificationPermissions();
 
         auto origin = SecurityOriginData::fromURL(pushMessage.registrationURL).toString();
-        if (auto it = permissions.find(origin); it != permissions.end())
-            permission = it->value ? PushPermissionState::Granted : PushPermissionState::Denied;
+        if (auto isGranted = permissions.getOptional(origin))
+            permission = *isGranted ? PushPermissionState::Granted : PushPermissionState::Denied;
     }
 #endif
 

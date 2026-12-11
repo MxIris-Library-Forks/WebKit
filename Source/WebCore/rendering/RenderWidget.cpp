@@ -252,19 +252,13 @@ void RenderWidget::layout()
     clearNeedsLayout();
 }
 
-void RenderWidget::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
-{
-    RenderReplaced::styleDidChange(diff, oldStyle);
-
-    if (oldStyle && embeddedSVGRoot() && (oldStyle->objectFit() != style().objectFit() || oldStyle->objectPosition() != style().objectPosition() || oldStyle->objectViewBox() != style().objectViewBox()))
-        setNeedsLayout();
-}
-
 void RenderWidget::paintContents(PaintInfo& paintInfo, const LayoutPoint& paintOffset) const
 {
     ASSERT(!isSkippedContentRoot(*this));
 
-    if (paintInfo.requireSecurityOriginAccessForWidgets) {
+    bool requireSecurityOriginAccess = paintInfo.requireSecurityOriginAccessForWidgets || paintInfo.paintBehavior.contains(PaintBehavior::RecordCanvasDrawable);
+
+    if (requireSecurityOriginAccess) {
         bool shouldAllow = [&] () {
             RefPtr contentFrame = protect(frameOwnerElement())->contentFrame();
             if (!contentFrame)
@@ -323,7 +317,7 @@ void RenderWidget::paintContents(PaintInfo& paintInfo, const LayoutPoint& paintO
     }
 
     // FIXME: Remove repaintrect enclosing/integral snapping when RenderWidget becomes device pixel snapped.
-    protect(m_widget)->paint(paintInfo.context(), enclosingIntRect(paintRect), paintInfo.requireSecurityOriginAccessForWidgets ? Widget::SecurityOriginPaintPolicy::AccessibleOriginOnly : Widget::SecurityOriginPaintPolicy::AnyOrigin, regionContext);
+    protect(m_widget)->paint(paintInfo.context(), enclosingIntRect(paintRect), requireSecurityOriginAccess ? Widget::SecurityOriginPaintPolicy::AccessibleOriginOnly : Widget::SecurityOriginPaintPolicy::AnyOrigin, regionContext);
 
     if (regionContext)
         regionContext->popTransform();

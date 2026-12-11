@@ -163,6 +163,7 @@ angle::Result ImageHelper::initImage(const DawnProcTable *wgpu,
     mTexture =
         TextureHandle::Acquire(wgpu, wgpu->deviceCreateTexture(device.get(), &mTextureDescriptor));
     mInitialized         = true;
+    onTextureChanged();
 
     return angle::Result::Continue;
 }
@@ -179,6 +180,7 @@ angle::Result ImageHelper::initExternal(const DawnProcTable *wgpu,
     mFirstAllocatedLevel = gl::LevelIndex(0);
     mTexture             = externalTexture;
     mInitialized         = true;
+    onTextureChanged();
 
     return angle::Result::Continue;
 }
@@ -205,10 +207,11 @@ angle::Result ImageHelper::flushSingleLevelUpdates(ContextWgpu *contextWgpu, gl:
         return angle::Result::Continue;
     }
 
+    // The copies come before the current render pass, unless it uses the image.
     std::optional<CommandEncoderHandle> encoder;
     auto ensureEncoder = [&]() -> angle::Result {
-        ANGLE_TRY(contextWgpu->getCurrentCommandEncoder(
-            webgpu::RenderPassClosureReason::CopyBufferToTexture, &encoder.emplace()));
+        ANGLE_TRY(contextWgpu->getCommandEncoderForImageUpdate(
+            this, webgpu::RenderPassClosureReason::CopyBufferToTexture, &encoder.emplace()));
         return angle::Result::Continue;
     };
 
@@ -252,6 +255,23 @@ angle::Result ImageHelper::flushSingleLevelUpdates(ContextWgpu *contextWgpu, gl:
                 WGPUTexelCopyBufferInfo copyInfo = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
                 copyInfo.layout                  = srcUpdate.textureDataLayout;
                 copyInfo.buffer                  = srcUpdate.textureData.get();
+                if (srcUpdate.textureCpuData)
+                {
+                    // The data is written to a region of a buffer of the uploads of the submission,
+                    // which the copy reads. The copies of a submission have regions of their own.
+                    const angle::MemoryBuffer &data = *srcUpdate.textureCpuData;
+                    BufferPool::Allocation allocation;
+                    ANGLE_CHECK_GL_ALLOC(contextWgpu,
+                                         contextWgpu->getUploadBufferPool().allocate(
+                                             mProcTable, contextWgpu->getDevice(), data.size(),
+                                             kCopyBufferAlignment, &allocation));
+                    GetPerfCounters().bufferWrites++;
+                    mProcTable->queueWriteBuffer(contextWgpu->getQueue().get(),
+                                                 allocation.buffer.get(), allocation.offset,
+                                                 data.data(), data.size());
+                    copyInfo.buffer = allocation.buffer.get();
+                    copyInfo.layout.offset += allocation.offset;
+                }
                 mProcTable->commandEncoderCopyBufferToTexture(encoder.value().get(), &copyInfo,
                                                               &dst, &copyExtent);
             }
@@ -262,6 +282,28 @@ angle::Result ImageHelper::flushSingleLevelUpdates(ContextWgpu *contextWgpu, gl:
                 // as robust resource initialization before glTexSubImage) doesn't overwrite it.
                 ANGLE_TRY(encodeClear(contextWgpu, srcUpdate));
                 break;
+
+            case UpdateSource::Image:
+            {
+                const bool is3D = mTextureDescriptor.dimension == WGPUTextureDimension_3D;
+                dst.mipLevel    = toWgpuLevel(srcUpdate.targetLevel).get();
+                dst.origin      = WGPUOrigin3D{0, 0, is3D ? 0 : srcUpdate.layerIndex};
+                WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+                src.texture                  = srcUpdate.sourceTexture.get();
+                src.mipLevel                 = srcUpdate.sourceLevel;
+                src.origin                   = dst.origin;
+                WGPUExtent3D copyExtent      = WGPUExtent3D{
+                    static_cast<uint32_t>(srcUpdate.box.width),
+                    static_cast<uint32_t>(srcUpdate.box.height),
+                    is3D ? static_cast<uint32_t>(srcUpdate.box.depth) : srcUpdate.layerCount};
+                if (!encoder.has_value())
+                {
+                    ANGLE_TRY(ensureEncoder());
+                }
+                mProcTable->commandEncoderCopyTextureToTexture(encoder.value().get(), &src, &dst,
+                                                               &copyExtent);
+            }
+            break;
         }
     }
     currentLevelQueue->erase(currentLevelQueue->begin(), currentLevelQueue->begin() + flushedCount);
@@ -349,6 +391,16 @@ bool ImageHelper::isUpdateInImage(const SubresourceUpdate &update) const
         return false;
     }
     const gl::Box &box = update.box;
+    if (update.updateSource == UpdateSource::Image)
+    {
+        // The copy of a level is of the whole level, of the same format.
+        return update.sourceFormat == mTextureDescriptor.format &&
+               update.sourceIntendedFormatID == mIntendedFormatID &&
+               static_cast<uint32_t>(box.width) == levelSize.width &&
+               static_cast<uint32_t>(box.height) == levelSize.height &&
+               (mTextureDescriptor.dimension != WGPUTextureDimension_3D ||
+                static_cast<uint32_t>(box.depth) == levelSize.depthOrArrayLayers);
+    }
     return box.x >= 0 && box.y >= 0 && box.z >= 0 &&
            static_cast<uint64_t>(box.x) + box.width <= levelSize.width &&
            static_cast<uint64_t>(box.y) + box.height <= levelSize.height &&
@@ -365,9 +417,10 @@ angle::Result ImageHelper::encodeClear(ContextWgpu *contextWgpu, const Subresour
         return angle::Result::Continue;
     }
 
+    // The clear comes before the current render pass, unless it uses the image.
     CommandEncoderHandle encoder;
-    ANGLE_TRY(contextWgpu->getCurrentCommandEncoder(webgpu::RenderPassClosureReason::StagedClear,
-                                                    &encoder));
+    ANGLE_TRY(contextWgpu->getCommandEncoderForImageUpdate(
+        this, webgpu::RenderPassClosureReason::StagedClear, &encoder));
 
     const ClearUpdate &clearData = update.clearData;
     const bool isDepthStencil    = clearData.hasDepth || clearData.hasStencil;
@@ -444,19 +497,16 @@ angle::Result ImageHelper::stageTextureUpload(ContextWgpu *contextWgpu,
     {
         return angle::Result::Continue;
     }
-    mProcTable                  = webgpu::GetProcs(contextWgpu);
-    webgpu::DeviceHandle device = contextWgpu->getDevice();
+    mProcTable = webgpu::GetProcs(contextWgpu);
     gl::LevelIndex levelGL(index.getLevelIndex());
-    BufferHelper bufferHelper;
-    WGPUBufferUsage usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
-    ANGLE_TRY(
-        bufferHelper.initBuffer(mProcTable, device, allocationSize, usage, MapAtCreation::Yes));
+    // The data is converted into memory, and copied to a buffer when the update is recorded, so
+    // that the upload needs no buffer of its own (see flushSingleLevelUpdates()).
+    auto data = std::make_shared<angle::MemoryBuffer>();
+    ANGLE_CHECK_GL_ALLOC(contextWgpu, data->resize(allocationSize));
     LoadImageFunctionInfo loadFunctionInfo = webgpuFormat.getTextureLoadFunction(type);
-    angle::Span<uint8_t> data              = bufferHelper.getMapWritePointer(0, allocationSize);
     loadFunctionInfo.loadFunction(contextWgpu->getImageLoadContext(), glExtents.width,
                                   glExtents.height, glExtents.depth, pixels, inputRowPitch,
-                                  inputDepthPitch, data.data(), outputRowPitch, outputDepthPitch);
-    ANGLE_TRY(bufferHelper.unmap());
+                                  inputDepthPitch, data->data(), outputRowPitch, outputDepthPitch);
 
     WGPUTexelCopyBufferLayout textureDataLayout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
     textureDataLayout.bytesPerRow               = outputRowPitch;
@@ -464,10 +514,10 @@ angle::Result ImageHelper::stageTextureUpload(ContextWgpu *contextWgpu,
 
     const SubresourceCopyRegion copyRegion = GetSubresourceCopyRegion(index, destOffset, glExtents);
 
-    appendSubresourceUpdate(levelGL,
-                            SubresourceUpdate(UpdateSource::Texture, levelGL, copyRegion.layerIndex,
-                                              copyRegion.layerCount, copyRegion.copyBox,
-                                              bufferHelper.getBuffer(), textureDataLayout));
+    appendSubresourceUpdate(
+        levelGL, SubresourceUpdate(UpdateSource::Texture, levelGL, copyRegion.layerIndex,
+                                   copyRegion.layerCount, copyRegion.copyBox, std::move(data),
+                                   textureDataLayout));
     return angle::Result::Continue;
 }
 
@@ -646,7 +696,7 @@ void ImageHelper::removeStagedUpdatesSupersededBy(gl::LevelIndex level,
     // An upload writes all aspects. A clear of some aspects of a depth/stencil image only
     // overwrites clears of those aspects.
     auto overwritesAspectsOf = [&update](const SubresourceUpdate &earlier) {
-        if (update.updateSource == UpdateSource::Texture || update.clearData.clearsAllAspects)
+        if (update.updateSource != UpdateSource::Clear || update.clearData.clearsAllAspects)
         {
             return true;
         }
@@ -702,6 +752,44 @@ void ImageHelper::resetImage()
     mTextureDescriptor   = WGPU_TEXTURE_DESCRIPTOR_INIT;
     mInitialized         = false;
     mFirstAllocatedLevel = gl::LevelIndex(0);
+    onTextureChanged();
+}
+
+void ImageHelper::markUsedByRenderPass(const ContextWgpu *context)
+{
+    mRenderPassSerial = std::max(mRenderPassSerial, context->getRenderPassSerial());
+}
+
+bool ImageHelper::isUsedByRenderPass(const ContextWgpu *context) const
+{
+    return context->hasActiveRenderPass() && mRenderPassSerial >= context->getRenderPassSerial();
+}
+
+void ImageHelper::onTextureChanged()
+{
+    mTextureViews.clear();
+    mTextureLifetime = mTexture ? std::make_shared<char>() : nullptr;
+}
+
+void ImageHelper::stageCopyOfLevel(gl::LevelIndex levelGL, uint32_t layerIndex, uint32_t layerCount)
+{
+    ASSERT(mInitialized && isTextureLevelInAllocatedImage(levelGL));
+    const LevelIndex wgpuLevel   = toWgpuLevel(levelGL);
+    const WGPUExtent3D levelSize = getLevelSize(wgpuLevel);
+    const bool is3D              = mTextureDescriptor.dimension == WGPUTextureDimension_3D;
+    const gl::Box box(0, 0, 0, static_cast<int>(levelSize.width),
+                      static_cast<int>(levelSize.height),
+                      is3D ? static_cast<int>(levelSize.depthOrArrayLayers) : 1);
+    if (mSubresourceQueue.size() <= static_cast<size_t>(levelGL.get()))
+    {
+        mSubresourceQueue.resize(levelGL.get() + 1);
+    }
+    // The updates staged for the level are not in the image yet, so they come after the copy.
+    std::vector<SubresourceUpdate> &levelUpdates = mSubresourceQueue[levelGL.get()];
+    levelUpdates.insert(
+        levelUpdates.begin(),
+        SubresourceUpdate(levelGL, layerIndex, layerCount, box, mTexture, wgpuLevel.get(),
+                          mTextureDescriptor.format, mIntendedFormatID));
 }
 
 angle::Result ImageHelper::flushSingleLevelUpdatesBeforeCopy(ContextWgpu *contextWgpu,
@@ -1022,8 +1110,50 @@ angle::Result ImageHelper::createTextureView(
         }
     }
 
+    GetPerfCounters().textureViews++;
     textureViewOut = TextureViewHandle::Acquire(
         mProcTable, mProcTable->textureCreateView(mTexture.get(), &textureViewDesc));
+    return angle::Result::Continue;
+}
+
+angle::Result ImageHelper::getTextureView(gl::LevelIndex targetLevel,
+                                          uint32_t levelCount,
+                                          uint32_t layerIndex,
+                                          uint32_t arrayLayerCount,
+                                          WGPUTextureViewDimension viewDimension,
+                                          WGPUTextureAspect aspect,
+                                          WGPUTextureFormat format,
+                                          TextureViewHandle *textureViewOut)
+{
+    for (const CachedTextureView &cachedView : mTextureViews)
+    {
+        if (cachedView.targetLevel == targetLevel && cachedView.levelCount == levelCount &&
+            cachedView.layerIndex == layerIndex && cachedView.arrayLayerCount == arrayLayerCount &&
+            cachedView.viewDimension == viewDimension && cachedView.aspect == aspect &&
+            cachedView.format == format)
+        {
+            *textureViewOut = cachedView.view;
+            return angle::Result::Continue;
+        }
+    }
+
+    TextureViewHandle view;
+    ANGLE_TRY(createTextureView(targetLevel, levelCount, layerIndex, arrayLayerCount, view,
+                                viewDimension, aspect, format));
+
+    // A texture is sampled through a view of its levels from the base level to the maximum level,
+    // and of all its layers, for each of the dimensions of the samplers that sample it, so it has
+    // few of them. The oldest view is released when it has more. A bind group keeps its views, so a
+    // released view stays valid for the bind groups that use it.
+    constexpr size_t kMaxTextureViews = 16;
+    if (mTextureViews.size() >= kMaxTextureViews)
+    {
+        mTextureViews.erase(mTextureViews.begin());
+    }
+    mTextureViews.push_back({targetLevel, levelCount, layerIndex, arrayLayerCount, viewDimension,
+                             aspect, format, view});
+
+    *textureViewOut = std::move(view);
     return angle::Result::Continue;
 }
 
@@ -1107,12 +1237,17 @@ angle::Result BufferHelper::initBuffer(const DawnProcTable *wgpu,
 {
     mProcTable = wgpu;
 
-    size_t safeBufferSize = rx::roundUpPow2(size, kBufferSizeAlignment);
+    // The uniform buffers of WGSL have sizes that are multiples of 16 bytes, so a buffer of the
+    // uniform usage has the bytes up to the next multiple of 16 for its bindings.
+    size_t safeBufferSize = rx::roundUpPow2(size, (usage & WGPUBufferUsage_Uniform)
+                                                      ? std::max<size_t>(kBufferSizeAlignment, 16)
+                                                      : kBufferSizeAlignment);
     WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
     descriptor.size             = safeBufferSize;
     descriptor.usage            = usage;
     descriptor.mappedAtCreation = mappedAtCreation == MapAtCreation::Yes;
 
+    GetPerfCounters().buffers++;
     mBuffer = webgpu::BufferHandle::Acquire(
         mProcTable, mProcTable->deviceCreateBuffer(device.get(), &descriptor));
 
@@ -1265,13 +1400,25 @@ angle::Result BufferHelper::readDataImmediate(ContextWgpu *context,
 {
     ASSERT(result);
 
+    // The copy starts at the offset rounded down to the copy alignment.
+    size_t safeCopyOffset = rx::roundDownPow2(offset, webgpu::kBufferCopyToBufferAlignment);
+
+    // A buffer object whose data store glBufferData never defined has the size 0 (the OpenGL ES 3.0
+    // specification, section 2.10.1), and no WebGPU buffer. A range that is all past the end of the
+    // buffer, as all ranges of such a buffer are, reads as zeros, as the part of a range past the
+    // end of the buffer does below, without a copy or a wait for the GPU.
+    if (!valid() || safeCopyOffset >= slice().size())
+    {
+        result->zeros.assign(size, 0);
+        result->data = result->zeros.data();
+        return angle::Result::Continue;
+    }
+
     if (getMappedState())
     {
         ANGLE_TRY(unmap());
     }
 
-    // The copy starts at the offset rounded down to the copy alignment.
-    size_t safeCopyOffset   = rx::roundDownPow2(offset, webgpu::kBufferCopyToBufferAlignment);
     size_t offsetAdjustment = offset - safeCopyOffset;
     size_t copySize = roundUpPow2(size + offsetAdjustment, webgpu::kBufferCopyToBufferAlignment);
 

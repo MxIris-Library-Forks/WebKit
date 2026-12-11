@@ -257,6 +257,9 @@ webkit.org/b/212975 http/tests/ssl/applepay/PaymentRequest.https.html [ Pass Tim
 
 http/tests/paymentrequest/ApplePayModifier-disbursementRequest.https.html [ Skip ]
 http/tests/paymentrequest/paymentrequest-isDelegatedRequest.https.html [ Skip ]
+http/tests/ssl/applepay/ApplePaySessionDelegatedRequestValidation.https.html [ Skip ]
+http/tests/ssl/applepay/ApplePaySessionDelegatedWebCheckout-disabled.https.html [ Skip ]
+http/tests/ssl/applepay/ApplePaySessionDelegatedWebCheckout.https.html [ Skip ]
 http/tests/paymentrequest/ApplePayModifier-estimatedLineItem.https.html [ Skip ]
 http/tests/paymentrequest [ Pass ]
 imported/w3c/web-platform-tests/payment-request [ Pass ]
@@ -412,6 +415,7 @@ http/tests/site-isolation/scrolling/basic-mouse-wheel-scrolling.html [ Skip ]
 http/tests/site-isolation/scrolling/scroll-snap-in-progress-in-cross-origin-iframe.html [ Skip ]
 http/tests/site-isolation/scrolling/scrolling-after-cross-origin-navigation.html [ Skip ]
 http/tests/site-isolation/scrolling/wheel-scroll-full-size-iframe-after-content-grows.html [ Skip ]
+http/tests/site-isolation/scrolling/wheel-scroll-cross-site-iframe-after-becoming-positioned.html [ Skip ]
 http/tests/site-isolation/scrolling/mouse-wheel-scroll-cross-origin-iframe.html [ Skip ]
 http/tests/site-isolation/scrolling/passive-wheel-listener-does-not-block-scroll-in-cross-origin-iframe.html [ Skip ]
 http/tests/site-isolation/scrolling/latching-stays-on-cross-origin-iframe-when-mouse-moves-to-mainframe.html [ Skip ]
@@ -2599,8 +2603,7 @@ accessibility/aria-multiline.html [ Pass ]
 accessibility/aria-namefrom-author.html [ Pass ]
 accessibility/aria-owns-crash-after-subtree-update.html [ Pass ]
 accessibility/aria-owns-cycles.html [ Pass ]
-webkit.org/b/325014 [ Debug ] accessibility/aria-owns-deep-chain-no-timeout.html [ Timeout ]
-[ Release ] accessibility/aria-owns-deep-chain-no-timeout.html [ Pass ]
+accessibility/aria-owns-deep-chain-no-timeout.html [ Pass ]
 accessibility/aria-owns-grid-parts.html [ Pass ]
 accessibility/aria-owns-hierarchy-remap.html [ Pass ]
 accessibility/aria-readonly-updates-after-dynamic-change.html [ Pass Timeout ] # rdar://178168616
@@ -9352,8 +9355,6 @@ imported/w3c/web-platform-tests/html/canvas/element/path-objects/2d.path.isPoint
 
 imported/w3c/web-platform-tests/html/rendering/replaced-elements/attributes-for-embedded-content-and-images/video-aspect-ratio.html [ Failure ] # rdar://178007924
 
-imported/w3c/web-platform-tests/html/semantics/embedded-content/the-video-element/video_size_preserved_after_ended.html [ Failure ] # rdar://178007984
-
 imported/w3c/web-platform-tests/html/semantics/embedded-content/the-audio-element/audio-loading-lazy-autoplay-when-visible.html [ Failure ] # rdar://178007985
 
 imported/w3c/web-platform-tests/html/semantics/embedded-content/image-maps/image-map-processing-model/hash-name-reference-dynamic.html [ Failure ] # rdar://178008050
@@ -9643,10 +9644,6 @@ webgl/2.0.y/conformance/uniforms/out-of-bounds-uniform-array-access.html [ Pass 
 
 webgl/2.0.y/conformance2/sync/sync-webgl-specific.html [ Pass Timeout ] # rdar://178168806
 
-fast/css/content/content-none.html [ Pass Timeout ] # rdar://178168875
-
-dom/xhtml/level2/html/object01.xhtml [ Pass Timeout ] # rdar://178168900
-
 http/tests/security/contentSecurityPolicy/multipart-three-part.py [ Pass Timeout ] # rdar://178168974
 
 http/wpt/background-fetch/background-fetch-pause-resume.window.html [ Pass Failure ] # rdar://178169024
@@ -9775,8 +9772,6 @@ webgl/1.0.x/deqp/data/gles2/shaders/swizzles_vec3.html [ Pass Timeout ] # rdar:/
 webgl/1.0.x/deqp/data/gles2/shaders/swizzles_vec4.html [ Pass Timeout ] # rdar://178168863
 webgl/1.0.x/deqp/data/gles2/shaders/swizzles_ivec3.html [ Pass Timeout ] # rdar://178168863
 webgl/1.0.x/deqp/data/gles2/shaders/conversions_vector_to_scalar.html [ Pass Timeout ] # rdar://178168863
-
-dom/xhtml/level2/html/HTMLObjectElement01.xhtml [ Pass Timeout ] # rdar://178168900
 
 imported/w3c/web-platform-tests/FileAPI/blob/Blob-newobject.any.serviceworker.html [ Pass Failure ] # rdar://178172757
 
@@ -10269,7 +10264,6 @@ imported/w3c/web-platform-tests/uievents/mouse/mouseover-at-removing-mousedown-t
 webkit.org/b/325197 css3/filters/backdrop/backdrop-filter-fractional-translation-edge.html [ ImageOnlyFailure ]
 
 [ Release ] imported/w3c/web-platform-tests/css/css-writing-modes/text-orientation-mixed-srl-016.xht [ Pass ImageOnlyFailure ]
-[ Debug ] imported/w3c/web-platform-tests/shadow-dom/cross-shadow-boundary-selection-splittext-crash.html [ Pass Timeout ]
 [ Debug ] imported/w3c/web-platform-tests/web-locks/acquire.https.any.sharedworker.html [ Pass Failure ]
 
 webkit.org/b/326104 [ Release ] imported/w3c/web-platform-tests/css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/baseline/row-grid-lanes-item-baseline-subgrid-001.html [ ImageOnlyFailure ]
@@ -10333,12 +10327,6 @@ webkit.org/b/326550 imported/w3c/web-platform-tests/workers/semantics/structured
 
 webkit.org/b/326710 [ Debug ] media/adopt-node-crash.html [ Pass Crash ]
 
-webkit.org/b/326712 [ Debug ] imported/w3c/web-platform-tests/shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html [ Pass Timeout ]
-
-webkit.org/b/326713 [ Debug ] imported/w3c/web-platform-tests/shadow-dom/cross-shadow-boundary-selection-remove-splittext-crash.html [ Pass Timeout ]
-
-webkit.org/b/326714 [ Debug ] imported/w3c/web-platform-tests/shadow-dom/directionality-001.tentative.html [ Pass Timeout ]
-
 webkit.org/b/326715 [ Debug ] compositing/contents-format/deep-color-backing-store.html [ Pass Crash ]
 
 # Accelerated radial gradients produce premultiplied pixels with color greater than alpha.
@@ -10351,7 +10339,6 @@ webkit.org/b/327797 imported/w3c/web-platform-tests/css/css-scroll-anchoring/aft
 webkit.org/b/328343 [ Debug ] http/tests/IndexedDB/transaction-abort-pending-requests-stop.html [ Failure ]
 
 webkit.org/b/289121 imported/w3c/web-platform-tests/webrtc/RTCPeerConnection-mandatory-getStats.https.html [ Pass Failure ]
-webkit.org/b/329163 imported/w3c/web-platform-tests/FileAPI [ Skip ]
 
 
 webkit.org/b/328390 fast/filter-image/filter-image-blur.html [ ImageOnlyFailure ]

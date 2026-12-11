@@ -438,7 +438,7 @@ RefPtr<Page> WebChromeClient::createWindow(LocalFrame& frame, const String& open
         page->canHandleRequest(navigationAction.originalRequest()),
         navigationAction.shouldOpenExternalURLsPolicy(),
         navigationAction.downloadAttribute(),
-        mouseEventData ? mouseEventData->locationInRootViewCoordinates : FloatPoint { },
+        mouseEventData ? mouseEventData->locationInMainFrameViewCoordinates : FloatPoint { },
         { }, /* redirectResponse */
         navigationAction.isRequestFromClientOrUserInput(),
         false, /* hasOpenedFrames */
@@ -2749,6 +2749,11 @@ void WebChromeClient::getImageBufferResourceLimitsForTesting(CompletionHandler<v
 bool WebChromeClient::requiresScriptTrackingPrivacyProtections(const URL& url, const SecurityOrigin& topOrigin) const
 {
     return WebProcess::singleton().requiresScriptTrackingPrivacyProtections(url, topOrigin);
+}
+
+bool WebChromeClient::requiresScriptTrackingPrivacyProtections(const Vector<String>& cnameChain, const SecurityOrigin& topOrigin) const
+{
+    return WebProcess::singleton().requiresScriptTrackingPrivacyProtections(cnameChain, topOrigin);
 }
 
 HTMLFrameOwnerElement* WebChromeClient::frameOwnerElementForFrameID(FrameIdentifier frameID) const

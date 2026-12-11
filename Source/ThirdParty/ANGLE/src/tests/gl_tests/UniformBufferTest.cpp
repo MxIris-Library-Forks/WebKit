@@ -9,6 +9,8 @@
 #endif
 
 #include <array>
+#include <map>
+#include <sstream>
 
 #include "test_utils/ANGLETest.h"
 #include "test_utils/gl_raii.h"
@@ -5144,15 +5146,453 @@ void main()
     EXPECT_PIXEL_COLOR_NEAR(0, 0, GLColor(51, 25, 178, 102), 1);
 }
 
+// Test that the members of a std140 block of the types whose std140 layout differs from the
+// default layout of other languages read the values at the offsets and strides that
+// glGetActiveUniformsiv reports (ESSL 3.00 section 4.3.8.3 and the OpenGL ES 3.0 specification,
+// section 2.12.6.4), in a vertex shader and in a fragment shader.
+TEST_P(UniformBufferTest, Std140LayoutOfMembers)
+{
+    constexpr char kBlock[] = R"(
+struct S { vec3 v; float f; };
+layout(std140) uniform Block
+{
+    float a[3];
+    vec3 b;
+    float c;
+    mat2 m2;
+    mat3 m3;
+    vec2 d[2];
+    S s[2];
+    bool e;
+    ivec2 i;
+    uvec3 u;
+} block;
+bool check()
+{
+    return block.a[0] == 1.0 && block.a[2] == 3.0 && block.b == vec3(4.0, 5.0, 6.0) &&
+           block.c == 7.0 && block.m2[1] == vec2(10.0, 11.0) &&
+           block.m3[2] == vec3(18.0, 19.0, 20.0) && block.d[1] == vec2(23.0, 24.0) &&
+           block.s[1].v == vec3(29.0, 30.0, 31.0) && block.s[1].f == 32.0 && block.e &&
+           block.i == ivec2(-3, 4) && block.u == uvec3(5u, 6u, 7u);
+})";
+    const std::string vs    = std::string("#version 300 es\nprecision highp float;\n") + kBlock +
+                              R"(
+in vec4 position;
+out float vOk;
+void main()
+{
+    gl_Position = position;
+    vOk = check() ? 1.0 : 0.0;
+})";
+    const std::string fs    = std::string("#version 300 es\nprecision highp float;\n") + kBlock +
+                              R"(
+in float vOk;
+out vec4 color;
+void main()
+{
+    color = vOk == 1.0 && check() ? vec4(0, 1, 0, 1) : vec4(1, 0, 0, 1);
+})";
+    ANGLE_GL_PROGRAM(program, vs.c_str(), fs.c_str());
+
+    const GLuint blockIndex = glGetUniformBlockIndex(program, "Block");
+    ASSERT_NE(GL_INVALID_INDEX, blockIndex);
+    GLint blockSize = 0;
+    glGetActiveUniformBlockiv(program, blockIndex, GL_UNIFORM_BLOCK_DATA_SIZE, &blockSize);
+    ASSERT_GT(blockSize, 0);
+    std::vector<uint8_t> data(blockSize, 0);
+
+    // Writes |values| to the member |name| at the offsets and strides that GL reports.
+    auto write = [&](const char *name, const std::vector<GLfloat> &values, int columns, int rows,
+                     int elements, GLenum type) {
+        GLuint index = GL_INVALID_INDEX;
+        glGetUniformIndices(program, 1, &name, &index);
+        ASSERT_NE(GL_INVALID_INDEX, index) << name;
+        GLint offset = 0, arrayStride = 0, matrixStride = 0;
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_OFFSET, &offset);
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_ARRAY_STRIDE, &arrayStride);
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_MATRIX_STRIDE, &matrixStride);
+        size_t value = 0;
+        for (int element = 0; element < elements; ++element)
+        {
+            for (int column = 0; column < columns; ++column)
+            {
+                for (int row = 0; row < rows; ++row, ++value)
+                {
+                    const size_t at =
+                        offset + element * arrayStride + column * matrixStride + row * 4;
+                    ASSERT_LE(at + 4, data.size()) << name;
+                    if (type == GL_FLOAT)
+                    {
+                        memcpy(&data[at], &values[value], 4);
+                    }
+                    else
+                    {
+                        const GLint integer = static_cast<GLint>(values[value]);
+                        memcpy(&data[at], &integer, 4);
+                    }
+                }
+            }
+        }
+    };
+    write("Block.a[0]", {1, 2, 3}, 1, 1, 3, GL_FLOAT);
+    write("Block.b", {4, 5, 6}, 1, 3, 1, GL_FLOAT);
+    write("Block.c", {7}, 1, 1, 1, GL_FLOAT);
+    write("Block.m2", {8, 9, 10, 11}, 2, 2, 1, GL_FLOAT);
+    write("Block.m3", {12, 13, 14, 15, 16, 17, 18, 19, 20}, 3, 3, 1, GL_FLOAT);
+    write("Block.d[0]", {21, 22, 23, 24}, 1, 2, 2, GL_FLOAT);
+    write("Block.s[0].v", {25, 26, 27}, 1, 3, 1, GL_FLOAT);
+    write("Block.s[0].f", {28}, 1, 1, 1, GL_FLOAT);
+    write("Block.s[1].v", {29, 30, 31}, 1, 3, 1, GL_FLOAT);
+    write("Block.s[1].f", {32}, 1, 1, 1, GL_FLOAT);
+    write("Block.e", {1}, 1, 1, 1, GL_INT);
+    write("Block.i", {-3, 4}, 1, 2, 1, GL_INT);
+    write("Block.u", {5, 6, 7}, 1, 3, 1, GL_INT);
+    ASSERT_GL_NO_ERROR();
+
+    GLBuffer buffer;
+    glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+    glBufferData(GL_UNIFORM_BUFFER, data.size(), data.data(), GL_STATIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 3, buffer);
+    glUniformBlockBinding(program, blockIndex, 3);
+    drawQuad(program, "position", 0.5f);
+    ASSERT_GL_NO_ERROR();
+    EXPECT_PIXEL_COLOR_EQ(getWindowWidth() / 2, getWindowHeight() / 2, GLColor::green);
+}
+
+// Test that the row-major matrices of std140 blocks read the values at the offsets and strides that
+// glGetActiveUniformsiv reports, with each row at the matrix stride (ESSL 3.00 section 4.3.8.3 and
+// the OpenGL ES 3.0 specification, section 2.12.6.4), for each size of matrix, with row_major on
+// the block, on a member, and on a member of a struct type, next to column-major members, for
+// matrices and arrays of matrices, read as a whole, passed to a function, by column and by
+// element, with constant and dynamic indices, in a vertex shader and in a fragment shader.
+TEST_P(UniformBufferTest, Std140RowMajorMatrices)
+{
+    struct Member
+    {
+        // The name of the member in the shader, and the name of its first element in GL.
+        std::string shaderName;
+        std::string glName;
+        int columns;
+        int rows;
+        int elements;
+    };
+    std::vector<Member> members;
+    const char *kBlocks = R"(
+struct S { mat3x2 m; vec2 v; mat2x4 n; };
+layout(std140, row_major) uniform RowMajor
+{
+    mat2 m2;
+    mat3 m3;
+    mat4 m4;
+    mat2x3 m23;
+    mat2x4 m24;
+    mat3x2 m32;
+    mat3x4 m34;
+    mat4x2 m42;
+    mat4x3 m43;
+    layout(column_major) mat2x3 c23;
+    S s;
+    mat3x2 a32[2];
+} rm;
+layout(std140) uniform Mixed
+{
+    layout(row_major) mat4x3 r43;
+    mat4x3 c43;
+    layout(row_major) S s;
+    float f;
+    layout(row_major) mat2x4 a24[3];
+    layout(row_major) mat3 m3;
+} mx;
+uniform highp int ione;
+)";
+    for (int columns = 2; columns <= 4; ++columns)
+    {
+        for (int rows = 2; rows <= 4; ++rows)
+        {
+            std::string name = columns == rows
+                                   ? "m" + std::to_string(columns)
+                                   : "m" + std::to_string(columns) + std::to_string(rows);
+            members.push_back({"rm." + name, "RowMajor." + name, columns, rows, 1});
+        }
+    }
+    members.push_back({"rm.c23", "RowMajor.c23", 2, 3, 1});
+    members.push_back({"rm.s.m", "RowMajor.s.m", 3, 2, 1});
+    members.push_back({"rm.s.n", "RowMajor.s.n", 2, 4, 1});
+    members.push_back({"rm.a32", "RowMajor.a32[0]", 3, 2, 2});
+    members.push_back({"mx.r43", "Mixed.r43", 4, 3, 1});
+    members.push_back({"mx.c43", "Mixed.c43", 4, 3, 1});
+    members.push_back({"mx.s.m", "Mixed.s.m", 3, 2, 1});
+    members.push_back({"mx.s.n", "Mixed.s.n", 2, 4, 1});
+    members.push_back({"mx.a24", "Mixed.a24[0]", 2, 4, 3});
+    members.push_back({"mx.m3", "Mixed.m3", 3, 3, 1});
+
+    // The element (column c, row r) of the element e of the member k is
+    // 1000 * k + 100 * e + 10 * c + r.
+    auto value = [](size_t member, int element, int column, int row) {
+        return static_cast<float>(1000 * member + 100 * element + 10 * column + row);
+    };
+    // A float literal of the value.
+    auto literal = [](float v) { return std::to_string(static_cast<int>(v)) + ".0"; };
+    // Each member is checked by a program of its own, as the shaders that check all of them take
+    // long to compile.
+    std::vector<std::string> programChecks;
+    for (size_t k = 0; k < members.size(); ++k)
+    {
+        const Member &member = members[k];
+        std::stringstream checks;
+        for (int e = 0; e < member.elements; ++e)
+        {
+            std::stringstream m;
+            m << member.shaderName;
+            if (member.elements > 1)
+            {
+                m << "[" << e << "]";
+            }
+            const std::string type =
+                member.columns == member.rows
+                    ? "mat" + std::to_string(member.columns)
+                    : "mat" + std::to_string(member.columns) + "x" + std::to_string(member.rows);
+            // The whole matrix.
+            checks << "    ok = ok && " << m.str() << " == " << type << "(";
+            for (int c = 0; c < member.columns; ++c)
+            {
+                for (int r = 0; r < member.rows; ++r)
+                {
+                    checks << (c == 0 && r == 0 ? "" : ", ") << literal(value(k, e, c, r));
+                }
+            }
+            checks << ");\n";
+            // Passed to a function, which reads each element with dynamic indices.
+            checks << "    ok = ok && check" << member.columns << member.rows << "(" << m.str()
+                   << ", " << literal(value(k, e, 0, 0)) << ");\n";
+            // A column and an element, with constant and dynamic indices.
+            checks << "    ok = ok && " << m.str() << "[1] == vec" << member.rows << "(";
+            for (int r = 0; r < member.rows; ++r)
+            {
+                checks << (r == 0 ? "" : ", ") << literal(value(k, e, 1, r));
+            }
+            checks << ");\n";
+            checks << "    ok = ok && " << m.str() << "[" << member.columns - 1 << "]["
+                   << member.rows - 1
+                   << "] == " << literal(value(k, e, member.columns - 1, member.rows - 1)) << ";\n";
+            checks << "    ok = ok && " << m.str()
+                   << "[ione][ione] == " << literal(value(k, e, 1, 1)) << ";\n";
+            checks << "    ok = ok && " << m.str() << "[ione * " << member.columns - 1 << "] == vec"
+                   << member.rows << "(";
+            for (int r = 0; r < member.rows; ++r)
+            {
+                checks << (r == 0 ? "" : ", ") << literal(value(k, e, member.columns - 1, r));
+            }
+            checks << ");\n";
+        }
+        if (member.elements > 1)
+        {
+            // An element of the array with a dynamic index.
+            checks << "    ok = ok && " << member.shaderName
+                   << "[ione][1][1] == " << literal(value(k, 1, 1, 1)) << ";\n";
+            checks << "    ok = ok && check" << member.columns << member.rows << "("
+                   << member.shaderName << "[ione], " << literal(value(k, 1, 0, 0)) << ");\n";
+        }
+        // The function that checks a matrix of the size of the member, passed by value.
+        const std::string type =
+            member.columns == member.rows
+                ? "mat" + std::to_string(member.columns)
+                : "mat" + std::to_string(member.columns) + "x" + std::to_string(member.rows);
+        std::stringstream function;
+        function << "bool check" << member.columns << member.rows << "(" << type
+                 << " m, float base)\n{\n    bool ok = true;\n"
+                 << "    for (int c = 0; c < " << member.columns << "; ++c)\n"
+                 << "        for (int r = 0; r < " << member.rows << "; ++r)\n"
+                 << "            ok = ok && m[c][r] == base + float(10 * c + r);\n"
+                 << "    return ok;\n}\n";
+        // Each program uses both blocks, which are then active, with members that are 0.
+        programChecks.push_back(
+            std::string(kBlocks) + function.str() +
+            "bool check()\n{\n    bool ok = mx.f == 0.0 && rm.s.v == vec2(0);\n" + checks.str() +
+            "    return ok;\n}\n");
+    }
+    auto makeProgram = [](const std::string &check) {
+        const std::string vs = "#version 300 es\nprecision highp float;\n" + check + R"(
+in vec4 position;
+out float vOk;
+void main()
+{
+    gl_Position = position;
+    vOk = check() ? 1.0 : 0.0;
+})";
+        const std::string fs = "#version 300 es\nprecision highp float;\n" + check + R"(
+in float vOk;
+out vec4 color;
+void main()
+{
+    color = vOk == 1.0 && check() ? vec4(0, 1, 0, 1) : vec4(1, 0, 0, 1);
+})";
+        return CompileProgram(vs.c_str(), fs.c_str());
+    };
+
+    // The members of std140 blocks are active whether the shaders use them or not, so the layout
+    // of the blocks is the same in each program.
+    GLuint program = makeProgram(programChecks[0]);
+    ASSERT_NE(0u, program);
+
+    std::map<std::string, std::vector<uint8_t>> blockData;
+    for (const char *blockName : {"RowMajor", "Mixed"})
+    {
+        const GLuint blockIndex = glGetUniformBlockIndex(program, blockName);
+        ASSERT_NE(GL_INVALID_INDEX, blockIndex);
+        GLint blockSize = 0;
+        glGetActiveUniformBlockiv(program, blockIndex, GL_UNIFORM_BLOCK_DATA_SIZE, &blockSize);
+        ASSERT_GT(blockSize, 0);
+        blockData[blockName].assign(blockSize, 0);
+    }
+    for (size_t k = 0; k < members.size(); ++k)
+    {
+        const Member &member = members[k];
+        const char *name     = member.glName.c_str();
+        GLuint index         = GL_INVALID_INDEX;
+        glGetUniformIndices(program, 1, &name, &index);
+        ASSERT_NE(GL_INVALID_INDEX, index) << name;
+        GLint offset = 0, arrayStride = 0, matrixStride = 0, isRowMajor = 0;
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_OFFSET, &offset);
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_ARRAY_STRIDE, &arrayStride);
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_MATRIX_STRIDE, &matrixStride);
+        glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_IS_ROW_MAJOR, &isRowMajor);
+        const bool expectRowMajor = member.shaderName.find(".c") == std::string::npos;
+        EXPECT_EQ(expectRowMajor, isRowMajor != 0) << name;
+        EXPECT_EQ(16, matrixStride) << name;
+        std::vector<uint8_t> &data = blockData[member.glName.substr(0, member.glName.find('.'))];
+        for (int e = 0; e < member.elements; ++e)
+        {
+            for (int c = 0; c < member.columns; ++c)
+            {
+                for (int r = 0; r < member.rows; ++r)
+                {
+                    const size_t at =
+                        offset + e * arrayStride +
+                        (isRowMajor ? r * matrixStride + c * 4 : c * matrixStride + r * 4);
+                    ASSERT_LE(at + 4, data.size()) << name;
+                    const float v = value(k, e, c, r);
+                    memcpy(&data[at], &v, 4);
+                }
+            }
+        }
+    }
+    ASSERT_GL_NO_ERROR();
+
+    GLBuffer buffers[2];
+    GLuint binding = 0;
+    for (const char *blockName : {"RowMajor", "Mixed"})
+    {
+        const std::vector<uint8_t> &data = blockData[blockName];
+        glBindBuffer(GL_UNIFORM_BUFFER, buffers[binding]);
+        glBufferData(GL_UNIFORM_BUFFER, data.size(), data.data(), GL_STATIC_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, binding, buffers[binding]);
+        ++binding;
+    }
+    for (size_t k = 0; k < members.size(); ++k)
+    {
+        SCOPED_TRACE(members[k].shaderName);
+        if (k != 0)
+        {
+            glDeleteProgram(program);
+            program = makeProgram(programChecks[k]);
+            ASSERT_NE(0u, program);
+        }
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "ione"), 1);
+        glUniformBlockBinding(program, glGetUniformBlockIndex(program, "RowMajor"), 0);
+        glUniformBlockBinding(program, glGetUniformBlockIndex(program, "Mixed"), 1);
+        glClearColor(0, 0, 1, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        drawQuad(program, "position", 0.5f);
+        ASSERT_GL_NO_ERROR();
+        EXPECT_PIXEL_COLOR_EQ(getWindowWidth() / 2, getWindowHeight() / 2, GLColor::green);
+    }
+    glDeleteProgram(program);
+}
+
+// Test that a block reads the buffer at the offset of glBindBufferRange, at multiples of
+// GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, and the buffers of the binding points of the program, which
+// change between the draws of a render pass.
+TEST_P(UniformBufferTest, BindingOffsetsAndPoints)
+{
+    constexpr char kFS[] = R"(#version 300 es
+precision highp float;
+uniform Block { vec4 color; } block;
+out vec4 fragColor;
+void main()
+{
+    fragColor = block.color;
+})";
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), kFS);
+    const GLuint blockIndex = glGetUniformBlockIndex(program, "Block");
+    ASSERT_NE(GL_INVALID_INDEX, blockIndex);
+
+    GLint alignment = 0;
+    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+    ASSERT_GT(alignment, 0);
+
+    // Red at 0, green at the alignment, blue at twice the alignment.
+    std::vector<GLfloat> data(alignment * 3 / sizeof(GLfloat), 0);
+    const std::array<std::array<GLfloat, 4>, 3> colors = {
+        {{1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}}};
+    for (size_t i = 0; i < colors.size(); ++i)
+    {
+        memcpy(&data[i * alignment / sizeof(GLfloat)], colors[i].data(), sizeof(colors[i]));
+    }
+    GLBuffer buffer;
+    glBindBuffer(GL_UNIFORM_BUFFER, buffer);
+    glBufferData(GL_UNIFORM_BUFFER, data.size() * sizeof(GLfloat), data.data(), GL_STATIC_DRAW);
+
+    const int w = getWindowWidth();
+    const int h = getWindowHeight();
+    glEnable(GL_SCISSOR_TEST);
+    for (int i = 0; i < 3; ++i)
+    {
+        glBindBufferRange(GL_UNIFORM_BUFFER, 1, buffer, alignment * i, 16);
+        glUniformBlockBinding(program, blockIndex, 1);
+        glScissor(i * w / 3, 0, (i + 1) * w / 3 - i * w / 3, h);
+        drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    }
+    ASSERT_GL_NO_ERROR();
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+    EXPECT_PIXEL_COLOR_EQ(w / 2, 0, GLColor::green);
+    EXPECT_PIXEL_COLOR_EQ(w - 1, 0, GLColor::blue);
+
+    // Another binding point, whose buffer changes after the draw, in the same render pass.
+    glBindBufferRange(GL_UNIFORM_BUFFER, 5, buffer, alignment, 16);
+    glUniformBlockBinding(program, blockIndex, 5);
+    glScissor(0, 0, w / 2, h);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    const std::array<GLfloat, 4> yellow = {1, 1, 0, 1};
+    GLBuffer other;
+    glBindBuffer(GL_UNIFORM_BUFFER, other);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(yellow), yellow.data(), GL_STATIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 5, other);
+    glScissor(w / 2, 0, w - w / 2, h);
+    drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+    glDisable(GL_SCISSOR_TEST);
+    ASSERT_GL_NO_ERROR();
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green);
+    EXPECT_PIXEL_COLOR_EQ(w - 1, 0, GLColor::yellow);
+
+    // An offset that is not a multiple of the alignment is an error.
+    if (alignment > 4)
+    {
+        glBindBufferRange(GL_UNIFORM_BUFFER, 1, buffer, 4, 16);
+        EXPECT_GL_ERROR(GL_INVALID_VALUE);
+    }
+}
+
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(UniformBufferTest);
-ANGLE_INSTANTIATE_TEST_ES3(UniformBufferTest);
+ANGLE_INSTANTIATE_TEST_ES3_AND(UniformBufferTest, ES3_WEBGPU());
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(UniformBufferShadowBufferTest);
 ANGLE_INSTANTIATE_TEST_ES3_AND(UniformBufferShadowBufferTest,
                                ES3_METAL().enable(Feature::UseShadowBuffersWhenAppropriate));
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(UniformBlockWithOneLargeArrayMemberTest);
-ANGLE_INSTANTIATE_TEST_ES3(UniformBlockWithOneLargeArrayMemberTest);
+ANGLE_INSTANTIATE_TEST_ES3_AND(UniformBlockWithOneLargeArrayMemberTest, ES3_WEBGPU());
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(UniformBufferTest31);
 ANGLE_INSTANTIATE_TEST_ES31(UniformBufferTest31);

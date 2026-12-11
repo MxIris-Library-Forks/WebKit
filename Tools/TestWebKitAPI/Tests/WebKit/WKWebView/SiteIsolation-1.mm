@@ -52,6 +52,7 @@
 #import <WebKit/WKHitTestResult.h>
 #import <WebKit/WKJSHandle.h>
 #import <WebKit/WKMenuItemIdentifiersPrivate.h>
+#import <WebKit/WKNavigationActionPrivate.h>
 #import <WebKit/WKPage.h>
 #import <WebKit/WKPageFindMatchesClient.h>
 #import <WebKit/WKProcessPoolPrivate.h>
@@ -75,6 +76,9 @@
 #import <WebKit/_WKTargetedElementRequest.h>
 #import <WebKit/_WKTextPreview.h>
 #import <WebKit/_WKWebsiteDataStoreConfiguration.h>
+#if PLATFORM(MAC)
+#import <pal/spi/mac/NSTextInputContextSPI.h>
+#endif
 #import <pal/cocoa/AVFoundationSoftLink.h>
 #import <pal/spi/cocoa/WritingToolsSPI.h>
 #import <wtf/BlockPtr.h>
@@ -281,30 +285,6 @@
 @end
 
 #endif // ENABLE(WRITING_TOOLS)
-
-#if (PLATFORM(IOS) || PLATFORM(VISION)) && USE(SYSTEM_PREVIEW)
-@interface SiteIsolationSystemPreviewUIDelegate : NSObject <WKUIDelegatePrivate>
-- (instancetype)initWithViewController:(UIViewController *)viewController;
-@end
-
-@implementation SiteIsolationSystemPreviewUIDelegate {
-    RetainPtr<UIViewController> _viewController;
-}
-
-- (instancetype)initWithViewController:(UIViewController *)viewController
-{
-    if (!(self = [super init]))
-        return nil;
-    _viewController = viewController;
-    return self;
-}
-
-- (UIViewController *)_presentingViewControllerForWebView:(WKWebView *)webView
-{
-    return _viewController.get();
-}
-@end
-#endif // (PLATFORM(IOS) || PLATFORM(VISION)) && USE(SYSTEM_PREVIEW)
 
 namespace TestWebKitAPI {
 
@@ -1145,6 +1125,43 @@ TEST(SiteIsolation, TextPlaceholderInCrossOriginIframe)
     EXPECT_FALSE([[webView objectByEvaluatingJavaScript:@"!!document.querySelector('div')" inFrame:childFrame.get()] boolValue]);
 }
 
+TEST(SiteIsolation, TextPlaceholderRectInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body style='margin: 0'><iframe id='iframe' style='position: absolute; left: 200px; top: 100px; width: 400px; height: 300px; border: none;' src='https://webkit.org/iframe'></iframe></body>"_s } },
+        { "/iframe"_s, { "<body contenteditable style='margin: 0'>subframe text</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate, childFrame] = webViewWithFocusedCrossOriginIframe(server);
+    setSelectionInFrame(webView.get(), childFrame.get(), @"getSelection().setPosition(document.body.firstChild, 8)", _WKSelectionAttributeIsCaret);
+
+#if PLATFORM(MAC)
+    using TextPlaceholder = NSTextPlaceholder;
+    id<NSTextInputClient_Async> textInput = (id<NSTextInputClient_Async>)webView.get();
+#else
+    using TextPlaceholder = UITextPlaceholder;
+    auto textInput = [webView textInputContentView];
+#endif
+
+    __block RetainPtr<TextPlaceholder> placeholder;
+    __block bool done = false;
+    [textInput insertTextPlaceholderWithSize:CGSizeMake(50, 100) completionHandler:^(TextPlaceholder *insertedPlaceholder) {
+        placeholder = insertedPlaceholder;
+        done = true;
+    }];
+    Util::run(&done);
+    ASSERT_NOT_NULL(placeholder.get());
+    ASSERT_EQ([placeholder rects].count, 1U);
+
+    NSArray<NSNumber *> *placeholderRectInFrame = [webView objectByEvaluatingJavaScript:@"(() => { const rect = document.querySelector('div').getBoundingClientRect(); return [rect.x, rect.y, rect.width, rect.height]; })()" inFrame:childFrame.get()];
+
+    CGRect placeholderRect = [[placeholder rects].firstObject rect];
+    EXPECT_NEAR(placeholderRect.origin.x, 200 + placeholderRectInFrame[0].doubleValue, 1);
+    EXPECT_NEAR(placeholderRect.origin.y, 100 + placeholderRectInFrame[1].doubleValue, 1);
+    EXPECT_NEAR(placeholderRect.size.width, placeholderRectInFrame[2].doubleValue, 1);
+    EXPECT_NEAR(placeholderRect.size.height, placeholderRectInFrame[3].doubleValue, 1);
+}
+
 static RetainPtr<WKWebViewConfiguration> configurationWithInternals(const HTTPServer& server)
 {
     RetainPtr configuration = [WKWebViewConfiguration _test_configurationWithTestPlugInClassName:@"WebProcessPlugInWithInternals" configureJSCForTesting:YES];
@@ -1236,6 +1253,37 @@ TEST(SiteIsolation, UserInterfaceLayoutDirectionInCrossOriginIframe)
     EXPECT_TRUE(Util::waitFor([&] {
         return controlsDirection(childFrame.get()) == "rtl"_s;
     }));
+}
+
+TEST(SiteIsolation, FrameAncestorsBlocksServiceWorkerResponseInCrossOriginIframe)
+{
+    static constexpr auto serviceWorkerScript = "self.addEventListener('install', () => self.skipWaiting());"
+        "self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));"
+        "self.addEventListener('fetch', (event) => {"
+        "    if (event.request.url.endsWith('/framed'))"
+        "        event.respondWith(new Response('<body>served by service worker</body>', { headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': \"frame-ancestors 'self'\" } }));"
+        "});"_s;
+    HTTPServer server({
+        { "/mainframe"_s, { "<body><iframe src='https://webkit.org/register'></iframe></body>"_s } },
+        { "/register"_s, { "<script>navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => alert('ready'))</script>"_s } },
+        { "/sw.js"_s, { { { "Content-Type"_s, "application/javascript"_s } }, serviceWorkerScript } },
+        { "/framed"_s, { "<body>served by network</body>"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    EXPECT_WK_STREQ([webView _test_waitForAlert], "ready");
+
+    [webView objectByEvaluatingJavaScript:@"window.iframeLoadCount = 0; document.querySelector('iframe').onload = () => { window.iframeLoadCount++ }; true"];
+    RetainPtr childFrame = [webView firstChildFrame];
+    [webView evaluateJavaScript:@"location.href = '/framed'" inFrame:childFrame.get() completionHandler:nil];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.iframeLoadCount"] intValue] == 1;
+    }));
+
+    NSString *bodyText = [webView stringByEvaluatingJavaScript:@"document.body ? document.body.innerText : ''" inFrame:[webView firstChildFrame]];
+    EXPECT_FALSE([bodyText containsString:@"served by network"]);
+    EXPECT_FALSE([bodyText containsString:@"served by service worker"]);
 }
 
 TEST(SiteIsolation, BackgroundExtendsBeyondPageInCrossOriginIframe)
@@ -1415,52 +1463,6 @@ TEST(SiteIsolation, AlwaysShowsVerticalScrollerInCrossOriginIframe)
 }
 
 #endif // PLATFORM(MAC)
-
-#if (PLATFORM(IOS) || PLATFORM(VISION)) && USE(SYSTEM_PREVIEW)
-
-TEST(SiteIsolation, SystemPreviewActionTriggeredInCrossOriginIframe)
-{
-    RetainPtr modelData = [NSData dataWithContentsOfURL:[NSBundle.test_resourcesBundle URLForResource:@"UnitBox" withExtension:@"usdz"]];
-    HTTPResponse modelResponse { modelData.get() };
-    modelResponse.setHeaderField("Content-Type"_s, "model/vnd.usdz+zip"_s);
-
-    // The preview's own download rejects the test server's certificate, so the link points to a blob of the model.
-    HTTPServer server({
-        { "/mainframe"_s, { mainFrameTextWithCrossOriginIframe } },
-        { "/iframe"_s, { "<a rel='ar'><img></a><script>"
-            "const link = document.querySelector('a');"
-            "link.addEventListener('message', event => { window.receivedAction = event.data });"
-            "async function openPreview() { link.href = URL.createObjectURL(await (await fetch('/UnitBox.usdz')).blob()); link.click(); }"
-            "</script>"_s } },
-        { "/UnitBox.usdz"_s, modelResponse }
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    [configuration _setSystemPreviewEnabled:YES];
-    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration);
-    RetainPtr viewController = adoptNS([UIViewController new]);
-    [viewController setView:webView.get()];
-    RetainPtr uiDelegate = adoptNS([[SiteIsolationSystemPreviewUIDelegate alloc] initWithViewController:viewController.get()]);
-    [webView setUIDelegate:uiDelegate.get()];
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-
-    __block bool loaded = false;
-    [webView _setSystemPreviewCompletionHandlerForLoadTesting:^(bool success) {
-        EXPECT_TRUE(success);
-        loaded = true;
-    }];
-    RetainPtr childFrame = [webView firstChildFrame];
-    [webView objectByEvaluatingJavaScript:@"openPreview(); true" inFrame:childFrame.get()];
-    Util::run(&loaded);
-
-    [webView _triggerSystemPreviewActionForTesting];
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [[webView objectByEvaluatingJavaScript:@"window.receivedAction ?? ''" inFrame:childFrame.get()] isEqualToString:@"_apple_ar_quicklook_button_tapped"];
-    }));
-}
-
-#endif // (PLATFORM(IOS) || PLATFORM(VISION)) && USE(SYSTEM_PREVIEW)
 
 #if PLATFORM(IOS_FAMILY)
 
@@ -2846,6 +2848,33 @@ TEST(SiteIsolation, CORSDisablingPatternsApplyInCrossOriginIframe)
     }));
 }
 
+TEST(SiteIsolation, CORSDisablingPatternsFromConfigurationReachNetworkProcessForCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameTextWithCrossOriginIframe } },
+        { "/iframe"_s, { "<body>subframe text</body>"_s } },
+        { "/resource"_s, { { { "X-Custom"_s, "value"_s } }, "hello"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    [configuration _setCORSDisablingPatterns:@[ @"*://apple.com/*" ]];
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr childFrame = [webView firstChildFrame];
+    [webView objectByEvaluatingJavaScript:@"window.fetchResult = 'pending';"
+        "fetch('https://apple.com/resource').then(response => { window.fetchResult = response.headers.get('X-Custom') ?? 'stripped'; }, () => { window.fetchResult = 'fail'; }); true" inFrame:childFrame.get()];
+
+    NSString *result = nil;
+    EXPECT_TRUE(Util::waitFor([&] {
+        result = [webView objectByEvaluatingJavaScript:@"window.fetchResult" inFrame:childFrame.get()];
+        return ![result isEqualToString:@"pending"];
+    }));
+    EXPECT_WK_STREQ(result, "value");
+}
+
+
 // Point-based selection. The UI process hands these messages a point in web-view coordinates. The iOS
 // selection gestures hit-test it and re-dispatch into the cross-origin iframe under it, so they work whether
 // or not that iframe is focused; `CharacterIndexForPointAsync` resolves it in the focused frame's process.
@@ -3143,6 +3172,33 @@ TEST(SiteIsolation, OpenElementActionOnLinkInCrossOriginIframe)
     ASSERT_TRUE(Util::runFor(&navigationAttempted, 5_s));
     EXPECT_WK_STREQ("https://webkit.org/destination", [navigationURL absoluteString]);
     EXPECT_FALSE(targetsMainFrame);
+}
+
+TEST(SiteIsolation, NavigationActionClickLocationInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameWithPositionedCrossOriginIframe } },
+        { "/iframe"_s, { "<body style='margin: 0'><a href='https://webkit.org/destination' style='display: block; width: 400px; height: 300px;'>link</a></body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    [webView waitForNextPresentationUpdate];
+
+    __block bool navigationAttempted = false;
+    __block CGPoint clickLocation = CGPointZero;
+    [navigationDelegate setDecidePolicyForNavigationAction:^(WKNavigationAction *action, void (^decisionHandler)(WKNavigationActionPolicy)) {
+        clickLocation = action._clickLocationInRootViewCoordinates;
+        navigationAttempted = true;
+        decisionHandler(WKNavigationActionPolicyCancel);
+    }];
+
+    [webView _simulateElementAction:_WKElementActionTypeOpen atLocation:CGPointMake(300, 250)];
+
+    ASSERT_TRUE(Util::runFor(&navigationAttempted, 5_s));
+    EXPECT_EQ(300, clickLocation.x);
+    EXPECT_EQ(250, clickLocation.y);
 }
 
 // When a tap in a cross-origin iframe isn't handled as a click, clients are told where it was, in the main frame's
@@ -4429,6 +4485,114 @@ TEST(SiteIsolation, WritingToolsTextEffectsInCrossOriginIframe)
     EXPECT_WK_STREQ(@"BBBB", [webView stringByEvaluatingJavaScript:@"getSelection().toString()" inFrame:childFrame.get()]);
 
     [writingToolsDelegate didEndWritingToolsSession:session.get() accepted:YES];
+}
+
+TEST(SiteIsolation, TextAnimationTransparencyMarkersInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe id='iframe' src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "<body contenteditable>AAAA BBBB CCCC</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate, childFrame] = writingToolsWebViewWithEditableCrossOriginIframe(server);
+    auto writingToolsDelegate = writingToolsDelegateForWebView(webView.get());
+
+    auto transparentMarkerCount = [&] {
+        return [[webView objectByEvaluatingJavaScript:@"internals.markerCountForNode(document.body.childNodes[0], 'transparentcontent')" inFrame:childFrame.get()] unsignedIntegerValue];
+    };
+
+    RetainPtr session = adoptNS([[WTSession alloc] initWithType:WTSessionTypeComposition textViewDelegate:nil]);
+
+    __block RetainPtr<WTContext> context;
+    __block bool didReceiveContexts = false;
+    [writingToolsDelegate willBeginWritingToolsSession:session.get() requestContexts:^(NSArray<WTContext *> *contexts) {
+        context = contexts.firstObject;
+        didReceiveContexts = true;
+    }];
+    ASSERT_TRUE(Util::runFor(&didReceiveContexts, 5_s));
+
+    ASSERT_NOT_NULL(context.get());
+    EXPECT_WK_STREQ(@"AAAA BBBB CCCC", [context attributedText].string);
+
+    [writingToolsDelegate didBeginWritingToolsSession:session.get() contexts:@[ context.get() ]];
+
+    [writingToolsDelegate writingToolsSession:session.get() didReceiveAction:WTActionCompositionRestart];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return transparentMarkerCount() == 1U;
+    }));
+
+    RetainPtr rewrittenText = adoptNS([[NSAttributedString alloc] initWithString:@"ZZZZ BBBB YYYY"]);
+    [writingToolsDelegate compositionSession:session.get() didReceiveText:rewrittenText.get() replacementRange:NSMakeRange(0, 14) inContext:context.get() finished:NO];
+    [writingToolsDelegate compositionSession:session.get() didReceiveText:rewrittenText.get() replacementRange:NSMakeRange(0, 14) inContext:context.get() finished:YES];
+
+    [writingToolsDelegate didEndWritingToolsSession:session.get() accepted:YES];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return transparentMarkerCount() == 0U;
+    }));
+}
+
+TEST(SiteIsolation, TextAnimationPartialReplacementInCrossOriginIframeAfterFocusMovesToMainFrame)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body><input id='input'><iframe id='iframe' src='https://webkit.org/iframe'></iframe></body>"_s } },
+        { "/iframe"_s, { "<body contenteditable>AAAA BBBB CCCC</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate, childFrame] = writingToolsWebViewWithEditableCrossOriginIframe(server);
+    auto writingToolsDelegate = writingToolsDelegateForWebView(webView.get());
+
+    // FIXME: Partial replacements can leave a non-breaking space at the boundary of the replaced range. This is a
+    // pre-existing bug that also happens without site isolation enabled (the WritingTools tests work around it with
+    // contentsAsStringWithoutNBSP, which only reads the main frame); remove this normalization once it's fixed.
+    auto bodyText = [&] {
+        return [webView stringByEvaluatingJavaScript:@"document.body.textContent.replaceAll('\\u00A0', ' ')" inFrame:childFrame.get()];
+    };
+    auto transparentMarkerCount = [&] {
+        return [[webView objectByEvaluatingJavaScript:@"(() => { let count = 0; for (const node of document.body.childNodes) count += internals.markerCountForNode(node, 'transparentcontent'); return count; })()" inFrame:childFrame.get()] unsignedIntegerValue];
+    };
+
+    RetainPtr session = adoptNS([[WTSession alloc] initWithType:WTSessionTypeComposition textViewDelegate:nil]);
+
+    __block RetainPtr<WTContext> context;
+    __block bool didReceiveContexts = false;
+    [writingToolsDelegate willBeginWritingToolsSession:session.get() requestContexts:^(NSArray<WTContext *> *contexts) {
+        context = contexts.firstObject;
+        didReceiveContexts = true;
+    }];
+    ASSERT_TRUE(Util::runFor(&didReceiveContexts, 5_s));
+
+    ASSERT_NOT_NULL(context.get());
+    EXPECT_WK_STREQ(@"AAAA BBBB CCCC", [context attributedText].string);
+
+    [writingToolsDelegate didBeginWritingToolsSession:session.get() contexts:@[ context.get() ]];
+
+    [writingToolsDelegate writingToolsSession:session.get() didReceiveAction:WTActionCompositionRestart];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return transparentMarkerCount() > 0U;
+    }));
+
+    RetainPtr partialText = adoptNS([[NSAttributedString alloc] initWithString:@"ZZZZ BBBB"]);
+    [writingToolsDelegate compositionSession:session.get() didReceiveText:partialText.get() replacementRange:NSMakeRange(0, 9) inContext:context.get() finished:NO];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [bodyText() isEqualToString:@"ZZZZ BBBB CCCC"];
+    }));
+
+    [webView objectByEvaluatingJavaScript:@"document.getElementById('input').focus()"];
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![[webView firstChildFrame] _isFocused];
+    }));
+
+    RetainPtr finalText = adoptNS([[NSAttributedString alloc] initWithString:@"ZZZZ BBBB YYYY"]);
+    [writingToolsDelegate compositionSession:session.get() didReceiveText:finalText.get() replacementRange:NSMakeRange(0, 14) inContext:context.get() finished:NO];
+    [writingToolsDelegate compositionSession:session.get() didReceiveText:finalText.get() replacementRange:NSMakeRange(0, 14) inContext:context.get() finished:YES];
+
+    [writingToolsDelegate didEndWritingToolsSession:session.get() accepted:YES];
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return transparentMarkerCount() == 0U;
+    }));
+    EXPECT_WK_STREQ(@"ZZZZ BBBB YYYY", bodyText());
+    EXPECT_FALSE([[webView firstChildFrame] _isFocused]);
 }
 
 #endif // ENABLE(WRITING_TOOLS)

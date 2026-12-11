@@ -846,10 +846,15 @@ bool RemoteLayerTreeEventDispatcher::updateAnimatedContentVisibilityIfNeeded(App
 
     Vector<RemoteAnimationVisibility::AnimatedLayer> animatedLayers;
     animatedLayers.reserveInitialCapacity(m_animationStacks.size());
-    for (auto& [layerID, animationStack] : m_animationStacks) {
+    for (auto& [layerID, animationStack] : borrow(m_animationStacks)) {
         RetainPtr layer = m_animatedLayers.get(layerID);
         animatedLayers.append({ layerID, RemoteLayerTreeNode::forCALayer(layer.get()), animationStack });
     }
+
+    // Timelines are not advanced while no monotonic animation may be visible, but determining visibility
+    // may require evaluating animations to determine how fast they move content, so bring them up to date.
+    if (m_monotonicTimelineRegistry)
+        m_monotonicTimelineRegistry->advanceCurrentTime(MonotonicTime::now());
 
     auto animatedLayersThatBecameVisible = m_animationVisibility.update(m_rootLayer.get(), animatedLayers, [&](auto& node) -> RefPtr<const RemoteAnimationStack> {
         assertIsHeld(m_animationLock);
@@ -857,7 +862,6 @@ bool RemoteLayerTreeEventDispatcher::updateAnimatedContentVisibilityIfNeeded(App
     });
 
     if (applyEffectsToAnimationsThatBecameVisible == ApplyEffectsToAnimationsThatBecameVisible::Yes && !animatedLayersThatBecameVisible.isEmpty() && m_monotonicTimelineRegistry) {
-        m_monotonicTimelineRegistry->advanceCurrentTime(MonotonicTime::now());
         for (auto& animatedLayer : borrow(animatedLayersThatBecameVisible)) {
             Ref animationStack = const_cast<RemoteAnimationStack&>(animatedLayer.animationStack.get());
             animationStack->applyEffects();
@@ -945,6 +949,13 @@ bool RemoteLayerTreeEventDispatcher::updateAnimations(AnimationStacksToUpdate an
         // were re-applied.
         if (!animationStack->isEmpty())
             m_animationStacks.set(layerID, WTF::move(animationStack));
+    }
+
+    if (animationStacksToUpdate == AnimationStacksToUpdate::All) {
+        m_animationVisibility.updateHighImpactMonotonicAnimations(MonotonicTime::now(), [&](auto layerID) -> RefPtr<const RemoteAnimationStack> {
+            assertIsHeld(m_animationLock);
+            return m_animationStacks.get(layerID);
+        });
     }
 
     if (monotonicAnimationsWantedHighFrameRate != monotonicAnimationsWantHighFrameRate())

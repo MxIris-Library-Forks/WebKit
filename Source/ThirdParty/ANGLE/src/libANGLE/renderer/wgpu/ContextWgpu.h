@@ -28,6 +28,11 @@
 namespace rx
 {
 
+namespace webgpu
+{
+class ImageHelper;
+}  // namespace webgpu
+
 class ContextWgpu : public ContextImpl
 {
   private:
@@ -238,6 +243,10 @@ class ContextWgpu : public ContextImpl
     const gl::Limitations &getNativeLimitations() const override;
     const ShPixelLocalStorageOptions &getNativePixelLocalStorageOptions() const override;
 
+    // GL_AMD_performance_monitor: the counter group "webgpu" of webgpu::PerfCounters.
+    const angle::PerfMonitorCounterGroupsInfo &getPerfMonitorCountersInfo() const override;
+    const angle::PerfMonitorCounterGroups &getPerfMonitorCounters() override;
+
     // Shader creation
     CompilerImpl *createCompiler() override;
     ShaderImpl *createShader(const gl::ShaderState &data) override;
@@ -320,9 +329,24 @@ class ContextWgpu : public ContextImpl
     // The render pass begins in the command encoder when it ends. Until then, its commands are kept
     // in the command buffer, and its descriptor may still change. Everything that records into the
     // command encoder ends the render pass first (getCurrentCommandEncoder()), so that it comes
-    // after the render pass.
+    // after the render pass, except the updates of the images that the render pass doesn't use
+    // (getCommandEncoderForImageUpdate()).
     angle::Result startRenderPass(const webgpu::PackedRenderPassDescriptor &desc);
     angle::Result endRenderPass(webgpu::RenderPassClosureReason closureReason);
+    // Identifies the current render pass. Changes at each render pass to a value larger than the
+    // serials of the render passes of all contexts so far.
+    uint64_t getRenderPassSerial() const { return mRenderPassSerial; }
+    // Records that the current render pass uses |image|, as an attachment or as a texture that its
+    // draws sample.
+    void onImageUsedByRenderPass(webgpu::ImageHelper *image);
+    // The command encoder for a copy into |image|, or a clear of it, that comes before the commands
+    // of the current render pass when the render pass doesn't use the image, as the render pass
+    // begins in the command encoder when it ends. The commands of the render pass are issued before
+    // the update, and don't use the image, so they don't see it either way. Ends the render pass
+    // when it uses the image, as its commands must not see the update.
+    angle::Result getCommandEncoderForImageUpdate(const webgpu::ImageHelper *image,
+                                                  webgpu::RenderPassClosureReason closureReason,
+                                                  webgpu::CommandEncoderHandle *outHandle);
 
     bool hasActiveRenderPass() const { return mRenderPassDesc.has_value(); }
     // The current render pass is the one of the draw framebuffer, which a clear started, and the
@@ -364,6 +388,7 @@ class ContextWgpu : public ContextImpl
     void invalidateDriverUniforms();
 
     void updatePipelineColorMasks();
+    void updatePipelineDepthBias();
     void updateFrontFace(const gl::State &glState);
 
     void ensureCommandEncoderCreated();
@@ -382,6 +407,16 @@ class ContextWgpu : public ContextImpl
     {
         return mActiveTextures;
     }
+
+    // The sampler of |samplerState|. The draws of the same sampler state share one.
+    webgpu::SamplerHandle getSampler(const gl::SamplerState &samplerState);
+    // The sampler of |desc|, whose chained structs and label are not used.
+    webgpu::SamplerHandle getSampler(const WGPUSamplerDescriptor &desc);
+
+    // The buffers of the default uniforms of the draws (see webgpu::BufferPool).
+    webgpu::BufferPool &getDefaultUniformBufferPool() { return mDefaultUniformBufferPool; }
+    // The buffers that the uploads to the images are copied from (see webgpu::BufferPool).
+    webgpu::BufferPool &getUploadBufferPool() { return mUploadBufferPool; }
 
     // Driver uniforms are managed by ContextWgpu.
     webgpu::BindGroupLayoutHandle getDriverUniformBindGroupLayout()
@@ -425,6 +460,9 @@ class ContextWgpu : public ContextImpl
         DIRTY_BIT_VERTEX_BUFFERS,
         DIRTY_BIT_INDEX_BUFFER,
 
+        // The texture or the sampler of a texture unit, or the texture units of the samplers of
+        // the program, changed.
+        DIRTY_BIT_TEXTURES,
         DIRTY_BIT_DRIVER_UNIFORMS,
         DIRTY_BIT_BIND_GROUPS,
 
@@ -441,6 +479,8 @@ class ContextWgpu : public ContextImpl
 
     static_assert(DIRTY_BIT_BIND_GROUPS > DIRTY_BIT_DRIVER_UNIFORMS,
                   "Bind group creation must be handled after editing driver uniforms");
+    static_assert(DIRTY_BIT_BIND_GROUPS > DIRTY_BIT_TEXTURES,
+                  "Bind groups must be set after the texture bind group is looked up");
 
     using DirtyBits = angle::BitSet<DIRTY_BIT_MAX>;
 
@@ -453,6 +493,9 @@ class ContextWgpu : public ContextImpl
     {
         mDirtyBits.set(DIRTY_BIT_RENDER_PIPELINE_DESC);
     }
+
+    // Whether the draw of |mode| draws nothing, as the state culls all its primitives.
+    bool cullsAllPrimitives(gl::PrimitiveMode mode) const;
 
     angle::Result setupDraw(const gl::Context *context,
                             gl::PrimitiveMode mode,
@@ -478,6 +521,7 @@ class ContextWgpu : public ContextImpl
     angle::Result handleDirtyIndexBuffer(gl::DrawElementsType indexType,
                                          DirtyBits::Iterator *dirtyBitsIterator);
     angle::Result handleDirtyBindGroups(DirtyBits::Iterator *dirtyBitsIterator);
+    angle::Result handleDirtyTextures(DirtyBits::Iterator *dirtyBitsIterator);
     angle::Result handleDirtyDriverUniforms(DirtyBits::Iterator *dirtyBitsIterator);
 
     angle::Result handleDirtyRenderPass(DirtyBits::Iterator *dirtyBitsIterator);
@@ -503,6 +547,7 @@ class ContextWgpu : public ContextImpl
     // ends (endRenderPass()).
     std::optional<webgpu::PackedRenderPassDescriptor> mRenderPassDesc;
     bool mDrawsContinueRenderPass = false;
+    uint64_t mRenderPassSerial    = 0;
     uint64_t mUnsubmittedCommandsSerial;
 
     webgpu::CommandBuffer mCommandBuffer;
@@ -535,11 +580,17 @@ class ContextWgpu : public ContextImpl
     // Holds the most recent driver uniforms BindGroup. Note there may be others in the
     // command buffer.
     webgpu::BindGroupHandle mDriverUniformsBindGroup;
+    // The bind group of the samplers and the textures of the texture units of the context, for the
+    // current program.
+    webgpu::BindGroupHandle mSamplerAndTextureBindGroup;
 
     webgpu::UtilsWgpu mUtils;
 
     IncompleteTextureSet mIncompleteTextures;
     gl::ActiveTextureArray<TextureWgpu *> mActiveTextures = {};
+    webgpu::SamplerCache mSamplerCache;
+    webgpu::BufferPool mDefaultUniformBufferPool;
+    webgpu::BufferPool mUploadBufferPool;
 
     uint64_t mSubmitSerial = 0;
 
@@ -556,6 +607,9 @@ class ContextWgpu : public ContextImpl
     // The occlusion queries of the current render pass.
     uint32_t mRenderPassOcclusionQueryCount = 0;
     std::shared_ptr<webgpu::OcclusionQueryResults> mRenderPassOcclusionQueryResults;
+
+    angle::PerfMonitorCounterGroupsInfo mPerfMonitorCountersInfo;
+    angle::PerfMonitorCounterGroups mPerfMonitorCounters;
 };
 
 }  // namespace rx

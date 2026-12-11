@@ -14,7 +14,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <map>
 #include <vector>
 
 using namespace angle;
@@ -8519,6 +8521,1118 @@ TEST_P(Texture2DTestES3_RecreateImmutableOnBaseLevelIncrease,
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(
     Texture2DTestES3_RecreateImmutableOnBaseLevelIncrease);
+
+// Tests of textureSize(), which returns the size of the level base + lod of the texture as an
+// ivecN, with the number of layers last for the array textures (ESSL 3.00 section 8.8 and the
+// OpenGL ES 3.0 specification, section 2.12.9.3).
+class TextureSizeTestES3 : public ANGLETest<>
+{
+  protected:
+    TextureSizeTestES3()
+    {
+        setWindowWidth(16);
+        setWindowHeight(16);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+    }
+
+    // Draws with a fragment shader that outputs green if |condition|, which can use textureSize()
+    // of the sampler s of |samplerType| at the unit 0, and the uniforms lod and one, which are 1,
+    // is true, and red otherwise.
+    void drawAndExpectGreen(const char *samplerType, const char *condition)
+    {
+        std::string fs = "#version 300 es\nprecision highp float;\nuniform highp ";
+        fs += samplerType;
+        fs += " s;\nuniform int lod;\nuniform int one;\nout vec4 color;\nvoid main()\n{\n";
+        fs += "    bool ok = ";
+        fs += condition;
+        fs += ";\n    color = ok ? vec4(0, 1, 0, 1) : vec4(1, 0, 0, 1);\n}\n";
+        ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), fs.c_str());
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "s"), 0);
+        glUniform1i(glGetUniformLocation(program, "lod"), 1);
+        glUniform1i(glGetUniformLocation(program, "one"), 1);
+        glClearColor(0, 0, 1, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+        ASSERT_GL_NO_ERROR();
+        SCOPED_TRACE(condition);
+        EXPECT_PIXEL_RECT_EQ(0, 0, getWindowWidth(), getWindowHeight(), GLColor::green);
+    }
+};
+
+// Test textureSize() of a 2D texture, of each level, with a constant and a uniform lod, and its
+// use as an ivec2 in comparisons, arithmetic, assignments and conversions.
+TEST_P(TextureSizeTestES3, Texture2D)
+{
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 3, GL_RGBA8, 7, 5);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+
+    drawAndExpectGreen("sampler2D",
+                       "textureSize(s, 0) == ivec2(7, 5) && textureSize(s, 1) == ivec2(3, 2) && "
+                       "textureSize(s, 2) == ivec2(1, 1)");
+    drawAndExpectGreen("sampler2D",
+                       "textureSize(s, lod) == ivec2(3, 2) && "
+                       "textureSize(s, lod + one) == ivec2(1)");
+    drawAndExpectGreen("sampler2D",
+                       "textureSize(s, 0).x * one - 7 == 0 && textureSize(s, 0) / 2 == ivec2(3, 2) "
+                       "&& textureSize(s, 0).y > 4 && -textureSize(s, 1).x == -3");
+    drawAndExpectGreen("sampler2D",
+                       "vec2(textureSize(s, 0)) == vec2(7.0, 5.0) && "
+                       "uvec2(textureSize(s, 1)) == uvec2(3u, 2u)");
+}
+
+// Test textureSize() of a 3D texture, whose depth is the size of each level.
+TEST_P(TextureSizeTestES3, Texture3D)
+{
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_3D, texture);
+    glTexStorage3D(GL_TEXTURE_3D, 3, GL_RGBA8, 6, 4, 3);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+
+    drawAndExpectGreen("sampler3D",
+                       "textureSize(s, 0) == ivec3(6, 4, 3) && "
+                       "textureSize(s, lod) == ivec3(3, 2, 1) && "
+                       "textureSize(s, 2) == ivec3(1)");
+}
+
+// Test textureSize() of a cube map, which is the size of a face.
+TEST_P(TextureSizeTestES3, TextureCube)
+{
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
+    glTexStorage2D(GL_TEXTURE_CUBE_MAP, 4, GL_RGBA8, 8, 8);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+
+    drawAndExpectGreen("samplerCube",
+                       "textureSize(s, 0) == ivec2(8) && "
+                       "textureSize(s, lod) == ivec2(4) && "
+                       "textureSize(s, 3) == ivec2(1)");
+}
+
+// Test textureSize() of a 2D array texture, whose last component is the number of layers at each
+// level.
+TEST_P(TextureSizeTestES3, Texture2DArray)
+{
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 3, GL_RGBA8, 6, 4, 5);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+
+    drawAndExpectGreen("sampler2DArray",
+                       "textureSize(s, 0) == ivec3(6, 4, 5) && "
+                       "textureSize(s, lod) == ivec3(3, 2, 5) && "
+                       "textureSize(s, 2) == ivec3(1, 1, 5)");
+    drawAndExpectGreen("sampler2DArray",
+                       "textureSize(s, 0).z * one == 5 && "
+                       "textureSize(s, 0).xy == ivec2(6, 4)");
+}
+
+// Test that textureSize() counts the levels from the base level, for mutable and immutable
+// textures, and for a base level that changes after the texture is used.
+TEST_P(TextureSizeTestES3, BaseLevel)
+{
+    for (bool immutable : {false, true})
+    {
+        GLTexture texture;
+        glBindTexture(GL_TEXTURE_2D, texture);
+        if (immutable)
+        {
+            glTexStorage2D(GL_TEXTURE_2D, 4, GL_RGBA8, 8, 8);
+        }
+        else
+        {
+            for (GLint level = 0; level < 4; ++level)
+            {
+                glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, 8 >> level, 8 >> level, 0, GL_RGBA,
+                             GL_UNSIGNED_BYTE, nullptr);
+            }
+        }
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+
+        drawAndExpectGreen("sampler2D",
+                           "textureSize(s, 0) == ivec2(8) && "
+                           "textureSize(s, lod) == ivec2(4)");
+
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 1);
+        drawAndExpectGreen("sampler2D",
+                           "textureSize(s, 0) == ivec2(4) && "
+                           "textureSize(s, lod) == ivec2(2) && "
+                           "textureSize(s, 2) == ivec2(1)");
+
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 2);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 2);
+        drawAndExpectGreen("sampler2D", "textureSize(s, 0) == ivec2(2)");
+
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
+        drawAndExpectGreen("sampler2D",
+                           "textureSize(s, 0) == ivec2(8) && "
+                           "textureSize(s, 3) == ivec2(1)");
+    }
+}
+
+// Test that the base level of a 2D array texture and of a 3D texture are counted from too.
+TEST_P(TextureSizeTestES3, BaseLevel3DAndArray)
+{
+    GLTexture texture3D;
+    glBindTexture(GL_TEXTURE_3D, texture3D);
+    glTexStorage3D(GL_TEXTURE_3D, 3, GL_RGBA8, 8, 4, 4);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_BASE_LEVEL, 1);
+    drawAndExpectGreen("sampler3D",
+                       "textureSize(s, 0) == ivec3(4, 2, 2) && "
+                       "textureSize(s, lod) == ivec3(2, 1, 1)");
+
+    GLTexture texture2DArray;
+    glBindTexture(GL_TEXTURE_2D_ARRAY, texture2DArray);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 3, GL_RGBA8, 8, 4, 3);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 1);
+    drawAndExpectGreen("sampler2DArray",
+                       "textureSize(s, 0) == ivec3(4, 2, 3) && "
+                       "textureSize(s, lod) == ivec3(2, 1, 3)");
+}
+
+// Test that sampling a texture whose base level changes after its use samples the base level.
+TEST_P(TextureSizeTestES3, SampleBaseLevel)
+{
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    const std::array<GLColor, 3> levelColors = {GLColor::red, GLColor::green, GLColor::blue};
+    for (GLint level = 0; level < 3; ++level)
+    {
+        const GLsizei size = 4 >> level;
+        std::vector<GLColor> data(size * size, levelColors[level]);
+        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     data.data());
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Texture2DLod(), essl3_shaders::fs::Texture2DLod());
+    glUseProgram(program);
+    const GLint lodLoc = glGetUniformLocation(program, essl3_shaders::LodUniform());
+    ASSERT_NE(-1, lodLoc);
+
+    for (GLint baseLevel = 0; baseLevel < 3; ++baseLevel)
+    {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, baseLevel);
+        for (GLint lod = 0; lod < 3 - baseLevel; ++lod)
+        {
+            glUniform1f(lodLoc, static_cast<float>(lod));
+            drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+            ASSERT_GL_NO_ERROR();
+            EXPECT_PIXEL_COLOR_EQ(0, 0, levelColors[baseLevel + lod])
+                << "base level " << baseLevel << ", lod " << lod;
+        }
+    }
+}
+
+// Test textureSize() in a vertex shader.
+TEST_P(TextureSizeTestES3, VertexShader)
+{
+    constexpr char kVS[]        = R"(#version 300 es
+precision highp float;
+in vec4 a_position;
+uniform highp sampler2D s;
+out float ok;
+void main()
+{
+    gl_Position = a_position;
+    ok = textureSize(s, 0) == ivec2(5, 3) && textureSize(s, 1) == ivec2(2, 1) ? 1.0 : 0.0;
+})";
+    constexpr char kFS[]        = R"(#version 300 es
+precision highp float;
+in float ok;
+out vec4 color;
+void main()
+{
+    color = ok == 1.0 ? vec4(0, 1, 0, 1) : vec4(1, 0, 0, 1);
+})";
+    GLint maxVertexTextureUnits = 0;
+    glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &maxVertexTextureUnits);
+    ANGLE_SKIP_TEST_IF(maxVertexTextureUnits == 0);
+
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 2, GL_RGBA8, 5, 3);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+
+    ANGLE_GL_PROGRAM(program, kVS, kFS);
+    glUseProgram(program);
+    glClearColor(0, 0, 1, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    drawQuad(program, "a_position", 0.5f);
+    ASSERT_GL_NO_ERROR();
+    EXPECT_PIXEL_RECT_EQ(0, 0, getWindowWidth(), getWindowHeight(), GLColor::green);
+}
+
+// Test that a shader with textureSize() of a level outside of the texture, whose result is
+// undefined (the OpenGL ES 3.0 specification, section 2.12.9.3), draws.
+TEST_P(TextureSizeTestES3, LevelOutsideTexture)
+{
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 4, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+
+    drawAndExpectGreen("sampler2D",
+                       "textureSize(s, -1).x * 0 + textureSize(s, 5).y * 0 + "
+                       "textureSize(s, -lod).x * 0 == 0");
+}
+
+// Whether the levels of the textures of TextureLevelDefinitionTestES3 get their contents from
+// uploads, or from draws to the levels.
+enum class TextureLevelContents
+{
+    Uploaded,
+    Rendered,
+};
+
+using TextureLevelDefinitionTestParams =
+    std::tuple<angle::PlatformParameters, TextureLevelContents>;
+
+std::string TextureLevelDefinitionTestPrint(
+    const ::testing::TestParamInfo<TextureLevelDefinitionTestParams> &paramsInfo)
+{
+    std::ostringstream out;
+    out << std::get<0>(paramsInfo.param) << "__"
+        << (std::get<1>(paramsInfo.param) == TextureLevelContents::Uploaded ? "Uploaded"
+                                                                            : "Rendered");
+    return out.str();
+}
+
+// Tests that the definition of a level keeps the contents of the other levels that are not
+// specified again (the OpenGL ES 3.0 specification, section 3.8.3), also when the implementation
+// creates the storage of the texture again for more levels, other levels or another size. Each
+// level, and each layer or face of a level, has a color of its own, which draws fetch. The levels
+// that are defined before the definition of a level get their contents as the parameter says.
+class TextureLevelDefinitionTestES3 : public ANGLETest<TextureLevelDefinitionTestParams>
+{
+  protected:
+    using Contents = TextureLevelContents;
+    // Whether the pixels of the draws that fetch the levels are read after each draw, or after all
+    // of them, so that the draws before and after a definition of a level can be in the same
+    // render pass.
+    enum class Readback
+    {
+        AfterEachDraw,
+        AfterAllDraws,
+    };
+    // How a level is defined again.
+    enum class Redefinition
+    {
+        Size,
+        Format,
+    };
+
+    using LayerColor      = std::function<GLColor(GLint layer)>;
+    using LevelLayerColor = std::function<GLColor(GLint level, GLint layer)>;
+
+    TextureLevelDefinitionTestES3()
+    {
+        setWindowWidth(16);
+        setWindowHeight(16);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+    }
+
+    void testSetUp() override
+    {
+        mColorProgram =
+            CompileProgram(essl1_shaders::vs::Simple(), essl1_shaders::fs::UniformColor());
+        ASSERT_NE(0u, mColorProgram);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    }
+
+    void testTearDown() override
+    {
+        glDeleteProgram(mColorProgram);
+        for (const auto &program : mFetchPrograms)
+        {
+            glDeleteProgram(program.second);
+        }
+    }
+
+    static GLColor LevelColor(GLint level, GLint layer, GLint variant = 0)
+    {
+        return GLColor(static_cast<GLubyte>(20 + level * 50), static_cast<GLubyte>(20 + layer * 30),
+                       static_cast<GLubyte>(230 - variant * 60), 255);
+    }
+
+    // The color of a texel of `format` that `color` is uploaded or drawn to.
+    static GLColor StoredColor(GLenum format, const GLColor &color)
+    {
+        return format == GL_R8 ? GLColor(color.R, 0, 0, 255) : color;
+    }
+
+    // The number of the faces of a cube map, the layers of a 2D array texture, or the depth of a 3D
+    // texture, of the level 0 of the textures of the tests.
+    static GLint Level0Layers(GLenum target)
+    {
+        switch (target)
+        {
+            case GL_TEXTURE_CUBE_MAP:
+                return 6;
+            case GL_TEXTURE_3D:
+                return 4;
+            case GL_TEXTURE_2D_ARRAY:
+                return 2;
+            default:
+                return 1;
+        }
+    }
+
+    // The number of the layers of the level `level` of a texture whose level 0 has `level0Layers`.
+    static GLint LayerCount(GLenum target, GLint level0Layers, GLint level)
+    {
+        return target == GL_TEXTURE_3D ? std::max(level0Layers >> level, 1) : level0Layers;
+    }
+
+    // Attaches the layer or face `layer` of the level `level` of `texture` to the color attachment
+    // of the bound framebuffer.
+    static void AttachLayer(GLenum target, GLuint texture, GLint level, GLint layer)
+    {
+        if (target == GL_TEXTURE_2D)
+        {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture,
+                                   level);
+        }
+        else if (target == GL_TEXTURE_CUBE_MAP)
+        {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                   GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer, texture, level);
+        }
+        else
+        {
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, level, layer);
+        }
+    }
+
+    // Defines the level `level` of the bound texture of `target` as `size` x `size` texels of
+    // `format`, GL_RGBA8 or GL_R8, with `layers` layers or depth, or only its face `face` if it is
+    // not -1. The data of each layer, or face, has the color `color` if `contents` is
+    // Contents::Uploaded. Otherwise the level has no data, and renderLevel() draws its contents.
+    static void DefineLevel(GLenum target,
+                            GLint level,
+                            GLenum format,
+                            GLsizei size,
+                            GLsizei layers,
+                            GLint face,
+                            const LayerColor &color,
+                            Contents contents)
+    {
+        const GLenum dataFormat = format == GL_R8 ? GL_RED : GL_RGBA;
+        auto appendLayer        = [&](GLint layer, std::vector<GLubyte> *data) {
+            if (contents != Contents::Uploaded)
+            {
+                return;
+            }
+            const GLColor layerColor = color(layer);
+            for (GLsizei texel = 0; texel < size * size; ++texel)
+            {
+                if (format == GL_R8)
+                {
+                    data->push_back(layerColor.R);
+                }
+                else
+                {
+                    data->insert(data->end(),
+                                 {layerColor.R, layerColor.G, layerColor.B, layerColor.A});
+                }
+            }
+        };
+        if (target == GL_TEXTURE_2D || target == GL_TEXTURE_CUBE_MAP)
+        {
+            const bool isCubeMap = target == GL_TEXTURE_CUBE_MAP;
+            const GLint first    = face >= 0 ? face : 0;
+            const GLint end      = face >= 0 ? face + 1 : (isCubeMap ? 6 : 1);
+            for (GLint layer = first; layer < end; ++layer)
+            {
+                std::vector<GLubyte> data;
+                appendLayer(layer, &data);
+                glTexImage2D(isCubeMap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer : target, level,
+                             format, size, size, 0, dataFormat, GL_UNSIGNED_BYTE,
+                             data.empty() ? nullptr : data.data());
+            }
+            return;
+        }
+        std::vector<GLubyte> data;
+        for (GLint layer = 0; layer < layers; ++layer)
+        {
+            appendLayer(layer, &data);
+        }
+        glTexImage3D(target, level, format, size, size, layers, 0, dataFormat, GL_UNSIGNED_BYTE,
+                     data.empty() ? nullptr : data.data());
+    }
+
+    // Draws to the region of `width` x `height` pixels at (`x`, `y`) of the bound framebuffer with
+    // `color`.
+    void drawColor(const GLColor &color, GLint x, GLint y, GLsizei width, GLsizei height)
+    {
+        glUseProgram(mColorProgram);
+        glUniform4fv(glGetUniformLocation(mColorProgram, essl1_shaders::ColorUniform()), 1,
+                     color.toNormalizedVector().data());
+        glViewport(x, y, width, height);
+        drawQuad(mColorProgram, essl1_shaders::PositionAttrib(), 0.5f);
+        glViewport(0, 0, getWindowWidth(), getWindowHeight());
+    }
+
+    // Draws `color(layer)` to each layer, or face, of the level `level` of `texture`, of `size` x
+    // `size` texels and `layers` layers.
+    void renderLevel(GLenum target,
+                     GLuint texture,
+                     GLint level,
+                     GLsizei size,
+                     GLsizei layers,
+                     const LayerColor &color)
+    {
+        GLFramebuffer framebuffer;
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        for (GLint layer = 0; layer < layers; ++layer)
+        {
+            AttachLayer(target, texture, level, layer);
+            ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+            drawColor(color(layer), 0, 0, size, size);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    // Starts a test of the fetches of `expectFetch()`, whose pixels are read as `readback` says.
+    void beginFetches(Readback readback)
+    {
+        mReadback   = readback;
+        mFetchCount = 0;
+        mExpectedFetches.clear();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+
+    // Draws a pixel of the window with the texel (0, 0) of the layer `layer`, or the center of the
+    // face `layer` of a cube map, of the level base + `lod` of the bound texture of `target`, and
+    // expects it to be `expected`.
+    void expectFetch(GLenum target, GLint lod, GLint layer, const GLColor &expected)
+    {
+        const char *sampler = "sampler2D";
+        const char *lookup  = "texelFetch(s, ivec2(0), lod)";
+        switch (target)
+        {
+            case GL_TEXTURE_3D:
+                sampler = "sampler3D";
+                lookup  = "texelFetch(s, ivec3(0, 0, layer), lod)";
+                break;
+            case GL_TEXTURE_2D_ARRAY:
+                sampler = "sampler2DArray";
+                lookup  = "texelFetch(s, ivec3(0, 0, layer), lod)";
+                break;
+            case GL_TEXTURE_CUBE_MAP:
+                // The center of each face, at the corner of the texels (size / 2 - 1, size / 2 -
+                // 1) and (size / 2, size / 2).
+                sampler = "samplerCube";
+                lookup  = "textureLod(s, kFaces[layer], float(lod))";
+                break;
+            default:
+                break;
+        }
+        GLuint &program = mFetchPrograms[target];
+        if (program == 0)
+        {
+            const std::string fs = std::string(R"(#version 300 es
+precision highp float;
+uniform highp )") + sampler + R"( s;
+uniform int lod;
+uniform int layer;
+out vec4 color;
+const vec3 kFaces[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0),
+                               vec3(0, 0, 1), vec3(0, 0, -1));
+void main()
+{
+    color = )" + lookup + R"(;
+})";
+            program = CompileProgram(essl3_shaders::vs::Simple(), fs.c_str());
+            ASSERT_NE(0u, program);
+        }
+
+        const GLint x = mFetchCount % getWindowWidth();
+        const GLint y = mFetchCount / getWindowWidth();
+        ++mFetchCount;
+        ASSERT_LT(y, getWindowHeight());
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "lod"), lod);
+        glUniform1i(glGetUniformLocation(program, "layer"), layer);
+        glViewport(x, y, 1, 1);
+        drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+        glViewport(0, 0, getWindowWidth(), getWindowHeight());
+        if (mReadback == Readback::AfterEachDraw)
+        {
+            EXPECT_PIXEL_COLOR_EQ(x, y, expected) << "lod " << lod << ", layer " << layer;
+        }
+        else
+        {
+            mExpectedFetches.push_back({x, y, lod, layer, expected});
+        }
+    }
+
+    // Reads the pixels of the fetches that are not read yet.
+    void verifyFetches()
+    {
+        if (mExpectedFetches.empty())
+        {
+            return;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        std::vector<GLColor> pixels(getWindowWidth() * getWindowHeight());
+        glReadPixels(0, 0, getWindowWidth(), getWindowHeight(), GL_RGBA, GL_UNSIGNED_BYTE,
+                     pixels.data());
+        for (const ExpectedFetch &fetch : mExpectedFetches)
+        {
+            EXPECT_EQ(fetch.expected, pixels[fetch.y * getWindowWidth() + fetch.x])
+                << "lod " << fetch.lod << ", layer " << fetch.layer;
+        }
+        mExpectedFetches.clear();
+    }
+
+    // Expects each layer of each of `levelCount` levels from the base level `baseLevel` of the
+    // bound texture to be `expected(level, layer)`.
+    void expectLevels(GLenum target,
+                      GLint baseLevel,
+                      GLint levelCount,
+                      GLint level0Layers,
+                      const LevelLayerColor &expected)
+    {
+        for (GLint level = baseLevel; level < baseLevel + levelCount; ++level)
+        {
+            for (GLint layer = 0; layer < LayerCount(target, level0Layers, level); ++layer)
+            {
+                expectFetch(target, level - baseLevel, layer, expected(level, layer));
+            }
+        }
+    }
+
+    Contents contents() const { return std::get<1>(GetParam()); }
+
+    // Defines the levels `firstLevel` to `lastLevel` of `texture` of `target`, which is bound, as
+    // `size >> level` x `size >> level` texels of GL_RGBA8, with the layers of
+    // `LayerCount(target, level0Layers, level)`, whose contents are `LevelColor(level, layer)`
+    // from uploads or draws as the parameter says.
+    void defineLevels(GLenum target,
+                      GLuint texture,
+                      GLint firstLevel,
+                      GLint lastLevel,
+                      GLsizei size,
+                      GLint level0Layers)
+    {
+        for (GLint level = firstLevel; level <= lastLevel; ++level)
+        {
+            DefineLevel(
+                target, level, GL_RGBA8, size >> level, LayerCount(target, level0Layers, level), -1,
+                [level](GLint layer) { return LevelColor(level, layer); }, contents());
+        }
+        if (contents() == Contents::Rendered)
+        {
+            for (GLint level = firstLevel; level <= lastLevel; ++level)
+            {
+                renderLevel(target, texture, level, size >> level,
+                            LayerCount(target, level0Layers, level),
+                            [level](GLint layer) { return LevelColor(level, layer); });
+            }
+        }
+    }
+
+    // Runs `test` with the pixels read after each draw and after all draws.
+    void forEachReadback(const std::function<void()> &test)
+    {
+        for (Readback readback : {Readback::AfterEachDraw, Readback::AfterAllDraws})
+        {
+            SCOPED_TRACE(readback == Readback::AfterEachDraw ? "read after each draw"
+                                                             : "read after all draws");
+            beginFetches(readback);
+            test();
+            verifyFetches();
+            ASSERT_GL_NO_ERROR();
+        }
+    }
+
+    // Defines the level 0 of a texture, draws with it, which needs the level 0 only, and defines
+    // the level 1 that a mipmap minification filter enables, which the level 0 keeps.
+    void testAddLevelAfterLevels(GLenum target)
+    {
+        forEachReadback([&]() {
+            const GLint layers = Level0Layers(target);
+            GLTexture texture;
+            glBindTexture(target, texture);
+            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1);
+            defineLevels(target, texture, 0, 0, 4, layers);
+            expectLevels(target, 0, 1, layers,
+                         [](GLint level, GLint layer) { return LevelColor(level, layer); });
+
+            DefineLevel(
+                target, 1, GL_RGBA8, 2, LayerCount(target, layers, 1), -1,
+                [](GLint layer) { return LevelColor(1, layer); }, Contents::Uploaded);
+            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+            expectLevels(target, 0, 2, layers,
+                         [](GLint level, GLint layer) { return LevelColor(level, layer); });
+        });
+    }
+
+    // Defines the levels 1 and 2 of a texture whose base level is 1, draws with them, and defines
+    // the level 0, which becomes the base level, and which the levels 1 and 2 keep.
+    void testAddLevelBeforeLevels(GLenum target)
+    {
+        forEachReadback([&]() {
+            const GLint layers = target == GL_TEXTURE_3D ? 8 : Level0Layers(target);
+            GLTexture texture;
+            glBindTexture(target, texture);
+            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 1);
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 2);
+            defineLevels(target, texture, 1, 2, 8, layers);
+            expectLevels(target, 1, 2, layers,
+                         [](GLint level, GLint layer) { return LevelColor(level, layer); });
+
+            DefineLevel(
+                target, 0, GL_RGBA8, 8, layers, -1,
+                [](GLint layer) { return LevelColor(0, layer); }, Contents::Uploaded);
+            glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+            expectLevels(target, 0, 3, layers,
+                         [](GLint level, GLint layer) { return LevelColor(level, layer); });
+        });
+    }
+
+    // Defines the levels 0 and 1 of a texture, draws with them, defines the level
+    // `redefinedLevel`, or only its face `face` of a cube map if it is not -1, with another size
+    // or format, draws with the level 0 only, and defines the level as it was. The levels and the
+    // faces that are not defined again keep their contents.
+    void testRedefineLevel(GLenum target,
+                           GLint redefinedLevel,
+                           GLint face,
+                           Redefinition redefinition)
+    {
+        forEachReadback([&]() {
+            const GLint layers = Level0Layers(target);
+            GLTexture texture;
+            glBindTexture(target, texture);
+            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1);
+            defineLevels(target, texture, 0, 1, 4, layers);
+            expectLevels(target, 0, 2, layers,
+                         [](GLint level, GLint layer) { return LevelColor(level, layer); });
+
+            // The level of another size, which the other levels don't match, or of another
+            // format.
+            const GLint level        = redefinedLevel;
+            const bool isSize        = redefinition == Redefinition::Size;
+            const GLenum otherFormat = isSize ? GL_RGBA8 : GL_R8;
+            const GLsizei otherSize  = isSize ? 8 >> level : 4 >> level;
+            const GLsizei otherLayers =
+                target == GL_TEXTURE_3D ? (isSize ? otherSize : LayerCount(target, layers, level))
+                                        : layers;
+            DefineLevel(
+                target, level, otherFormat, otherSize, otherLayers, face,
+                [level](GLint layer) { return LevelColor(level, layer, 1); }, Contents::Uploaded);
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
+            expectLevels(target, 0, 1, layers, [&](GLint, GLint layer) {
+                return level == 0 ? StoredColor(otherFormat, LevelColor(0, layer, 1))
+                                  : LevelColor(0, layer);
+            });
+
+            // The level as it was, with other contents.
+            DefineLevel(
+                target, level, GL_RGBA8, 4 >> level, LayerCount(target, layers, level), face,
+                [level](GLint layer) { return LevelColor(level, layer, 2); }, Contents::Uploaded);
+            glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1);
+            expectLevels(target, 0, 2, layers, [&](GLint fetchedLevel, GLint layer) {
+                const bool isRedefined = fetchedLevel == level && (face < 0 || layer == face);
+                return LevelColor(fetchedLevel, layer, isRedefined ? 2 : 0);
+            });
+        });
+    }
+
+    // Draws to the last layer, or face, of the level 0 of a texture, defines the level 1, and draws
+    // to the 3 x 3 texels at (0, 0) of the level 0 again, which include the texels that the draws
+    // with the texture fetch. The level 0 keeps the contents of the first draw in the other texels,
+    // also when the definition of the level 1 comes between the draws of a render pass.
+    void testAddLevelBetweenDrawsToLevel(GLenum target)
+    {
+        const GLint layers = Level0Layers(target);
+        const GLint layer  = layers - 1;
+        GLTexture texture;
+        glBindTexture(target, texture);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 1);
+        defineLevels(target, texture, 0, 0, 4, layers);
+
+        GLFramebuffer framebuffer;
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        AttachLayer(target, texture, 0, layer);
+        ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+        drawColor(LevelColor(0, layer, 1), 0, 0, 4, 4);
+
+        DefineLevel(
+            target, 1, GL_RGBA8, 2, LayerCount(target, layers, 1), -1,
+            [](GLint layer) { return LevelColor(1, layer); }, Contents::Uploaded);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+        drawColor(LevelColor(0, layer, 2), 0, 0, 3, 3);
+        EXPECT_PIXEL_RECT_EQ(0, 0, 3, 3, LevelColor(0, layer, 2));
+        EXPECT_PIXEL_RECT_EQ(3, 0, 1, 4, LevelColor(0, layer, 1));
+        EXPECT_PIXEL_RECT_EQ(0, 3, 3, 1, LevelColor(0, layer, 1));
+
+        beginFetches(Readback::AfterEachDraw);
+        expectLevels(target, 0, 2, layers, [&](GLint level, GLint fetchedLayer) {
+            return level == 0 && fetchedLayer == layer ? LevelColor(0, layer, 2)
+                                                       : LevelColor(level, fetchedLayer);
+        });
+        ASSERT_GL_NO_ERROR();
+    }
+
+    struct ExpectedFetch
+    {
+        GLint x;
+        GLint y;
+        GLint lod;
+        GLint layer;
+        GLColor expected;
+    };
+
+    GLuint mColorProgram = 0;
+    std::map<GLenum, GLuint> mFetchPrograms;
+    Readback mReadback = Readback::AfterEachDraw;
+    GLint mFetchCount  = 0;
+    std::vector<ExpectedFetch> mExpectedFetches;
+};
+
+// Test that defining a level after the levels of a 2D texture keeps their contents.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelAfterLevels2D)
+{
+    testAddLevelAfterLevels(GL_TEXTURE_2D);
+}
+
+// Test that defining a level after the levels of a cube map keeps the contents of each face.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelAfterLevelsCubeMap)
+{
+    testAddLevelAfterLevels(GL_TEXTURE_CUBE_MAP);
+}
+
+// Test that defining a level after the levels of a 3D texture keeps the contents of each slice.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelAfterLevels3D)
+{
+    testAddLevelAfterLevels(GL_TEXTURE_3D);
+}
+
+// Test that defining a level after the levels of a 2D array texture keeps the contents of each
+// layer.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelAfterLevels2DArray)
+{
+    testAddLevelAfterLevels(GL_TEXTURE_2D_ARRAY);
+}
+
+// Test that defining a level before the levels of a 2D texture, which becomes the base level,
+// keeps their contents.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBeforeLevels2D)
+{
+    testAddLevelBeforeLevels(GL_TEXTURE_2D);
+}
+
+// Test that defining a level before the levels of a cube map, which becomes the base level, keeps
+// the contents of each face.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBeforeLevelsCubeMap)
+{
+    testAddLevelBeforeLevels(GL_TEXTURE_CUBE_MAP);
+}
+
+// Test that defining a level before the levels of a 3D texture, which becomes the base level,
+// keeps the contents of each slice.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBeforeLevels3D)
+{
+    testAddLevelBeforeLevels(GL_TEXTURE_3D);
+}
+
+// Test that defining a level before the levels of a 2D array texture, which becomes the base
+// level, keeps the contents of each layer.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBeforeLevels2DArray)
+{
+    testAddLevelBeforeLevels(GL_TEXTURE_2D_ARRAY);
+}
+
+// Test that defining the base level of a 2D texture with another size, which the other levels
+// don't match, and then with its size again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelSize2D)
+{
+    testRedefineLevel(GL_TEXTURE_2D, 0, -1, Redefinition::Size);
+}
+
+// Test that defining all the faces of the base level of a cube map with another size, which the
+// other levels don't match, and then with their size again, keeps the contents of the other
+// levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelSizeCubeMap)
+{
+    testRedefineLevel(GL_TEXTURE_CUBE_MAP, 0, -1, Redefinition::Size);
+}
+
+// Test that defining the base level of a 3D texture with another size, which the other levels
+// don't match, and then with its size again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelSize3D)
+{
+    testRedefineLevel(GL_TEXTURE_3D, 0, -1, Redefinition::Size);
+}
+
+// Test that defining the base level of a 2D array texture with another size, which the other
+// levels don't match, and then with its size again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelSize2DArray)
+{
+    testRedefineLevel(GL_TEXTURE_2D_ARRAY, 0, -1, Redefinition::Size);
+}
+
+// Test that defining the base level of a 2D texture with another format, and then with its format
+// again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelFormat2D)
+{
+    testRedefineLevel(GL_TEXTURE_2D, 0, -1, Redefinition::Format);
+}
+
+// Test that defining all the faces of the base level of a cube map with another format, and then
+// with their format again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelFormatCubeMap)
+{
+    testRedefineLevel(GL_TEXTURE_CUBE_MAP, 0, -1, Redefinition::Format);
+}
+
+// Test that defining the base level of a 3D texture with another format, and then with its format
+// again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelFormat3D)
+{
+    testRedefineLevel(GL_TEXTURE_3D, 0, -1, Redefinition::Format);
+}
+
+// Test that defining the base level of a 2D array texture with another format, and then with its
+// format again, keeps the contents of the other levels.
+TEST_P(TextureLevelDefinitionTestES3, RedefineBaseLevelFormat2DArray)
+{
+    testRedefineLevel(GL_TEXTURE_2D_ARRAY, 0, -1, Redefinition::Format);
+}
+
+// Test that defining the level 1 of a 2D texture with another size, and then with its size again,
+// keeps the contents of the base level.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelSize2D)
+{
+    testRedefineLevel(GL_TEXTURE_2D, 1, -1, Redefinition::Size);
+}
+
+// Test that defining a face of the level 1 of a cube map with another size, and then with its size
+// again, keeps the contents of the other faces and of the base level, for each face.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelFaceSizeCubeMap)
+{
+    for (GLint face = 0; face < 6; ++face)
+    {
+        SCOPED_TRACE(testing::Message() << "face " << face);
+        testRedefineLevel(GL_TEXTURE_CUBE_MAP, 1, face, Redefinition::Size);
+    }
+}
+
+// Test that defining the level 1 of a 3D texture with another size, and then with its size again,
+// keeps the contents of the base level.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelSize3D)
+{
+    testRedefineLevel(GL_TEXTURE_3D, 1, -1, Redefinition::Size);
+}
+
+// Test that defining the level 1 of a 2D array texture with another size, and then with its size
+// again, keeps the contents of the base level.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelSize2DArray)
+{
+    testRedefineLevel(GL_TEXTURE_2D_ARRAY, 1, -1, Redefinition::Size);
+}
+
+// Test that defining the level 1 of a 2D texture with another format, and then with its format
+// again, keeps the contents of the base level.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelFormat2D)
+{
+    testRedefineLevel(GL_TEXTURE_2D, 1, -1, Redefinition::Format);
+}
+
+// Test that defining a face of the level 1 of a cube map with another format, and then with its
+// format again, keeps the contents of the other faces and of the base level, for each face.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelFaceFormatCubeMap)
+{
+    for (GLint face = 0; face < 6; ++face)
+    {
+        SCOPED_TRACE(testing::Message() << "face " << face);
+        testRedefineLevel(GL_TEXTURE_CUBE_MAP, 1, face, Redefinition::Format);
+    }
+}
+
+// Test that defining the level 1 of a 3D texture with another format, and then with its format
+// again, keeps the contents of the base level.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelFormat3D)
+{
+    testRedefineLevel(GL_TEXTURE_3D, 1, -1, Redefinition::Format);
+}
+
+// Test that defining the level 1 of a 2D array texture with another format, and then with its
+// format again, keeps the contents of the base level.
+TEST_P(TextureLevelDefinitionTestES3, RedefineLevelFormat2DArray)
+{
+    testRedefineLevel(GL_TEXTURE_2D_ARRAY, 1, -1, Redefinition::Format);
+}
+
+// Test that a level of a 2D texture that a framebuffer renders to keeps the contents of the draws
+// to it before the definition of a level after it.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBetweenDrawsToLevel2D)
+{
+    testAddLevelBetweenDrawsToLevel(GL_TEXTURE_2D);
+}
+
+// Test that a face of a level of a cube map that a framebuffer renders to keeps the contents of the
+// draws to it before the definition of a level after it.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBetweenDrawsToLevelCubeMap)
+{
+    testAddLevelBetweenDrawsToLevel(GL_TEXTURE_CUBE_MAP);
+}
+
+// Test that a slice of a level of a 3D texture that a framebuffer renders to keeps the contents of
+// the draws to it before the definition of a level after it.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBetweenDrawsToLevel3D)
+{
+    testAddLevelBetweenDrawsToLevel(GL_TEXTURE_3D);
+}
+
+// Test that a layer of a level of a 2D array texture that a framebuffer renders to keeps the
+// contents of the draws to it before the definition of a level after it.
+TEST_P(TextureLevelDefinitionTestES3, AddLevelBetweenDrawsToLevel2DArray)
+{
+    testAddLevelBetweenDrawsToLevel(GL_TEXTURE_2D_ARRAY);
+}
+
+// Test that glGenerateMipmap on a 2D texture whose base level a draw used keeps the contents of the
+// base level, and generates the other levels from them.
+TEST_P(TextureLevelDefinitionTestES3, GenerateMipmapAfterDraw2D)
+{
+    forEachReadback([&]() {
+        GLTexture texture;
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        defineLevels(GL_TEXTURE_2D, texture, 0, 0, 4, 1);
+        expectLevels(GL_TEXTURE_2D, 0, 1, 1, [](GLint, GLint) { return LevelColor(0, 0); });
+
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+        expectLevels(GL_TEXTURE_2D, 0, 3, 1, [](GLint, GLint) { return LevelColor(0, 0); });
+    });
+}
+
+// Test that defining the levels of a texture again with another size or format replaces their
+// contents, without the contents of the earlier definitions, and that the levels that are not
+// defined again keep theirs.
+TEST_P(TextureLevelDefinitionTestES3, RedefineAllLevels)
+{
+    beginFetches(Readback::AfterEachDraw);
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 2);
+    defineLevels(GL_TEXTURE_2D, texture, 0, 2, 4, 1);
+    expectLevels(GL_TEXTURE_2D, 0, 3, 1,
+                 [](GLint level, GLint layer) { return LevelColor(level, layer); });
+
+    // The levels with another size, and one more level.
+    for (GLint level = 0; level < 4; ++level)
+    {
+        DefineLevel(
+            GL_TEXTURE_2D, level, GL_RGBA8, 8 >> level, 1, -1,
+            [level](GLint) { return LevelColor(level, 0, 1); }, Contents::Uploaded);
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+    expectLevels(GL_TEXTURE_2D, 0, 4, 1,
+                 [](GLint level, GLint layer) { return LevelColor(level, layer, 1); });
+
+    // The levels with another format.
+    for (GLint level = 0; level < 4; ++level)
+    {
+        DefineLevel(
+            GL_TEXTURE_2D, level, GL_R8, 8 >> level, 1, -1,
+            [level](GLint) { return LevelColor(level, 0, 2); }, Contents::Uploaded);
+    }
+    expectLevels(GL_TEXTURE_2D, 0, 4, 1, [](GLint level, GLint layer) {
+        return StoredColor(GL_R8, LevelColor(level, layer, 2));
+    });
+}
+
+// Tests that the definition of a level of a 2D texture keeps the contents of the other levels
+// (the OpenGL ES 2.0 specification, section 3.7.1), also when the implementation creates the
+// storage of the texture again for more levels. The draws select the levels by their sizes.
+class TextureLevelDefinitionTest : public ANGLETest<>
+{
+  protected:
+    TextureLevelDefinitionTest()
+    {
+        setWindowWidth(16);
+        setWindowHeight(16);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+    }
+
+    // Draws the bound texture of 4 x 4 texels to the region of `size` x `size` pixels at (x, 0),
+    // which samples the level log2(4 / size) with a GL_NEAREST_MIPMAP_NEAREST minification filter.
+    void drawTexture(GLuint program, GLint x, GLsizei size)
+    {
+        glViewport(x, 0, size, size);
+        drawQuad(program, essl1_shaders::PositionAttrib(), 0.5f);
+        glViewport(0, 0, getWindowWidth(), getWindowHeight());
+    }
+};
+
+// Test that defining the levels after the level 0 of a 2D texture that a draw used keeps the
+// contents of the level 0.
+TEST_P(TextureLevelDefinitionTest, AddLevelsAfterLevel2D)
+{
+    ANGLE_GL_PROGRAM(program, essl1_shaders::vs::Texture2D(), essl1_shaders::fs::Texture2D());
+    const GLColor colors[3] = {GLColor(20, 40, 230, 255), GLColor(70, 60, 190, 255),
+                               GLColor(120, 80, 150, 255)};
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    std::vector<GLColor> level0(16, colors[0]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, level0.data());
+    drawTexture(program, 0, 4);
+    EXPECT_PIXEL_RECT_EQ(0, 0, 4, 4, colors[0]);
+
+    for (GLint level = 1; level < 3; ++level)
+    {
+        const GLsizei size = 4 >> level;
+        std::vector<GLColor> data(size * size, colors[level]);
+        glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     data.data());
+    }
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    drawTexture(program, 4, 4);
+    drawTexture(program, 8, 2);
+    drawTexture(program, 12, 1);
+    EXPECT_PIXEL_RECT_EQ(4, 0, 4, 4, colors[0]);
+    EXPECT_PIXEL_RECT_EQ(8, 0, 2, 2, colors[1]);
+    EXPECT_PIXEL_COLOR_EQ(12, 0, colors[2]);
+    ASSERT_GL_NO_ERROR();
+}
+
 ANGLE_INSTANTIATE_TEST_ES3_AND(Texture2DTestES3_RecreateImmutableOnBaseLevelIncrease,
                                ES3_OPENGL().enable(Feature::VirtualizeBaseLevelAndMipchain),
                                ES3_OPENGLES().enable(Feature::VirtualizeBaseLevelAndMipchain));
@@ -9681,6 +10795,160 @@ TEST_P(Texture2DArrayTestES3, TextureArrayRedefineThenUse)
     drawQuad(mProgram, "position", 0.5f);
     EXPECT_GL_NO_ERROR();
     EXPECT_PIXEL_COLOR_EQ(px, py, GLColor::green);
+}
+
+// The number of layers of the textures of the array layer selection tests.
+constexpr GLsizei kLayerSelectionDepth = 4;
+
+// The layer coordinates that the array layer selection tests sample at.
+constexpr float kLayerSelectionCoordinates[] = {
+    0.0f,  0.4f,  0.5f,  0.6f, 1.49f, 1.5f,    2.5f,     -0.4f,
+    -0.5f, -0.6f, -3.0f, 3.4f, 9.0f,  1.0e10f, -1.0e10f,
+};
+
+// ES 3.0 section 3.8.10: the layer that a lookup with the layer coordinate r selects from a texture
+// of d layers is max(0, min(d - 1, floor(r + 0.5))).
+int GetSelectedLayer(float layerCoordinate)
+{
+    return static_cast<int>(std::clamp(std::floor(layerCoordinate + 0.5f), 0.0f,
+                                       static_cast<float>(kLayerSelectionDepth - 1)));
+}
+
+class Texture2DArrayLayerSelectionTestES3 : public Texture2DArrayTestES3
+{
+  protected:
+    // Draws with a fragment shader that writes the result of lookupExpression for each layer
+    // coordinate in the uniform float layer, and checks that it reads the color of the selected
+    // layer.
+    void testLayerSelection(const char *samplerType,
+                            const char *lookupExpression,
+                            const GLColor (&layerColors)[kLayerSelectionDepth])
+    {
+        std::stringstream fs;
+        fs << "#version 300 es\n"
+           << "precision highp float;\n"
+           << "uniform highp " << samplerType << " tex;\n"
+           << "uniform float layer;\n"
+           << "out vec4 fragColor;\n"
+           << "void main()\n"
+           << "{\n"
+           << "    fragColor = " << lookupExpression << ";\n"
+           << "}\n";
+        ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), fs.str().c_str());
+        glUseProgram(program);
+        GLint layerLocation = glGetUniformLocation(program, "layer");
+        ASSERT_NE(-1, layerLocation);
+
+        for (float layerCoordinate : kLayerSelectionCoordinates)
+        {
+            glUniform1f(layerLocation, layerCoordinate);
+            drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+            EXPECT_PIXEL_COLOR_EQ(0, 0, layerColors[GetSelectedLayer(layerCoordinate)])
+                << lookupExpression << " with layer = " << layerCoordinate;
+        }
+        ASSERT_GL_NO_ERROR();
+    }
+};
+
+// Tests that lookups from 2D array textures round the layer coordinate to the nearest layer and
+// clamp it to the layers of the texture, rather than truncate it.
+TEST_P(Texture2DArrayLayerSelectionTestES3, RoundsAndClampsLayerCoordinate)
+{
+    const GLColor kLayerColors[kLayerSelectionDepth] = {GLColor::red, GLColor::green, GLColor::blue,
+                                                        GLColor::yellow};
+    std::vector<GLColor> pixels;
+    for (const GLColor &color : kLayerColors)
+    {
+        pixels.insert(pixels.end(), 2 * 2, color);
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, m2DArrayTexture);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 2, 2, kLayerSelectionDepth, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, pixels.data());
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    ASSERT_GL_NO_ERROR();
+
+    constexpr const char *kLookups[] = {
+        "texture(tex, vec3(0.5, 0.5, layer))",
+        "texture(tex, vec3(0.5, 0.5, layer), 0.0)",
+        "textureLod(tex, vec3(0.5, 0.5, layer), 0.0)",
+        "textureGrad(tex, vec3(0.5, 0.5, layer), vec2(0.0), vec2(0.0))",
+        "textureOffset(tex, vec3(0.5, 0.5, layer), ivec2(1, -1))",
+        "textureOffset(tex, vec3(0.5, 0.5, layer), ivec2(1, -1), 0.0)",
+        "textureLodOffset(tex, vec3(0.5, 0.5, layer), 0.0, ivec2(1, -1))",
+        "textureGradOffset(tex, vec3(0.5, 0.5, layer), vec2(0.0), vec2(0.0), ivec2(1, -1))",
+    };
+    for (const char *lookup : kLookups)
+    {
+        testLayerSelection("sampler2DArray", lookup, kLayerColors);
+    }
+}
+
+// Creates a depth texture of kLayerSelectionDepth layers that compares the depth reference with
+// GL_LEQUAL. The layer i is cleared to the depth 0.1 + 0.2 * i, so the comparisons with the depth
+// references 0.2, 0.4 and 0.6 in the fragment shaders of the shadow tests write black, red, yellow
+// and white for the layers.
+void SetUpShadowLayerSelectionTexture(GLuint texture)
+{
+    glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_DEPTH_COMPONENT32F, 2, 2, kLayerSelectionDepth);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+
+    GLFramebuffer framebuffer;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    for (GLsizei layer = 0; layer < kLayerSelectionDepth; ++layer)
+    {
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, texture, 0, layer);
+        ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+        glClearDepthf(0.1f + 0.2f * static_cast<float>(layer));
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glClearDepthf(1.0f);
+    ASSERT_GL_NO_ERROR();
+}
+
+const GLColor kShadowLayerSelectionColors[kLayerSelectionDepth] = {GLColor::black, GLColor::red,
+                                                                   GLColor::yellow, GLColor::white};
+
+// Tests that texture() from 2D array shadow samplers rounds the layer coordinate to the nearest
+// layer and clamps it to the layers of the texture, rather than truncates it.
+TEST_P(Texture2DArrayLayerSelectionTestES3, ShadowRoundsAndClampsLayerCoordinate)
+{
+    SetUpShadowLayerSelectionTexture(m2DArrayTexture);
+    testLayerSelection("sampler2DArrayShadow",
+                       "vec4(texture(tex, vec4(0.5, 0.5, layer, 0.2)), "
+                       "texture(tex, vec4(0.5, 0.5, layer, 0.4)), "
+                       "texture(tex, vec4(0.5, 0.5, layer, 0.6)), 1.0)",
+                       kShadowLayerSelectionColors);
+}
+
+// Tests that textureGrad() and textureGradOffset() from 2D array shadow samplers round the layer
+// coordinate to the nearest layer and clamp it to the layers of the texture, rather than truncate
+// it.
+TEST_P(Texture2DArrayLayerSelectionTestES3, ShadowGradRoundsAndClampsLayerCoordinate)
+{
+    SetUpShadowLayerSelectionTexture(m2DArrayTexture);
+    testLayerSelection("sampler2DArrayShadow",
+                       "vec4(textureGrad(tex, vec4(0.5, 0.5, layer, 0.2), vec2(0.0), vec2(0.0)), "
+                       "textureGrad(tex, vec4(0.5, 0.5, layer, 0.4), vec2(0.0), vec2(0.0)), "
+                       "textureGrad(tex, vec4(0.5, 0.5, layer, 0.6), vec2(0.0), vec2(0.0)), 1.0)",
+                       kShadowLayerSelectionColors);
+    testLayerSelection("sampler2DArrayShadow",
+                       "vec4(textureGradOffset(tex, vec4(0.5, 0.5, layer, 0.2), vec2(0.0), "
+                       "vec2(0.0), ivec2(1, -1)), "
+                       "textureGradOffset(tex, vec4(0.5, 0.5, layer, 0.4), vec2(0.0), "
+                       "vec2(0.0), ivec2(1, -1)), "
+                       "textureGradOffset(tex, vec4(0.5, 0.5, layer, 0.6), vec2(0.0), "
+                       "vec2(0.0), ivec2(1, -1)), 1.0)",
+                       kShadowLayerSelectionColors);
 }
 
 // Test that redefining an out-of-range mip level after texture storage is released does not cause a
@@ -12784,6 +14052,257 @@ TEST_P(TextureSizeTextureArrayTest, BaseLevelVariesInTextureArray)
     // Red channel: width of level 1 of texture A: 32.
     // Green channel: width of level 3 of texture B: 16.
     EXPECT_PIXEL_NEAR(0, 0, 32, 16, 0, 255, 2);
+}
+
+// Tests of texelFetch() and texelFetchOffset(), which fetch the texel P, or P + offset, of the
+// level base + lod of the texture, with the array layer in the last component of P for the array
+// forms, and the offset not applied to the layer (ESSL 3.00 section 8.8, OpenGL ES 3.0
+// section 2.12.9.2). Each draw fetches a texel for each pixel p of the window, and the test
+// compares the pixels with the texels.
+class TexelFetchTestES3 : public ANGLETest<>
+{
+  protected:
+    TexelFetchTestES3()
+    {
+        setWindowWidth(16);
+        setWindowHeight(16);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+    }
+
+    // The texel (x, y, z) of the level `level` of each texture, which is unique within the texture.
+    static GLColor TexelColor(GLint x, GLint y, GLint z, GLint level)
+    {
+        return GLColor(static_cast<GLubyte>(x * 32 + level * 8),
+                       static_cast<GLubyte>(y * 32 + z * 8), static_cast<GLubyte>(255 - level * 64),
+                       255);
+    }
+
+    // The size of the level `level` of a texture of `target`, whose level 0 is `size`. The layers
+    // of 2D array textures don't shrink.
+    static std::array<GLsizei, 3> LevelSize(GLenum target,
+                                            const std::array<GLsizei, 3> &size,
+                                            GLint level)
+    {
+        return {std::max(size[0] >> level, 1), std::max(size[1] >> level, 1),
+                target == GL_TEXTURE_3D ? std::max(size[2] >> level, 1) : size[2]};
+    }
+
+    // Defines `levels` levels of `texture` of `target`, whose level 0 is `size`, with the texels of
+    // TexelColor().
+    static void DefineTexture(GLuint texture,
+                              GLenum target,
+                              const std::array<GLsizei, 3> &size,
+                              GLint levels)
+    {
+        glBindTexture(target, texture);
+        if (target == GL_TEXTURE_2D)
+        {
+            glTexStorage2D(target, levels, GL_RGBA8, size[0], size[1]);
+        }
+        else
+        {
+            glTexStorage3D(target, levels, GL_RGBA8, size[0], size[1], size[2]);
+        }
+        for (GLint level = 0; level < levels; ++level)
+        {
+            const std::array<GLsizei, 3> levelSize = LevelSize(target, size, level);
+            std::vector<GLColor> texels;
+            for (GLint z = 0; z < levelSize[2]; ++z)
+            {
+                for (GLint y = 0; y < levelSize[1]; ++y)
+                {
+                    for (GLint x = 0; x < levelSize[0]; ++x)
+                    {
+                        texels.push_back(TexelColor(x, y, z, level));
+                    }
+                }
+            }
+            if (target == GL_TEXTURE_2D)
+            {
+                glTexSubImage2D(target, level, 0, 0, levelSize[0], levelSize[1], GL_RGBA,
+                                GL_UNSIGNED_BYTE, texels.data());
+            }
+            else
+            {
+                glTexSubImage3D(target, level, 0, 0, 0, levelSize[0], levelSize[1], levelSize[2],
+                                GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+            }
+        }
+        // The levels other than the base level are undefined for the texel fetches when the
+        // minification filter is NEAREST or LINEAR.
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+        glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+
+    // Draws with a fragment shader that outputs `fetch`, an expression of the texel that the pixel
+    // p of the window fetches from the sampler s of `samplerType`, which can use the uniforms
+    // layer and lod, and expects the pixels of the region of `width` x `height` at the origin to
+    // be the texels (p.x, p.y, `z`) of the level `level`.
+    void drawAndExpectTexels(const char *samplerType,
+                             const std::string &fetch,
+                             GLint layer,
+                             GLint lod,
+                             GLsizei width,
+                             GLsizei height,
+                             GLint z,
+                             GLint level)
+    {
+        // pixel is the window coordinates of the fragment, which the viewport at the origin maps
+        // the quad to.
+        constexpr char kVS[] = R"(#version 300 es
+in vec4 a_position;
+uniform vec2 viewportSize;
+out vec2 pixel;
+void main()
+{
+    gl_Position = a_position;
+    pixel = (a_position.xy * 0.5 + 0.5) * viewportSize;
+})";
+        const std::string fs = std::string(R"(#version 300 es
+precision highp float;
+uniform highp )") + samplerType +
+                               R"( s;
+uniform int layer;
+uniform int lod;
+in vec2 pixel;
+out vec4 color;
+void main()
+{
+    ivec2 p = ivec2(pixel);
+    color = )" + fetch + R"(;
+})";
+        SCOPED_TRACE(::testing::Message() << fetch << " with layer " << layer << ", lod " << lod);
+        ANGLE_GL_PROGRAM(program, kVS, fs.c_str());
+        glUseProgram(program);
+        glUniform2f(glGetUniformLocation(program, "viewportSize"), static_cast<GLfloat>(width),
+                    static_cast<GLfloat>(height));
+        glUniform1i(glGetUniformLocation(program, "s"), 0);
+        glUniform1i(glGetUniformLocation(program, "layer"), layer);
+        glUniform1i(glGetUniformLocation(program, "lod"), lod);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glViewport(0, 0, width, height);
+        drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+        glViewport(0, 0, getWindowWidth(), getWindowHeight());
+        ASSERT_GL_NO_ERROR();
+
+        std::vector<GLColor> actual(width * height);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
+        ASSERT_GL_NO_ERROR();
+        for (GLint y = 0; y < height; ++y)
+        {
+            for (GLint x = 0; x < width; ++x)
+            {
+                const GLColor expected = TexelColor(x, y, z, level);
+                if (actual[y * width + x] != expected)
+                {
+                    // Report the first pixel that differs.
+                    ADD_FAILURE() << "Pixel (" << x << ", " << y << "): expected " << expected
+                                  << ", actual " << actual[y * width + x];
+                    return;
+                }
+            }
+        }
+    }
+
+    // Tests texelFetch(), and texelFetchOffset() with each of `offsets`, of each layer or slice of
+    // each level of a texture of `target`, whose level 0 is `size`, from the base level
+    // `baseLevel`. The 2D and 2D array forms take the x and y of the offsets.
+    void testTexelFetch(GLenum target,
+                        const std::array<GLsizei, 3> &size,
+                        GLint levels,
+                        GLint baseLevel,
+                        const char *samplerType,
+                        const std::vector<std::array<GLint, 3>> &offsets)
+    {
+        GLTexture texture;
+        DefineTexture(texture, target, size, levels);
+        glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, baseLevel);
+
+        const bool is2D = target == GL_TEXTURE_2D;
+        const bool is3D = target == GL_TEXTURE_3D;
+        for (GLint lod = 0; baseLevel + lod < levels; ++lod)
+        {
+            const GLint level                      = baseLevel + lod;
+            const std::array<GLsizei, 3> levelSize = LevelSize(target, size, level);
+            for (GLint layer = 0; layer < levelSize[2]; ++layer)
+            {
+                drawAndExpectTexels(
+                    samplerType,
+                    is2D ? "texelFetch(s, p, lod)" : "texelFetch(s, ivec3(p, layer), lod)", layer,
+                    lod, levelSize[0], levelSize[1], layer, level);
+                // P + offset is the texel (p.x, p.y, layer), and P is out of the level for some
+                // of the pixels.
+                for (const std::array<GLint, 3> &offset : offsets)
+                {
+                    std::stringstream fetch;
+                    if (is2D)
+                    {
+                        fetch << "texelFetchOffset(s, p - ivec2(" << offset[0] << ", " << offset[1]
+                              << "), lod, ivec2(" << offset[0] << ", " << offset[1] << "))";
+                    }
+                    else if (is3D)
+                    {
+                        fetch << "texelFetchOffset(s, ivec3(p, layer) - ivec3(" << offset[0] << ", "
+                              << offset[1] << ", " << offset[2] << "), lod, ivec3(" << offset[0]
+                              << ", " << offset[1] << ", " << offset[2] << "))";
+                    }
+                    else
+                    {
+                        fetch << "texelFetchOffset(s, ivec3(p - ivec2(" << offset[0] << ", "
+                              << offset[1] << "), layer), lod, ivec2(" << offset[0] << ", "
+                              << offset[1] << "))";
+                    }
+                    drawAndExpectTexels(samplerType, fetch.str(), layer, lod, levelSize[0],
+                                        levelSize[1], layer, level);
+                }
+            }
+        }
+    }
+};
+
+// Test texelFetch() and texelFetchOffset() of each level of a 2D texture.
+TEST_P(TexelFetchTestES3, Texture2D)
+{
+    testTexelFetch(GL_TEXTURE_2D, {8, 4, 1}, 3, 0, "sampler2D", {{1, 2, 0}, {-3, -1, 0}});
+}
+
+// Test texelFetch() and texelFetchOffset() of each layer of each level of a 2D array texture.
+TEST_P(TexelFetchTestES3, Texture2DArray)
+{
+    testTexelFetch(GL_TEXTURE_2D_ARRAY, {8, 4, 3}, 3, 0, "sampler2DArray",
+                   {{1, 2, 0}, {-3, -1, 0}});
+}
+
+// Test texelFetch() and texelFetchOffset() of each slice of each level of a 3D texture.
+TEST_P(TexelFetchTestES3, Texture3D)
+{
+    testTexelFetch(GL_TEXTURE_3D, {8, 4, 4}, 3, 0, "sampler3D", {{1, 2, 1}, {-3, -1, -2}});
+}
+
+// Test that the lod of texelFetch() and texelFetchOffset() of 2D, 2D array and 3D textures is
+// counted from the base level.
+TEST_P(TexelFetchTestES3, BaseLevel)
+{
+    testTexelFetch(GL_TEXTURE_2D, {8, 4, 1}, 3, 1, "sampler2D", {{1, -1, 0}});
+    testTexelFetch(GL_TEXTURE_2D_ARRAY, {8, 4, 3}, 3, 1, "sampler2DArray", {{1, -1, 0}});
+    testTexelFetch(GL_TEXTURE_3D, {8, 4, 4}, 3, 1, "sampler3D", {{1, -1, 1}});
+}
+
+// Test texelFetch() of a 2D array texture with a constant P and lod, and with a layer and a lod
+// that are computed in the shader.
+TEST_P(TexelFetchTestES3, Texture2DArrayExpressions)
+{
+    GLTexture texture;
+    DefineTexture(texture, GL_TEXTURE_2D_ARRAY, {8, 4, 3}, 3);
+    drawAndExpectTexels("sampler2DArray", "texelFetch(s, ivec3(p, 2), 1)", 0, 0, 4, 2, 2, 1);
+    drawAndExpectTexels("sampler2DArray", "texelFetch(s, ivec3(p.x, p.y, layer + 1), lod * 2)", 1,
+                        1, 2, 1, 2, 2);
+    drawAndExpectTexels("sampler2DArray", "texelFetch(s, ivec3(p, 0).zyx.zyx, 0)", 0, 0, 8, 4, 0,
+                        0);
 }
 
 // When sampling a texture without an alpha channel, "1" is returned as the alpha value.
@@ -17014,9 +18533,11 @@ class Texture2DFloatTest : public Texture2DTest
             case GL_RGB:
                 numComponents = 3;
                 break;
+            case GL_RG:
             case GL_LUMINANCE_ALPHA:
                 numComponents = 2;
                 break;
+            case GL_RED:
             case GL_LUMINANCE:
             case GL_ALPHA:
                 numComponents = 1;
@@ -17157,6 +18678,13 @@ TEST_P(Texture2DFloatTestES2, TextureFloatSampleBasicTest)
     testFloatTextureSample(GL_RGB, GL_RGB, GL_FLOAT);
 }
 
+// Test texture sampling for the ES3 R32F and RG32F texture formats
+TEST_P(Texture2DFloatTestES3, TextureFloatSampleRedAndRedGreenTest)
+{
+    testFloatTextureSample(GL_R32F, GL_RED, GL_FLOAT);
+    testFloatTextureSample(GL_RG32F, GL_RG, GL_FLOAT);
+}
+
 // Test texture sampling for ES3 half float texture formats
 TEST_P(Texture2DFloatTestES3, TextureHalfFloatSampleBasicTest)
 {
@@ -17233,6 +18761,16 @@ TEST_P(Texture2DFloatTestES3, TextureFloatLinearTest)
     testFloatTextureLinear(GL_RGBA32F, GL_RGBA, GL_FLOAT);
     testFloatTextureLinear(GL_RGB32F, GL_RGB, GL_FLOAT);
 }
+
+// Test linear sampling for the ES3 R32F and RG32F formats
+TEST_P(Texture2DFloatTestES3, TextureFloatLinearRedAndRedGreenTest)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_OES_texture_float_linear"));
+
+    testFloatTextureLinear(GL_R32F, GL_RED, GL_FLOAT);
+    testFloatTextureLinear(GL_RG32F, GL_RG, GL_FLOAT);
+}
+
 // Test linear sampling for ES2 32F formats
 TEST_P(Texture2DFloatTestES2, TextureFloatLinearTest)
 {
@@ -29487,6 +31025,9 @@ ANGLE_INSTANTIATE_TEST_ES3_AND(Texture2DArrayTestES3,
                                ES3_OPENGL().enable(Feature::VirtualizeBaseLevelAndMipchain),
                                ES3_OPENGLES().enable(Feature::VirtualizeBaseLevelAndMipchain));
 
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(Texture2DArrayLayerSelectionTestES3);
+ANGLE_INSTANTIATE_TEST_ES3_AND(Texture2DArrayLayerSelectionTestES3, ES3_WEBGPU());
+
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(Texture2DArrayTestES3_OversizedMipLevels);
 ANGLE_INSTANTIATE_TEST_ES3_AND(Texture2DArrayTestES3_OversizedMipLevels,
                                ES3_OPENGL().enable(Feature::VirtualizeBaseLevelAndMipchain),
@@ -29511,7 +31052,24 @@ ANGLE_INSTANTIATE_TEST_ES3_AND(
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(TextureSizeTextureArrayTest);
 ANGLE_INSTANTIATE_TEST_ES3_AND(TextureSizeTextureArrayTest,
                                ES3_OPENGL().enable(Feature::VirtualizeBaseLevelAndMipchain),
-                               ES3_OPENGLES().enable(Feature::VirtualizeBaseLevelAndMipchain));
+                               ES3_OPENGLES().enable(Feature::VirtualizeBaseLevelAndMipchain),
+                               ES3_WEBGPU());
+
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(TextureSizeTestES3);
+ANGLE_INSTANTIATE_TEST_ES3_AND(TextureSizeTestES3, ES3_WEBGPU());
+
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(TextureLevelDefinitionTestES3);
+ANGLE_INSTANTIATE_TEST_COMBINE_1(TextureLevelDefinitionTestES3,
+                                 TextureLevelDefinitionTestPrint,
+                                 testing::Values(TextureLevelContents::Uploaded,
+                                                 TextureLevelContents::Rendered),
+                                 ANGLE_ALL_TEST_PLATFORMS_ES3,
+                                 ES3_WEBGPU());
+
+ANGLE_INSTANTIATE_TEST_ES2(TextureLevelDefinitionTest);
+
+GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(TexelFetchTestES3);
+ANGLE_INSTANTIATE_TEST_ES3_AND(TexelFetchTestES3, ES3_WEBGPU());
 
 ANGLE_INSTANTIATE_TEST_ES2(SamplerInStructTest);
 ANGLE_INSTANTIATE_TEST_ES2(SamplerInStructAsFunctionParameterTest);
@@ -29556,7 +31114,7 @@ ANGLE_INSTANTIATE_TEST_ES2_AND_ES3_AND(Texture2DRGTest,
                                        ES3_EMULATE_COPY_TEX_IMAGE());
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(Texture2DFloatTestES3);
-ANGLE_INSTANTIATE_TEST_ES3(Texture2DFloatTestES3);
+ANGLE_INSTANTIATE_TEST_ES3_AND(Texture2DFloatTestES3, ES3_WEBGPU());
 
 ANGLE_INSTANTIATE_TEST_ES2(Texture2DFloatTestES2);
 
@@ -30040,5 +31598,202 @@ ANGLE_INSTANTIATE_TEST(Texture3DSizeLimitPOTRoundUpTest,
                            .enable(Feature::LimitMaxTextureBytesTo1MB)
                            .enable(Feature::RoundUp3dTextureSizeToPOTForLimit)
                            .enable(Feature::VirtualizeBaseLevelAndMipchain));
+
+// Tests of the BGRA_EXT and BGRA8_EXT textures of EXT_texture_format_BGRA8888, whose bytes are in
+// the order B, G, R, A.
+class BGRATextureTest : public ANGLETest<>
+{
+  protected:
+    BGRATextureTest()
+    {
+        setWindowWidth(16);
+        setWindowHeight(16);
+        setConfigRedBits(8);
+        setConfigGreenBits(8);
+        setConfigBlueBits(8);
+        setConfigAlphaBits(8);
+    }
+
+    void testSetUp() override
+    {
+        constexpr char kVS[]      = R"(precision highp float;
+attribute vec4 position;
+varying vec2 texcoord;
+void main()
+{
+    gl_Position = position;
+    texcoord = position.xy * 0.5 + 0.5;
+})";
+        constexpr char kFS[]      = R"(precision highp float;
+uniform sampler2D tex;
+uniform float lod;
+varying vec2 texcoord;
+void main()
+{
+    gl_FragColor = texture2DLodEXT(tex, texcoord, lod);
+})";
+        constexpr char kFSNoLod[] = R"(precision highp float;
+uniform sampler2D tex;
+varying vec2 texcoord;
+void main()
+{
+    gl_FragColor = texture2D(tex, texcoord);
+})";
+        mProgram                  = CompileProgram(kVS, kFSNoLod);
+        ASSERT_NE(0u, mProgram);
+        if (IsGLExtensionEnabled("GL_EXT_shader_texture_lod"))
+        {
+            std::string fs = std::string("#extension GL_EXT_shader_texture_lod : require\n") + kFS;
+            mLodProgram    = CompileProgram(kVS, fs.c_str());
+        }
+    }
+
+    void testTearDown() override
+    {
+        glDeleteProgram(mProgram);
+        glDeleteProgram(mLodProgram);
+    }
+
+    void drawTexture()
+    {
+        glUseProgram(mProgram);
+        drawQuad(mProgram, "position", 0.5f);
+        ASSERT_GL_NO_ERROR();
+    }
+
+    GLuint mProgram    = 0;
+    GLuint mLodProgram = 0;
+};
+
+// Test uploading BGRA texels with glTexImage2D and glTexSubImage2D, and sampling them.
+TEST_P(BGRATextureTest, UploadAndSample)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_texture_format_BGRA8888"));
+
+    // 2x2 texels: blue, green, red and transparent yellow, in the BGRA order.
+    const std::array<GLubyte, 16> texels = {255, 0, 0,   255, 0, 255, 0,   255,
+                                            0,   0, 255, 255, 0, 255, 255, 0};
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 2, 2, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE,
+                 texels.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    ASSERT_GL_NO_ERROR();
+    drawTexture();
+    EXPECT_PIXEL_COLOR_EQ(4, 4, GLColor::blue);
+    EXPECT_PIXEL_COLOR_EQ(12, 4, GLColor::green);
+    EXPECT_PIXEL_COLOR_EQ(4, 12, GLColor::red);
+    EXPECT_PIXEL_COLOR_EQ(12, 12, GLColor(255, 255, 0, 0));
+
+    // Replace the texel (1, 0) with magenta.
+    const std::array<GLubyte, 4> magenta = {255, 0, 255, 255};
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 1, 0, 1, 1, GL_BGRA_EXT, GL_UNSIGNED_BYTE, magenta.data());
+    drawTexture();
+    EXPECT_PIXEL_COLOR_EQ(12, 4, GLColor::magenta);
+    EXPECT_PIXEL_COLOR_EQ(4, 4, GLColor::blue);
+}
+
+// Test the BGRA8_EXT textures of glTexStorage2D, and their mipmaps.
+TEST_P(BGRATextureTest, TexStorageAndMipmaps)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_texture_format_BGRA8888"));
+    ANGLE_SKIP_TEST_IF(getClientMajorVersion() < 3 &&
+                       !IsGLExtensionEnabled("GL_EXT_texture_storage"));
+
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    if (getClientMajorVersion() >= 3)
+    {
+        glTexStorage2D(GL_TEXTURE_2D, 3, GL_BGRA8_EXT, 4, 4);
+    }
+    else
+    {
+        glTexStorage2DEXT(GL_TEXTURE_2D, 3, GL_BGRA8_EXT, 4, 4);
+    }
+    // Cyan, in the BGRA order.
+    const std::vector<GLubyte> cyan = [] {
+        std::vector<GLubyte> data;
+        for (int i = 0; i < 16; ++i)
+        {
+            data.insert(data.end(), {255, 255, 0, 255});
+        }
+        return data;
+    }();
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_BGRA_EXT, GL_UNSIGNED_BYTE, cyan.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    ASSERT_GL_NO_ERROR();
+    drawTexture();
+    EXPECT_PIXEL_COLOR_EQ(8, 8, GLColor::cyan);
+
+    if (mLodProgram != 0)
+    {
+        glUseProgram(mLodProgram);
+        glUniform1f(glGetUniformLocation(mLodProgram, "lod"), 2.0f);
+        drawQuad(mLodProgram, "position", 0.5f);
+        ASSERT_GL_NO_ERROR();
+        EXPECT_PIXEL_COLOR_EQ(8, 8, GLColor::cyan);
+    }
+}
+
+// Test rendering to a BGRA texture, and reading it with glReadPixels as RGBA.
+TEST_P(BGRATextureTest, RenderAndReadPixels)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_texture_format_BGRA8888"));
+
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 4, 4, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    GLFramebuffer framebuffer;
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    ASSERT_GL_FRAMEBUFFER_COMPLETE(GL_FRAMEBUFFER);
+
+    glViewport(0, 0, 4, 4);
+    glClearColor(1, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+
+    ANGLE_GL_PROGRAM(greenProgram, essl1_shaders::vs::Simple(), essl1_shaders::fs::Green());
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(2, 0, 2, 4);
+    drawQuad(greenProgram, essl1_shaders::PositionAttrib(), 0.5f);
+    glDisable(GL_SCISSOR_TEST);
+    ASSERT_GL_NO_ERROR();
+    EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::red);
+    EXPECT_PIXEL_COLOR_EQ(3, 3, GLColor::green);
+
+    // Sample the rendered texture in the default framebuffer.
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, getWindowWidth(), getWindowHeight());
+    drawTexture();
+    EXPECT_PIXEL_COLOR_EQ(2, 8, GLColor::red);
+    EXPECT_PIXEL_COLOR_EQ(14, 8, GLColor::green);
+}
+
+// Test the errors of the BGRA formats: the format must be BGRA_EXT for an internal format of
+// BGRA_EXT, and the type must be UNSIGNED_BYTE.
+TEST_P(BGRATextureTest, Errors)
+{
+    ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_texture_format_BGRA8888"));
+
+    GLTexture texture;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    EXPECT_GL_ERROR(GL_INVALID_OPERATION);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
+    EXPECT_GL_ERROR(GL_INVALID_OPERATION);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 1, 1, 0, GL_BGRA_EXT, GL_UNSIGNED_SHORT_4_4_4_4,
+                 nullptr);
+    EXPECT_GL_ERROR(GL_INVALID_OPERATION);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 1, 1, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
+    EXPECT_GL_NO_ERROR();
+}
+
+ANGLE_INSTANTIATE_TEST_ES2_AND_ES3_AND(BGRATextureTest, ES3_WEBGPU());
 
 }  // anonymous namespace

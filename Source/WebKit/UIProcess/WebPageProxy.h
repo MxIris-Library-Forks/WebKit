@@ -221,6 +221,7 @@ enum class ScrollbarStyle : uint8_t;
 
 enum class ActivityState : uint16_t;
 enum class AccessibilityMode : uint8_t;
+enum class AccuracyMode : bool;
 enum class AdjustViewSize : bool;
 enum class AdvancedPrivacyProtections : uint16_t;
 enum class AlternativeTextType : uint8_t;
@@ -674,6 +675,7 @@ class PortalPresentationManagerProxy;
 
 struct AppPrivacyReportTestingData;
 struct BackForwardItemIdentifiers;
+struct ContextMenuForDragRequestIdentifierType;
 struct DataDetectionResult;
 struct DocumentEditingContext;
 struct DocumentEditingContextRequest;
@@ -807,6 +809,7 @@ enum class WebMouseEventSyntheticClickType : uint8_t;
 enum class WindowKind : uint8_t;
 
 using ActivityStateChangeID = uint64_t;
+using ContextMenuForDragRequestIdentifier = ObjectIdentifier<ContextMenuForDragRequestIdentifierType>;
 using DownloadID = ObjectIdentifier<DownloadIDType>;
 using GeolocationIdentifier = ObjectIdentifier<GeolocationIdentifierType>;
 using ImageBufferBackendHandle = Variant<
@@ -870,6 +873,7 @@ public:
     WebCore::PageIdentifier webPageIDInProcess(const WebProcessProxy&) const;
     void addDomainWithPageLevelStorageAccess(const WebCore::RegistrableDomain& topLevelDomain, const WebCore::RegistrableDomain& resourceDomain);
     void sendPageLevelStorageAccessToProcess(WebProcessProxy&, WebCore::PageIdentifier);
+    void sendCORSDisablingPatternsToNetworkProcessIfNecessary(WebProcessProxy&, WebCore::PageIdentifier);
     void clearPageLevelStorageAccess() { m_domainsWithPageLevelStorageAccess.clear(); }
     bool hasWebPageInProcess(const WebProcessProxy&, WebCore::PageIdentifier);
     bool isTerminatedSubframeProcess(const WebProcessProxy&) const;
@@ -1102,7 +1106,7 @@ public:
     RefPtr<API::Navigation> loadRequest(WebCore::ResourceRequest&&);
     RefPtr<API::Navigation> loadRequest(WebCore::ResourceRequest&&, WebCore::ShouldOpenExternalURLsPolicy);
     RefPtr<API::Navigation> loadRequest(WebCore::ResourceRequest&&, WebCore::ShouldOpenExternalURLsPolicy, WebCore::NavigationUpgradeToHTTPSBehavior);
-    RefPtr<API::Navigation> loadRequest(WebCore::ResourceRequest&&, WebCore::ShouldOpenExternalURLsPolicy, WebCore::NavigationUpgradeToHTTPSBehavior, std::unique_ptr<NavigationActionData>&&, API::Object* userData = nullptr, bool isRequestFromClientOrUserInput = true);
+    RefPtr<API::Navigation> loadRequest(WebCore::ResourceRequest&&, WebCore::ShouldOpenExternalURLsPolicy, WebCore::NavigationUpgradeToHTTPSBehavior, std::unique_ptr<NavigationActionData>&&, API::Object* userData = nullptr, bool isRequestFromClientOrUserInput = true, WebCore::AllowFragmentNavigationToCurrentURL = WebCore::AllowFragmentNavigationToCurrentURL::No);
 
     RefPtr<API::Navigation> loadFile(const String& fileURL, const String& resourceDirectoryURL, bool isAppInitiated = true, API::Object* userData = nullptr);
     RefPtr<API::Navigation> loadData(Ref<WebCore::SharedBuffer>&&, const String& MIMEType, const String& encoding, const String& baseURL, API::Object* userData = nullptr);
@@ -1352,6 +1356,7 @@ public:
     void updateSelectionWithExtentPointAndBoundary(WebCore::IntPoint, WebCore::TextGranularity, bool isInteractingWithFocusedElement, TextInteractionSource, CompletionHandler<void(bool)>&&);
     void selectTextWithGranularityAtPoint(std::optional<WebCore::FrameIdentifier>, WebCore::IntPoint, WebCore::TextGranularity, bool isInteractingWithFocusedElement, CompletionHandler<void(bool preventedByPage)>&&);
     void updateSelectionWithTouches(WebCore::IntPoint, SelectionTouch, bool baseIsStart, CompletionHandler<void(const WebCore::IntPoint&, SelectionTouch, OptionSet<SelectionFlags>)>&&);
+    void updateSelectionWithTouch(WebCore::IntPoint, SelectionTouch, bool baseIsStart, CompletionHandler<void(bool selectionFlipped)>&&);
 #endif
 
 #if ENABLE(UI_SIDE_COMPOSITING)
@@ -2788,6 +2793,11 @@ public:
 #if PLATFORM(MAC)
     NSMenu *activeContextMenu() const;
     RetainPtr<NSEvent> createSyntheticEventForContextMenu(WebCore::FloatPoint) const;
+#if ENABLE(CONTEXT_MENUS) && HAVE(APPKIT_GESTURES_SUPPORT)
+    // Gets the page's context menu for a touch drag, without presenting it.
+    void requestContextMenuForDrag(const WebCore::IntPoint& locationInRootView, CompletionHandler<void(RetainPtr<NSMenu>)>&&);
+    CompletionHandler<void(RetainPtr<NSMenu>)> takeContextMenuForDragCompletionHandler(WebContextMenuProxy&);
+#endif
 #endif
 
 #if ENABLE(CONTEXT_MENUS)
@@ -3132,7 +3142,7 @@ public:
 
     void willEndWritingToolsSession(const WebCore::WritingTools::Session&, bool accepted, CompletionHandler<void()>&&);
 
-    void didEndWritingToolsSession(const WebCore::WritingTools::Session&, bool accepted);
+    void didEndWritingToolsSession(const WebCore::WritingTools::Session&, bool accepted, bool hasPendingTextAnimations = false);
 
     void compositionSessionDidReceiveTextWithReplacementRange(const WebCore::WritingTools::Session&, const WebCore::AttributedString&, const WebCore::CharacterRange&, const WebCore::WritingTools::Context&, bool finished, CompletionHandler<void()>&&);
 
@@ -3410,6 +3420,7 @@ private:
     void removeAllMessageReceivers();
 
     void notifyProcessPoolToPrewarm();
+    void applyForceLockdownModeChangeIfNeeded();
 
     void recordFirstPartyVisit(const URL&);
     void didDetectPossibleLogin(IPC::Connection&, WebCore::FrameIdentifier, LoginDetectionMethod);
@@ -3487,7 +3498,7 @@ private:
     void didFinishLoadForFrame(IPC::Connection&, WebCore::FrameIdentifier, FrameInfoData&&, WebCore::ResourceRequest&&, std::optional<WebCore::NavigationIdentifier>, const UserData&, WallTime);
     void didFailLoadForFrame(IPC::Connection&, WebCore::FrameIdentifier, FrameInfoData&&, WebCore::ResourceRequest&&, std::optional<WebCore::NavigationIdentifier>, const WebCore::ResourceError&, const UserData&);
     void didSameDocumentNavigationForFrame(IPC::Connection&, WebCore::FrameIdentifier, std::optional<WebCore::NavigationIdentifier>, SameDocumentNavigationType, IPC::Untrusted<URL>&&, const UserData&);
-    void didSameDocumentNavigationForFrameViaJS(IPC::Connection&, SameDocumentNavigationType, IPC::Untrusted<URL>&&, NavigationActionData&&, const UserData&);
+    void didSameDocumentNavigationForFrameViaJS(IPC::Connection&, SameDocumentNavigationType, WebCore::IsNavigationToCurrentFragment, IPC::Untrusted<URL>&&, NavigationActionData&&, const UserData&);
     void didChangeMainDocument(IPC::Connection&, WebCore::FrameIdentifier, std::optional<WebCore::NavigationIdentifier>);
     void didExplicitOpenForFrame(IPC::Connection&, WebCore::FrameIdentifier, IPC::Untrusted<URL>&&, String&& mimeType);
 #if ENABLE(WEBDRIVER_BIDI)
@@ -3609,7 +3620,7 @@ private:
     void printFrame(IPC::Connection&, WebCore::FrameIdentifier, String&&, const WebCore::FloatSize&,  CompletionHandler<void()>&&);
     void exceededDatabaseQuota(WebCore::FrameIdentifier, const String& originIdentifier, const String& databaseName, const String& displayName, uint64_t currentQuota, uint64_t currentOriginUsage, uint64_t currentDatabaseUsage, uint64_t expectedUsage, CompletionHandler<void(uint64_t)>&&);
 
-    void requestGeolocationPermissionForFrame(IPC::Connection&, GeolocationIdentifier, FrameInfoData&&);
+    void requestGeolocationPermissionForFrame(IPC::Connection&, GeolocationIdentifier, FrameInfoData&&, WebCore::AccuracyMode requestedAccuracyMode);
     void revokeGeolocationAuthorizationToken(const String& authorizationToken);
 
 #if PLATFORM(GTK) || PLATFORM(WPE)
@@ -3912,6 +3923,9 @@ private:
 #endif
 
     void clearStateForTerminatedProcess(WebProcessProxy&);
+#if ENABLE(WRITING_TOOLS)
+    void removeTextAnimationsForProcess(const WebProcessProxy&);
+#endif
     void coalesceSubframeProcessTerminationEvent(ProcessTerminationReason);
     void notifyClientOfCoalescedSubframeTerminationEvent(unsigned terminationEventIdentifier);
     void notifyClientOfMainFrameProcessTerminationEvent(ProcessTerminationReason);
@@ -4554,6 +4568,8 @@ private:
     bool m_currentDragIsOverFileInput { false };
     unsigned m_currentDragNumberOfFilesToBeAccepted { 0 };
     std::optional<WebCore::FrameIdentifier> m_dragSourceFrameID;
+    // The process that named m_dragSourceFrameID.
+    WeakPtr<WebProcessProxy> m_dragSourceProcess;
     OptionSet<WebCore::DragOperation> m_dragSourceOperationMask;
 #endif
 
@@ -4768,6 +4784,7 @@ private:
     std::optional<WebCore::NavigationIdentifier> m_committedMainFrameNavigationID;
 #endif
     bool m_isLockdownModeExplicitlySet { false };
+    bool m_appliedForceLockdownMode { false };
 
     bool m_needsScrollGeometryUpdates { false };
 

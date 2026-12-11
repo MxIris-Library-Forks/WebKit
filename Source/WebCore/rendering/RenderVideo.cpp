@@ -112,7 +112,7 @@ bool RenderVideo::updateIntrinsicSize()
 {
     LayoutSize size = calculateIntrinsicSize();
     // Never set the element size to zero when in a media document.
-    if (size.isEmpty() && document().isMediaDocument())
+    if (size.isEmpty() && documentState().isMediaDocument())
         return false;
 
     // Treat the media player's natural size as visually non-empty.
@@ -148,7 +148,7 @@ LayoutSize RenderVideo::calculateIntrinsicSizeInternal()
     // size since they also have audio-only files. By setting the intrinsic
     // size to 300x1 the video will resize itself in these cases, and audio will
     // have the correct height (it needs to be > 0 for controls to render properly).
-    if (videoElement->document().isMediaDocument())
+    if (documentState().isMediaDocument())
         return LayoutSize(defaultSize().width(), 1);
 
     return defaultSize();
@@ -451,32 +451,6 @@ void RenderVideo::layout()
     updateIntrinsicSize();
     RenderMedia::layout();
     updatePlayer();
-}
-
-void RenderVideo::styleDidChange(Style::Difference difference, const Style::ComputedStyle* oldStyle)
-{
-    RenderMedia::styleDidChange(difference, oldStyle);
-    if (!oldStyle)
-        return;
-
-    if (style().objectFit() != oldStyle->objectFit())
-        setNeedsLayout();
-
-    // RenderReplaced::styleDidChange() already schedules a layout for an object-view-box change
-    // when a dimension is auto, since the view box can affect the natural size in that case. With
-    // explicit sizing that layout is skipped, but the compositing layer's cached crop rect and
-    // video gravity still need to be refreshed, which a plain repaint won't do on its own.
-    if (style().objectViewBox() != oldStyle->objectViewBox()) {
-        if (!needsLayout())
-            contentChanged(ContentChangeType::Video);
-#if ENABLE(VIDEO_PRESENTATION_MODE)
-        // Propagate the change to VideoPresentationInterfaceMac's cached hasObjectViewBox(),
-        // which drives PiP video gravity, so a style change made while already in an active
-        // fullscreen/PiP session doesn't leave it stale; see HTMLMediaElement::hasObjectViewBoxChanged().
-        Ref videoElement = this->videoElement();
-        videoElement->hasObjectViewBoxChanged(!style().objectViewBox().isNone());
-#endif
-    }
 }
 
 NODELETE HTMLVideoElement& RenderVideo::videoElement() const

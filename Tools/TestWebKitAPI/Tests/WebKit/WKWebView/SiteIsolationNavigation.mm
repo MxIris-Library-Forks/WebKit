@@ -95,6 +95,7 @@
 #import <WebKit/_WKTextManipulationToken.h>
 #import <WebKit/_WKUserInitiatedAction.h>
 #import <WebKit/_WKUserStyleSheet.h>
+#import <WebKit/_WKVisitedLinkStore.h>
 #import <WebKit/_WKWebsiteDataStoreConfiguration.h>
 #import <wtf/BlockPtr.h>
 #import <wtf/HashSet.h>
@@ -599,6 +600,52 @@ TEST(SiteIsolation, NavigationAfterWindowOpen)
 
     while (processStillRunning(webKitPid))
         Util::spinRunLoop();
+}
+
+TEST(SiteIsolation, ReloadFromOriginRefetchesCachedSubresourcesOfCrossOriginIframe)
+{
+    size_t mainFrameScriptRequests = 0;
+    size_t iframeScriptRequests = 0;
+    HTTPServer server(HTTPServer::UseCoroutines::Yes, [&](Connection connection) -> ConnectionTask {
+        while (true) {
+            auto request = co_await connection.awaitableReceiveHTTPRequest();
+            auto path = HTTPServer::parsePath(request);
+            if (path == "/example"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<script src='/main-frame-script.js'></script><iframe src='https://webkit.org/iframe'></iframe><script>if (!window.opener && !window.openedWindow) window.openedWindow = window.open('https://webkit.org/opened')</script>"_s).serialize());
+                continue;
+            }
+            if (path == "/iframe"_s) {
+                co_await connection.awaitableSend(HTTPResponse("<script src='/iframe-script.js'></script>"_s).serialize());
+                continue;
+            }
+            if (path == "/opened"_s) {
+                co_await connection.awaitableSend(HTTPResponse("opened"_s).serialize());
+                continue;
+            }
+            if (path == "/main-frame-script.js"_s)
+                ++mainFrameScriptRequests;
+            else if (path == "/iframe-script.js"_s)
+                ++iframeScriptRequests;
+            co_await connection.awaitableSend(HTTPResponse({ { "Content-Type"_s, "text/javascript"_s }, { "Cache-Control"_s, "max-age=3600"_s } }, "window.scriptRan = true"_s).serialize());
+        }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    // The popup keeps the process for webkit.org, and with it the memory cache that has the iframe's script, alive
+    // while the opener reloads, so the reloaded iframe goes back to that process.
+    auto [opener, opened] = openerAndOpenedViews(server);
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[opener.webView objectByEvaluatingJavaScript:@"document.readyState"] isEqualToString:@"complete"];
+    }));
+    EXPECT_EQ(mainFrameScriptRequests, 1u);
+    EXPECT_EQ(iframeScriptRequests, 1u);
+
+    [opener.webView reloadFromOrigin];
+    [opener.navigationDelegate waitForDidFinishNavigation];
+    EXPECT_EQ([opener.webView firstChildFrame]._processIdentifier, [opened.webView _webProcessIdentifier]);
+
+    // Reload from origin must not use cached subresources, in the iframe either.
+    EXPECT_EQ(mainFrameScriptRequests, 2u);
+    EXPECT_EQ(iframeScriptRequests, 2u);
 }
 
 TEST(SiteIsolation, CrossSiteNavigationOfPageWithPopupClearsWindowName)
@@ -5690,6 +5737,76 @@ TEST(SiteIsolation, InactiveSchedulingPolicyChangeAfterLoadApplies)
         return [[webView _processAssertionTypeForTesting] isEqualToString:@"near-suspended"]
             && [[webView _processAssertionTypeForTestingInProcess:iframeProcess] isEqualToString:@"near-suspended"];
     }));
+}
+
+TEST(SiteIsolation, TopNavigationFromCrossSiteIframeKeepsOriginatorPrivacyProtections)
+{
+    HTTPServer server({
+        { "/main"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "iframe"_s } },
+        { "/destination"_s, { "<script>window.result = document.referrer;</script>"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    RetainPtr preferences = adoptNS([WKWebpagePreferences new]);
+    [preferences _setNetworkConnectionIntegrityPolicy:_WKWebsiteNetworkConnectionIntegrityPolicyNone];
+    [configuration setDefaultWebpagePreferences:preferences.get()];
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration);
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/main"]]];
+    [navigationDelegate waitForDidFinishNavigationAndLoadInSubframe];
+
+    [navigationDelegate setDecidePolicyForNavigationActionWithPreferences:^(WKNavigationAction *, WKWebpagePreferences *preferences, void (^decisionHandler)(WKNavigationActionPolicy, WKWebpagePreferences *)) {
+        [preferences _setNetworkConnectionIntegrityPolicy:_WKWebsiteNetworkConnectionIntegrityPolicyEnabled | _WKWebsiteNetworkConnectionIntegrityPolicySanitizeLookalikeCharacters | _WKWebsiteNetworkConnectionIntegrityPolicyEnhancedTelemetry];
+        decisionHandler(WKNavigationActionPolicyAllow, preferences);
+    }];
+
+    [webView evaluateJavaScript:@"top.location = 'https://domain3.com/destination'" inFrame:[webView firstChildFrame] completionHandler:nil];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_WK_STREQ("https://domain3.com/destination", [webView URL].absoluteString);
+
+    NSString *referrer = [webView objectByEvaluatingJavaScript:@"window.result"];
+    EXPECT_TRUE([referrer hasPrefix:@"https://webkit.org/"]) << "document.referrer was '" << referrer.UTF8String << "'";
+}
+
+TEST(SiteIsolation, VisitedLinkTableIsNotSentBeforeRemotePageIsCreated)
+{
+    HTTPServer server({
+        { "/example"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "hi"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    RetainPtr visitedLinkStore = adoptNS([[_WKVisitedLinkStore alloc] init]);
+    [visitedLinkStore addVisitedLinkWithURL:[NSURL URLWithString:@"https://example.com/visited"]];
+    [configuration _setVisitedLinkStore:visitedLinkStore.get()];
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    pid_t iframeProcess = [webView firstChildFrame]._processIdentifier;
+    ASSERT_NE(iframeProcess, [webView _webProcessIdentifier]);
+
+    auto unhandledMessageNamesInWebProcess = [](WKProcessPool *processPool, pid_t pid, NSUInteger& count) {
+        __block bool done { false };
+        __block RetainPtr<NSArray<NSString *>> result;
+        __block NSUInteger blockCount { 0 };
+        [processPool _getUnhandledMessagesInWebProcessForTesting:pid completionHandler:^(NSNumber *messageCount, NSArray<NSString *> *names) {
+            blockCount = messageCount.unsignedIntegerValue;
+            result = names;
+            done = true;
+        }];
+        Util::run(&done);
+        count = blockCount;
+        return result;
+    };
+
+    for (pid_t pid : { [webView _webProcessIdentifier], iframeProcess }) {
+        NSUInteger count { 0 };
+        auto names = unhandledMessageNamesInWebProcess([configuration processPool], pid, count);
+        EXPECT_EQ(count, 0u) << "unhandled messages in process " << pid << ": " << [[names componentsJoinedByString:@", "] UTF8String];
+    }
 }
 
 } // namespace TestWebKitAPI

@@ -30,6 +30,7 @@
 #include "SubresourceLoader.h"
 
 #include "CachedRawResource.h"
+#include "CachedScript.h"
 #include "CrossOriginAccessControl.h"
 #include "DiagnosticLoggingClient.h"
 #include "DiagnosticLoggingKeys.h"
@@ -387,6 +388,26 @@ void SubresourceLoader::didReceivePreviewResponse(ResourceResponse&& response)
 
 #endif
 
+static void requireScriptTrackingPrivacyProtectionsForCNAMEChainIfNeeded(CachedResource& resource, const ResourceResponse& response, LocalFrame& frame)
+{
+    if (response.resolvedCNAMEChain().isEmpty() || resource.type() != CachedResource::Type::Script)
+        return;
+
+    Ref script = downcast<CachedScript>(resource);
+    if (script->requiresPrivacyProtections())
+        return;
+
+    RefPtr page = frame.page();
+    if (!page || !page->requiresScriptTrackingPrivacyProtections(response.resolvedCNAMEChain()))
+        return;
+
+    script->setRequiresPrivacyProtections();
+    if (RefPtr resourceToRevalidate = resource.resourceToRevalidate()) {
+        if (RefPtr scriptToRevalidate = dynamicDowncast<CachedScript>(*resourceToRevalidate))
+            scriptToRevalidate->setRequiresPrivacyProtections();
+    }
+}
+
 static bool isLocationURLFailure(const ResourceResponse& response)
 {
     auto locationString = response.httpHeaderField(HTTPHeaderName::Location);
@@ -450,11 +471,20 @@ void SubresourceLoader::didReceiveResponse(ResourceResponse&& response, Completi
     }
 
     RefPtr frame = m_frame;
+    if (resource && frame)
+        requireScriptTrackingPrivacyProtectionsForCNAMEChainIfNeeded(*resource, response, *frame);
+
     if (resource && resource->resourceToRevalidate()) {
         if (response.httpStatusCode() == httpStatus304NotModified) {
             // Existing resource is ok, just use it updating the expiration time.
+            RefPtr revalidatedResource = resource->resourceToRevalidate();
             ResourceResponse revalidationResponse = response;
             revalidationResponse.setSource(ResourceResponse::Source::MemoryCacheAfterValidation);
+            // A 304 response omits (or cannot change) the cached representation's Content-Type,
+            // and platform networking layers may sniff a bodyless 304 as text/plain. Carry the
+            // revalidated resource's MIME type so clients such as Web Inspector see the true type.
+            if (String revalidatedMIMEType = revalidatedResource->response().mimeType(); !revalidatedMIMEType.isEmpty())
+                revalidationResponse.setMimeType(WTF::move(revalidatedMIMEType));
             resource->setResponse(ResourceResponse { revalidationResponse });
             MemoryCache::singleton().revalidationSucceeded(*resource, resource->response());
             if (frame && frame->page())

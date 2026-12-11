@@ -559,6 +559,7 @@ enum class WebMouseEventSyntheticClickType : uint8_t;
 struct BackForwardItemIdentifiers;
 struct ContentWorldData;
 struct ContentWorldIdentifierType;
+struct ContextMenuForDragRequestIdentifierType;
 struct CoreIPCAuditToken;
 #if (PLATFORM(GTK) || PLATFORM(WPE)) && (USE(GBM) || OS(ANDROID))
 struct RendererBufferFormat;
@@ -623,6 +624,7 @@ struct WebsitePoliciesData;
 
 using ActivityStateChangeID = uint64_t;
 using ContentWorldIdentifier = WebCore::ProcessQualified<ObjectIdentifier<ContentWorldIdentifierType>>;
+using ContextMenuForDragRequestIdentifier = ObjectIdentifier<ContextMenuForDragRequestIdentifierType>;
 using GeolocationIdentifier = ObjectIdentifier<GeolocationIdentifierType>;
 using DragOperationResult = Variant<bool, DragEventForwardingData>;
 using ImageBufferBackendHandle = Variant<
@@ -1334,6 +1336,9 @@ public:
     void startAutoscrollAtPosition(const WebCore::FloatPoint&, CompletionHandler<void(bool)>&&);
     void cancelAutoscroll();
 #endif
+#if PLATFORM(MAC)
+    void updateSelectionAutoscroll(WebCore::LocalFrame&, const WebCore::IntPoint& pointInRootView);
+#endif
 
     void willChangeSelectionForAccessibility() { m_isChangingSelectionForAccessibility = true; }
     void didChangeSelectionForAccessibility() { m_isChangingSelectionForAccessibility = false; }
@@ -1375,6 +1380,9 @@ public:
 
 #if ENABLE(CONTEXT_MENUS)
     WebContextMenu& contextMenu() LIFETIME_BOUND;
+#if HAVE(APPKIT_GESTURES_SUPPORT)
+    std::optional<ContextMenuForDragRequestIdentifier> contextMenuForDragRequestID() const { return m_contextMenuForDragRequestID; }
+#endif
     RefPtr<WebContextMenu> contextMenuAtPointInWindow(WebCore::FrameIdentifier, const WebCore::DoublePoint&);
 #endif
 
@@ -2242,7 +2250,8 @@ public:
 
 #if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     const String& mediaPlaybackEnvironment() const LIFETIME_BOUND { return m_mediaPlaybackEnvironment; }
-    void setMediaPlaybackEnvironment(const String&);
+    const String& mediaPlaybackEnvironmentURL() const LIFETIME_BOUND { return m_mediaPlaybackEnvironmentURL; }
+    void setMediaPlaybackEnvironment(const String& environment, const String& environmentURL);
     const String& displayCaptureEnvironment() const LIFETIME_BOUND { return m_displayCaptureEnvironment; }
     void setDisplayCaptureEnvironment(const String&);
 #endif
@@ -2536,6 +2545,7 @@ private:
     void setEditable(bool);
 
     void didChangeSelectionOrOverflowScrollPosition();
+    void didChangeOrMoveSelection(WebCore::LocalFrame&);
 
     void increaseListLevel();
     void decreaseListLevel();
@@ -2554,10 +2564,11 @@ private:
     void mouseDidLeaveLocalRoot(WebCore::FrameIdentifier);
     void dispatchFakeMouseMoveEventInFrame(WebCore::FrameIdentifier, const WebCore::DoublePoint&, const WebCore::DoublePoint&);
 
+    RefPtr<WebCore::SecurityOrigin> potentialTapSecurityOrigin(const WebCore::LocalFrame&) const;
 #if ENABLE(IOS_TOUCH_EVENTS)
     void touchEventSync(const WebTouchEvent&, CompletionHandler<void(bool)>&&);
     void didBeginTouchPoint(WebCore::FloatPoint locationInRootView);
-    void updatePotentialTapSecurityOrigin(const WebTouchEvent&, bool wasHandled);
+    void updatePotentialTapSecurityOrigin(WebCore::FrameIdentifier, const WebTouchEvent&, bool wasHandled);
 #elif ENABLE(TOUCH_EVENTS)
     void touchEvent(Ref<WebTouchEvent>&&, CompletionHandler<void(std::optional<WebEventType>, bool)>&&);
 #endif
@@ -2578,10 +2589,14 @@ private:
     void contextMenuForKeyEvent();
 #endif
 
+#if ENABLE(CONTEXT_MENUS) && HAVE(APPKIT_GESTURES_SUPPORT)
+    void requestContextMenuForDrag(std::optional<WebCore::FrameIdentifier>, WebCore::IntPoint locationInRootView, WebCore::IntPoint locationInScreen, ContextMenuForDragRequestIdentifier, CompletionHandler<void()>&&);
+#endif
+
     static bool scroll(WebCore::Page*, WebCore::ScrollDirection, WebCore::ScrollGranularity);
     static bool logicalScroll(WebCore::Page*, WebCore::ScrollLogicalDirection, WebCore::ScrollGranularity);
 
-    void loadURLInFrame(URL&&, const String& referrer, WebCore::FrameIdentifier);
+    void loadURLInFrame(URL&&, const String& referrer, WebCore::FrameIdentifier, WebCore::AllowFragmentNavigationToCurrentURL);
     void loadDataInFrame(std::span<const uint8_t>, String&& MIMEType, String&& encodingName, URL&& baseURL, WebCore::FrameIdentifier, const WebCore::AgentClusterAssignment&);
 
     void applyMonitorUnloadToIFrameElement(WebCore::FrameIdentifier, WebCore::IFrameUnloadReason);
@@ -3184,6 +3199,10 @@ private:
     RefPtr<WebContextMenu> m_contextMenu;
 #endif
 
+#if ENABLE(CONTEXT_MENUS) && HAVE(APPKIT_GESTURES_SUPPORT)
+    std::optional<ContextMenuForDragRequestIdentifier> m_contextMenuForDragRequestID;
+#endif
+
     WeakPtr<WebColorChooser> m_activeColorChooser;
 
     WeakPtr<WebDataListSuggestionPicker> m_activeDataListSuggestionPicker;
@@ -3287,6 +3306,7 @@ private:
     std::optional<WebCore::FloatSize> m_viewportSizeForCSSViewportUnits;
 
     bool m_userIsInteracting { false };
+    uint64_t m_selectionChangeIdentifier { 0 };
 #if PLATFORM(COCOA)
     enum class BidiSelectionFlippingState : uint8_t {
         NotFlipping,
@@ -3378,6 +3398,7 @@ private:
     RefPtr<WebCore::Node> m_potentialTapNode;
     WebCore::FloatPoint m_potentialTapLocation;
     RefPtr<WebCore::SecurityOrigin> m_potentialTapSecurityOrigin;
+    std::optional<WebCore::FrameIdentifier> m_potentialTapSecurityOriginRootFrameID;
     WebCore::MouseEventInputSource m_potentialTapInputSource { WebCore::MouseEventInputSource::Default };
 
     bool m_completingSyntheticClick { false };
@@ -3625,6 +3646,7 @@ private:
 
 #if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     String m_mediaPlaybackEnvironment;
+    String m_mediaPlaybackEnvironmentURL;
     String m_displayCaptureEnvironment;
 #endif
 

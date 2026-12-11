@@ -33,6 +33,7 @@
 
 #include <WebCore/AgentClusterAssignment.h>
 #include <WebCore/BackForwardCacheCommitData.h>
+#include <WebCore/CachePolicy.h>
 #include <WebCore/FrameIdentifier.h>
 #include <WebCore/FrameLoaderStateMachine.h>
 #include <WebCore/FrameLoaderTypes.h>
@@ -100,7 +101,6 @@ class SerializedScriptValue;
 class SubstituteData;
 class DocumentPrefetcher;
 
-enum class CachePolicy : uint8_t;
 enum class IsSameDocumentNavigation : bool;
 enum class NewLoadInProgress : bool;
 enum class NavigationPolicyDecision : uint8_t;
@@ -180,8 +180,8 @@ public:
 
     // FIXME: These are all functions which stop loads. We have too many.
     void stopAllLoadersAndCheckCompleteness();
-    WEBCORE_EXPORT void stopAllLoaders(ClearProvisionalItem = ClearProvisionalItem::Yes, StopLoadingPolicy = StopLoadingPolicy::PreventDuringUnloadEvents);
-    WEBCORE_EXPORT void stopForUserCancel(DeferCheckLoadComplete = DeferCheckLoadComplete::No, AbortOngoingNavigation = AbortOngoingNavigation::Yes);
+    WEBCORE_EXPORT void stopAllLoaders(ClearProvisionalItem = ClearProvisionalItem::Yes, StopLoadingPolicy = StopLoadingPolicy::PreventDuringUnloadEvents, NotifyRemoteChildren = NotifyRemoteChildren::Yes);
+    WEBCORE_EXPORT void stopForUserCancel(DeferCheckLoadComplete = DeferCheckLoadComplete::No, AbortOngoingNavigation = AbortOngoingNavigation::Yes, NotifyRemoteChildren = NotifyRemoteChildren::Yes);
     void stopForBackForwardCache();
     void stop();
     void stopLoading(UnloadEventPolicy);
@@ -498,7 +498,8 @@ private:
     WEBCORE_EXPORT void detachChildren();
     void closeAndRemoveChild(LocalFrame&);
 
-    void loadInSameDocument(URL&&, RefPtr<SerializedScriptValue> stateObject, const SecurityOrigin* requesterOrigin, bool isNewNavigation, NavigationHistoryBehavior historyHandling = NavigationHistoryBehavior::Auto);
+    enum class IsHistoryTraversal : bool { No, Yes };
+    void loadInSameDocument(URL&&, RefPtr<SerializedScriptValue> stateObject, const SecurityOrigin* requesterOrigin, bool isNewNavigation, IsHistoryTraversal, NavigationHistoryBehavior historyHandling = NavigationHistoryBehavior::Auto);
 
     void prepareForLoadStart();
     void provisionalLoadStarted();
@@ -523,6 +524,7 @@ private:
     // SubframeLoader specific.
     void loadURLIntoChildFrame(const URL&, const String& referer, LocalFrame&);
     void started();
+    void broadcastSubresourceCachePolicyIfChanged();
 
     // PolicyChecker specific.
     void clearProvisionalLoadForPolicyCheck();
@@ -576,6 +578,7 @@ private:
 
     PageDismissalType m_pageDismissalEventBeingDispatched { PageDismissalType::None };
     bool m_isComplete { false };
+    CachePolicy m_broadcastSubresourceCachePolicy { CachePolicy::Verify };
     bool m_needsToDetachDocument { false };
 
     URL m_submittedFormURL;

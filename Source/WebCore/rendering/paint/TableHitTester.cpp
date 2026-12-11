@@ -27,7 +27,7 @@
 #include "config.h"
 #include "TableHitTester.h"
 
-#include "DisplayBox.h"
+#include "DisplayIteratorBox.h"
 #include "HitTestLocation.h"
 #include "HitTestRequest.h"
 #include "HitTestResult.h"
@@ -44,19 +44,16 @@
 namespace WebCore {
 namespace Paint {
 
-bool TableHitTester::hitTest(const RenderTable& table, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction action)
+bool TableHitTester::hitTest(const RenderTable& table, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
 {
-    LayoutPoint adjustedLocation = accumulatedOffset + table.location();
-
     // Check kids first.
-    if (!table.hasNonVisibleOverflow() || locationInContainer.intersects(table.overflowClipRect(adjustedLocation))) {
-        for (auto child = Display::lastChildFor(table); child; child.traversePreviousSibling()) {
+    if (!table.hasNonVisibleOverflow() || locationInContainer.intersects(table.overflowClipRect(origin))) {
+        for (auto child = DisplayIterator::lastChildFor(table); child; child.traversePreviousSibling()) {
             CheckedRef box = child->renderer();
             if (!box->hasSelfPaintingLayer() && (box->isRenderTableSection() || box->isRenderTableCaption())) {
-                // The hit tester adds the child's location.
-                auto childPoint = adjustedLocation + child->offsetInParent() - toLayoutSize(box->location());
-                if (Paint::hitTest(box.get(), request, result, locationInContainer, childPoint, action)) {
-                    table.updateHitTestResult(result, toLayoutPoint(locationInContainer.point() - childPoint));
+                auto childOrigin = origin + child->offsetInParent();
+                if (Paint::hitTest(*child, request, result, locationInContainer, childOrigin, action)) {
+                    table.updateHitTestResult(result, toLayoutPoint(locationInContainer.point() - childOrigin + toLayoutSize(box->location())));
                     return true;
                 }
             }
@@ -64,9 +61,9 @@ bool TableHitTester::hitTest(const RenderTable& table, const HitTestRequest& req
     }
 
     // Check our bounds next.
-    LayoutRect boundsRect(adjustedLocation, table.borderBoxSize());
+    LayoutRect boundsRect(origin, table.borderBoxSize());
     if (table.visibleToHitTesting(request) && (action == HitTestAction::BlockBackground || action == HitTestAction::ChildBlockBackground) && locationInContainer.intersects(boundsRect)) {
-        table.updateHitTestResult(result, table.physicalToBlockStartRelative(locationInContainer.point() - toLayoutSize(adjustedLocation)));
+        table.updateHitTestResult(result, table.physicalToBlockStartRelative(locationInContainer.point() - toLayoutSize(origin)));
         if (result.addNodeToListBasedTestResult(protect(table.nodeForHitTest()).get(), request, locationInContainer, boundsRect) == HitTestProgress::Stop)
             return true;
     }
@@ -74,7 +71,7 @@ bool TableHitTester::hitTest(const RenderTable& table, const HitTestRequest& req
     return false;
 }
 
-bool TableHitTester::hitTest(const RenderTableSection& section, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction action)
+bool TableHitTester::hitTest(const RenderTableSection& section, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
 {
     // If we have no children then we have nothing to do.
     if (!section.firstRow())
@@ -82,13 +79,11 @@ bool TableHitTester::hitTest(const RenderTableSection& section, const HitTestReq
 
     // Table sections cannot ever be hit tested. Effectively they do not exist.
     // Just forward to our children always.
-    LayoutPoint adjustedLocation = accumulatedOffset + section.location();
-
-    if (section.hasNonVisibleOverflow() && !locationInContainer.intersects(section.overflowClipRect(adjustedLocation)))
+    if (section.hasNonVisibleOverflow() && !locationInContainer.intersects(section.overflowClipRect(origin)))
         return false;
 
     if (section.hasOverflowingCell()) {
-        for (auto child = Display::lastChildFor(section); child; child.traversePreviousSibling()) {
+        for (auto child = DisplayIterator::lastChildFor(section); child; child.traversePreviousSibling()) {
             CheckedPtr row = dynamicDowncast<RenderTableRow>(child->renderer());
             // FIXME: We have to skip over inline flows, since they can show up inside table rows
             // at the moment (a demoted inline <form> for example). If we ever implement a
@@ -96,9 +91,7 @@ bool TableHitTester::hitTest(const RenderTableSection& section, const HitTestReq
             // then we can remove this check.
             if (!row || row->hasSelfPaintingLayer())
                 continue;
-            // The hit tester adds the row's location.
-            auto rowOffset = adjustedLocation + child->offsetInParent() - toLayoutSize(row->location());
-            if (Paint::hitTest(*row, request, result, locationInContainer, rowOffset, action))
+            if (Paint::hitTest(*child, request, result, locationInContainer, origin + child->offsetInParent(), action))
                 return true;
         }
         return false;
@@ -108,7 +101,7 @@ bool TableHitTester::hitTest(const RenderTableSection& section, const HitTestReq
     ASSERT(!section.needsCellRecalc());
 
     LayoutRect hitTestRect = locationInContainer.boundingBox();
-    hitTestRect.moveBy(-adjustedLocation);
+    hitTestRect.moveBy(-origin);
 
     LayoutRect tableAlignedRect = section.logicalRectForWritingModeAndDirection(hitTestRect);
     CellSpan rowSpan = section.spannedRows(tableAlignedRect, RenderTableSection::DoNotIncludeAllIntersectingCells);
@@ -127,10 +120,10 @@ bool TableHitTester::hitTest(const RenderTableSection& section, const HitTestReq
                 --i;
                 CheckedPtr cell = current.cells[i];
                 CheckedRef row = downcast<RenderTableRow>(*cell->parent());
-                auto rowPoint = section.blockStartRelativeToPhysicalForChild(row, adjustedLocation) + row->location();
-                auto cellPoint = row->blockStartRelativeToPhysicalForChild(*cell, rowPoint);
-                if (Paint::hitTest(*cell, request, result, locationInContainer, cellPoint, action)) {
-                    section.updateHitTestResult(result, locationInContainer.point() - toLayoutSize(cellPoint));
+                auto cellBox = DisplayIterator::boxFor(*cell);
+                auto cellOrigin = origin + DisplayIterator::boxFor(row)->offsetInParent() + cellBox->offsetInParent();
+                if (Paint::hitTest(*cellBox, request, result, locationInContainer, cellOrigin, action)) {
+                    section.updateHitTestResult(result, locationInContainer.point() - toLayoutSize(cellOrigin) + toLayoutSize(cell->location()));
                     return true;
                 }
             }
@@ -152,7 +145,7 @@ bool TableHitTester::hitTest(const RenderTableRow& row, const HitTestRequest& re
         return false;
 
     auto adjustedOffset = accumulatedOffset + row.location();
-    for (auto child = Display::lastChildFor(row); child; child.traversePreviousSibling()) {
+    for (auto child = DisplayIterator::lastChildFor(row); child; child.traversePreviousSibling()) {
         CheckedPtr cell = dynamicDowncast<RenderTableCell>(child->renderer());
         // FIXME: We have to skip over inline flows, since they can show up inside table rows
         // at the moment (a demoted inline <form> for example). If we ever implement a
@@ -160,10 +153,9 @@ bool TableHitTester::hitTest(const RenderTableRow& row, const HitTestRequest& re
         // then we can remove this check.
         if (!cell || cell->hasSelfPaintingLayer())
             continue;
-        // The hit tester adds the cell's location.
-        auto cellPoint = adjustedOffset + child->offsetInParent() - toLayoutSize(cell->location());
-        if (Paint::hitTest(*cell, request, result, locationInContainer, cellPoint, action)) {
-            row.updateHitTestResult(result, locationInContainer.point() - toLayoutSize(cellPoint));
+        auto origin = adjustedOffset + child->offsetInParent();
+        if (Paint::hitTest(*child, request, result, locationInContainer, origin, action)) {
+            row.updateHitTestResult(result, locationInContainer.point() - toLayoutSize(origin) + toLayoutSize(cell->location()));
             return true;
         }
     }

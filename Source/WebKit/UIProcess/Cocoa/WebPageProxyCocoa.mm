@@ -275,9 +275,9 @@ void WebPageProxy::updateFixedContainerEdgeSampling(const FixedContainerEdges& e
 
     auto sidesByFrame = fixedContainerEdgeSamplingSides(*this, edges, topIsLocked);
     auto previousFrames = std::exchange(internals().fixedContainerEdgeSamplingFrames, { });
-    for (auto& [frameID, sides] : sidesByFrame) {
-        auto previous = previousSides.find(frameID);
-        if (previous != previousSides.end() && previous->value == sides && previousFrames.contains(frameID)) {
+    for (auto& [frameID, sides] : borrow(sidesByFrame)) {
+        auto previous = previousSides.getOptional(frameID);
+        if (previous && *previous == sides && previousFrames.contains(frameID)) {
             internals().fixedContainerEdgeSamplingFrames.add(frameID, previousFrames.get(frameID));
             continue;
         }
@@ -286,7 +286,7 @@ void WebPageProxy::updateFixedContainerEdgeSampling(const FixedContainerEdges& e
         sendToProcessContainingFrame(frameID, Messages::WebPage::SetFixedContainerEdgeSamplingSides(frameID, sides));
     }
 
-    for (auto& [frameID, results] : previousFrames) {
+    for (auto& [frameID, results] : borrow(previousFrames)) {
         if (!sidesByFrame.contains(frameID) && WebFrameProxy::webFrame(frameID))
             sendToProcessContainingFrame(frameID, Messages::WebPage::SetFixedContainerEdgeSamplingSides(frameID, RectEdges<bool> { }));
     }
@@ -297,24 +297,36 @@ void WebPageProxy::updateFixedContainerEdgeSampling(const FixedContainerEdges& e
 void WebPageProxy::didReceiveFixedContainerEdges(IPC::Connection& connection, FrameIdentifier frameID, const FixedContainerEdges& edges)
 {
     RefPtr frame = WebFrameProxy::webFrame(frameID);
-    auto sampling = internals().fixedContainerEdgeSamplingFrames.find(frameID);
-    if (!frame || frame->page() != this || !frame->process().hasConnection(connection) || sampling == internals().fixedContainerEdgeSamplingFrames.end())
+    if (!frame || frame->page() != this || !frame->process().hasConnection(connection))
         return;
 
-    sampling->value = edges;
+    {
+        Borrow samplingFrames { internals().fixedContainerEdgeSamplingFrames };
+        auto sampling = samplingFrames->find(frameID);
+        if (sampling == samplingFrames->end())
+            return;
+
+        sampling->value = edges;
+    }
     resolveFixedContainerEdges();
 }
 
 void WebPageProxy::resendFixedContainerEdgeSamplingSides(FrameIdentifier frameID)
 {
-    auto sampling = internals().fixedContainerEdgeSamplingFrames.find(frameID);
     auto sidesByFrame = fixedContainerEdgeSamplingSides(*this, internals().mainFrameFixedContainerEdges, internals().topFixedContainerEdgeIsLocked);
-    auto sides = sidesByFrame.find(frameID);
-    if (sampling == internals().fixedContainerEdgeSamplingFrames.end() || sides == sidesByFrame.end())
+    auto sides = sidesByFrame.getOptional(frameID);
+    if (!sides)
         return;
 
-    sampling->value = std::nullopt;
-    sendToProcessContainingFrame(frameID, Messages::WebPage::SetFixedContainerEdgeSamplingSides(frameID, sides->value));
+    {
+        Borrow samplingFrames { internals().fixedContainerEdgeSamplingFrames };
+        auto sampling = samplingFrames->find(frameID);
+        if (sampling == samplingFrames->end())
+            return;
+
+        sampling->value = std::nullopt;
+    }
+    sendToProcessContainingFrame(frameID, Messages::WebPage::SetFixedContainerEdgeSamplingSides(frameID, *sides));
 }
 
 void WebPageProxy::resolveFixedContainerEdges()
@@ -330,13 +342,13 @@ void WebPageProxy::resolveFixedContainerEdges()
             continue;
         }
 
-        auto sampling = internals().fixedContainerEdgeSamplingFrames.find(*frameID);
-        if (sampling == internals().fixedContainerEdgeSamplingFrames.end() || !sampling->value) {
+        auto sampling = internals().fixedContainerEdgeSamplingFrames.get(*frameID);
+        if (!sampling) {
             resolved.colors.setAt(side, internals().resolvedFixedContainerEdges.colors.at(side));
             continue;
         }
 
-        auto edge = sampling->value->colors.at(side);
+        auto edge = sampling->colors.at(side);
         if (auto* color = std::get_if<Color>(&edge))
             edge = PageColorSampler::finishedFixedContainerColor(*color, false, pageExtendedBackgroundColor());
         else if (std::holds_alternative<FrameIdentifier>(edge))
@@ -634,6 +646,7 @@ void WebPageProxy::startDrag(IPC::Connection& connection, const DragItem& dragIt
     }
 
     m_dragSourceFrameID = frameID;
+    m_dragSourceProcess = WebProcessProxy::fromConnection(connection).ptr();
     m_dragSourceOperationMask = dragSourceOperationMask;
     if (RefPtr pageClient = this->pageClient())
         pageClient->startDrag(dragItem, WTF::move(dragImageHandle), nodeID, frameID);
@@ -1468,12 +1481,13 @@ void WebPageProxy::setMediaCapability(RefPtr<MediaCapability>&& capability)
 
     if (!internals().mediaCapability) {
         WEBPAGEPROXY_RELEASE_LOG(ProcessCapabilities, "setMediaCapability: clearing media capability");
-        protect(legacyMainFrameProcess())->send(Messages::WebPage::SetMediaPlaybackEnvironment({ }), webPageIDInMainFrameProcess());
+        protect(legacyMainFrameProcess())->send(Messages::WebPage::SetMediaPlaybackEnvironment({ }, { }), webPageIDInMainFrameProcess());
         return;
     }
 
-    WEBPAGEPROXY_RELEASE_LOG(ProcessCapabilities, "setMediaCapability: creating (envID=%{public}s) for URL '%{sensitive}s'", makeUTF8CString(internals().mediaCapability->environmentIdentifier()), makeUTF8CString(internals().mediaCapability->webPageURL().string()));
-    protect(legacyMainFrameProcess())->send(Messages::WebPage::SetMediaPlaybackEnvironment(protect(internals().mediaCapability)->environmentIdentifier()), webPageIDInMainFrameProcess());
+    Ref mediaCapability = *internals().mediaCapability;
+    WEBPAGEPROXY_RELEASE_LOG(ProcessCapabilities, "setMediaCapability: creating (envID=%{public}s) for URL '%{sensitive}s'", makeUTF8CString(mediaCapability->environmentIdentifier()), makeUTF8CString(mediaCapability->webPageURL().string()));
+    protect(legacyMainFrameProcess())->send(Messages::WebPage::SetMediaPlaybackEnvironment(mediaCapability->environmentIdentifier(), mediaCapability->environmentURL()), webPageIDInMainFrameProcess());
 }
 
 void WebPageProxy::deactivateMediaCapability(MediaCapability& capability)
@@ -1731,13 +1745,16 @@ void WebPageProxy::willEndWritingToolsSession(const WebCore::WritingTools::Sessi
     sendWithAsyncReplyToProcessContainingFrame(frame->frameID(), Messages::WebPage::WillEndWritingToolsSession(session, accepted), WTF::move(completionHandler));
 }
 
-void WebPageProxy::didEndWritingToolsSession(const WebCore::WritingTools::Session& session, bool accepted)
+void WebPageProxy::didEndWritingToolsSession(const WebCore::WritingTools::Session& session, bool accepted, bool hasPendingTextAnimations)
 {
     RefPtr frame { m_writingToolsSessionFrame };
     if (!frame)
         return;
     sendToProcessContainingFrame(frame->frameID(), Messages::WebPage::DidEndWritingToolsSession(session, accepted));
-    m_writingToolsSessionFrame = nullptr;
+
+    // Keep m_writingToolsSessionFrame alive if composition animations are still running
+    if (!hasPendingTextAnimations)
+        m_writingToolsSessionFrame = nullptr;
 }
 
 void WebPageProxy::compositionSessionDidReceiveTextWithReplacementRange(const WebCore::WritingTools::Session& session, const WebCore::AttributedString& attributedText, const WebCore::CharacterRange& range, const WebCore::WritingTools::Context& context, bool finished, CompletionHandler<void()>&& completionHandler)
@@ -1820,6 +1837,9 @@ void WebPageProxy::removeTextEffectForID(IPC::Connection& connection, const WTF:
 
 static bool isValidTextAnimationData(const WebCore::TextAnimationData& styleData)
 {
+    if (styleData.unanimatedRangeUUID && !styleData.unanimatedRangeUUID->isValid())
+        return false;
+
     if (styleData.style != WebCore::TextAnimationType::Source)
         return true;
 
@@ -1842,6 +1862,13 @@ void WebPageProxy::addTextAnimationForAnimationIDWithCompletionHandler(IPC::Conn
     }
 
     internals().textIndicatorForAnimationID.add(uuid, textIndicator);
+    WeakPtr process = WebProcessProxy::fromConnection(connection);
+    internals().processForTextAnimationID.add(uuid, process);
+
+    if (auto unanimatedRangeUUID = styleData.unanimatedRangeUUID) {
+        internals().processForTextAnimationID.set(*unanimatedRangeUUID, process);
+        internals().unanimatedRangeIDForTextAnimationID.set(uuid, *unanimatedRangeUUID);
+    }
 
     if (completionHandler)
         internals().completionHandlerForAnimationID.add(uuid, WTF::move(completionHandler));
@@ -1911,7 +1938,19 @@ void WebPageProxy::updateUnderlyingTextVisibilityForTextAnimationID(const WTF::U
         return;
     }
 
-    protect(legacyMainFrameProcess())->sendWithAsyncReply(Messages::WebPage::UpdateUnderlyingTextVisibilityForTextAnimationID(uuid, visible), WTF::move(completionHandler), webPageIDInMainFrameProcess());
+    RefPtr process = internals().processForTextAnimationID.get(uuid);
+    if (!process) {
+        completionHandler();
+        return;
+    }
+
+    auto pageID = webPageIDInProcess(*process);
+    if (!hasWebPageInProcess(*process, pageID)) {
+        completionHandler();
+        return;
+    }
+
+    process->sendWithAsyncReply(Messages::WebPage::UpdateUnderlyingTextVisibilityForTextAnimationID(uuid, visible), WTF::move(completionHandler), pageID);
 }
 
 void WebPageProxy::didEndPartialIntelligenceTextAnimationImpl()
@@ -1983,12 +2022,28 @@ void WebPageProxy::intelligenceTextAnimationsDidComplete()
     if (!hasRunningProcess())
         return;
 
-    protect(legacyMainFrameProcess())->send(Messages::WebPage::IntelligenceTextAnimationsDidComplete(), webPageIDInMainFrameProcess());
+    RefPtr frame = m_writingToolsSessionFrame;
+    if (!frame)
+        return;
+
+    sendToProcessContainingFrame(frame->frameID(), Messages::WebPage::IntelligenceTextAnimationsDidComplete());
+
+    if (!m_isWritingToolsActive)
+        m_writingToolsSessionFrame = nullptr;
 }
 
 void WebPageProxy::removeTextAnimationForAnimationID(IPC::Connection& connection, const WTF::UUID& uuid)
 {
     MESSAGE_CHECK(uuid.isValid(), connection);
+
+    auto& processForTextAnimationID = internals().processForTextAnimationID;
+    if (processForTextAnimationID.get(uuid) != WebProcessProxy::fromConnection(connection).ptr())
+        return;
+
+    processForTextAnimationID.remove(uuid);
+
+    if (auto unanimatedRangeUUID = internals().unanimatedRangeIDForTextAnimationID.takeOptional(uuid))
+        processForTextAnimationID.remove(*unanimatedRangeUUID);
 
     if (RefPtr pageClient = this->pageClient())
         pageClient->removeTextAnimationForAnimationID(uuid);
@@ -2264,12 +2319,15 @@ void WebPageProxy::getWebArchiveForFrameTree(WebFrameProxy& rootFrame, const std
         currentFrame = currentFrame->traverseNext().frame;
     }
 
-    for (auto& [process, frameIDs] : processFrames) {
+    for (auto& [process, frameIDs] : borrow(processFrames)) {
         Ref protectedProcess = process;
         protectedProcess->sendWithAsyncReply(Messages::WebPage::GetWebArchivesForFrames(frameIDs, markupExclusionRules, mainResourceFileName), [frameIDs, callbackAggregator](auto&& result) {
-            for (auto& frameID : result.keys()) {
-                if (!frameIDs.contains(frameID))
-                    return;
+            {
+                Borrow borrowedResult { result };
+                for (auto& frameID : borrowedResult.keys()) {
+                    if (!frameIDs.contains(frameID))
+                        return;
+                }
             }
 
             callbackAggregator->addResult(WTF::move(result));
@@ -2362,7 +2420,7 @@ void WebPageProxy::getAttributedStringsForRemoteFrames(IPC::Connection& connecti
 
         void addResult(HashMap<FrameIdentifier, AttributedString>&& result)
         {
-            for (auto&& [frameIdentifier, attributedString] : WTF::move(result))
+            for (auto&& [frameIdentifier, attributedString] : borrow(result))
                 m_result.set(frameIdentifier, WTF::move(attributedString));
         }
 
@@ -2377,7 +2435,7 @@ void WebPageProxy::getAttributedStringsForRemoteFrames(IPC::Connection& connecti
     };
 
     Ref aggregator = AttributedStringMapCallbackAggregator::create(WTF::move(completionHandler));
-    for (auto& [process, frameIDs] : processFrames) {
+    for (auto& [process, frameIDs] : borrow(processFrames)) {
         Ref protectedProcess = process;
         protectedProcess->sendWithAsyncReply(Messages::WebPage::GetContentsAsAttributedStringForFrames(frameIDs), [frameIDs, aggregator](auto&& result) {
             if (result.size() <= frameIDs.size())
@@ -2571,6 +2629,13 @@ void WebPageProxy::updateSelectionWithTouches(WebCore::IntPoint point, Selection
 
     RefPtr focusedFrame = focusedOrMainFrame();
     sendWithAsyncReplyToProcessContainingFrame(focusedFrame ? std::optional(focusedFrame->frameID()) : std::nullopt, Messages::WebPage::UpdateSelectionWithTouches(point, touches, baseIsStart), Messages::WebPage::UpdateSelectionWithTouches::Reply { WTF::move(callback) });
+}
+
+void WebPageProxy::updateSelectionWithTouch(WebCore::IntPoint point, SelectionTouch touch, bool baseIsStart, CompletionHandler<void(bool)>&& completionHandler)
+{
+    updateSelectionWithTouches(point, touch, baseIsStart, [completionHandler = WTF::move(completionHandler)](const WebCore::IntPoint&, SelectionTouch, OptionSet<SelectionFlags> flags) mutable {
+        completionHandler(flags.contains(SelectionFlags::SelectionFlipped));
+    });
 }
 
 void WebPageProxy::selectTextWithGranularityAtPoint(std::optional<WebCore::FrameIdentifier> frameID, WebCore::IntPoint point, WebCore::TextGranularity granularity, bool isInteractingWithFocusedElement, CompletionHandler<void(bool preventedByPage)>&& callbackFunction)

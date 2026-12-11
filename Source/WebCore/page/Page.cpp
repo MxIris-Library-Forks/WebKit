@@ -1228,6 +1228,23 @@ void Page::setNeedsRecalcStyleInAllFrames()
     forEachDocument([] (Document& document) {
         document.styleScope().didChangeStyleSheetEnvironment();
     });
+    // Settings use this to invalidate, so make sure the render tree gets their new values.
+    updateRenderViewStateInAllFrames();
+}
+
+void Page::updateRenderViewStateInAllFrames()
+{
+    forEachDocument([](Document& document) {
+        document.updateRenderViewState();
+    });
+
+    // A provisional frame isn't in the frame tree until it commits, but as a root frame it is laid out before that.
+    for (auto& rootFrame : m_rootFrames) {
+        if (!rootFrame->frameBeingReplaced())
+            continue;
+        if (RefPtr document = rootFrame->document())
+            document->updateRenderViewState();
+    }
 }
 
 void Page::refreshPlugins(bool reload)
@@ -1917,6 +1934,9 @@ void Page::setDelegatesScaling(bool delegatesScaling)
         return;
 
     m_delegatesScaling = delegatesScaling;
+
+    // Document::pixelSnappingScaleFactor() depends on this.
+    updateRenderViewStateInAllFrames();
 
     // This is set at didCommitLoad, by which point the layers may already exist, so re-evaluate which one
     // carries the page scale and force a compositing update.
@@ -5662,7 +5682,7 @@ ModelPlayerProvider& Page::modelPlayerProvider()
     return m_modelPlayerProvider.get();
 }
 
-void Page::setupForRemoteWorker(const URL& scriptURL, const SecurityOriginData& topOrigin, const String& referrerPolicy, OptionSet<AdvancedPrivacyProtections> advancedPrivacyProtections, std::optional<bool> globalPrivacyControlEnabled)
+void Page::setupForRemoteWorker(const URL& scriptURL, const SecurityOriginData& topOrigin, const String& referrerPolicy, IPAddressSpace ipAddressSpace, OptionSet<AdvancedPrivacyProtections> advancedPrivacyProtections, std::optional<bool> globalPrivacyControlEnabled)
 {
     RefPtr localMainFrame = this->localMainFrame();
     if (!localMainFrame)
@@ -5687,6 +5707,8 @@ void Page::setupForRemoteWorker(const URL& scriptURL, const SecurityOriginData& 
 
     if (auto policy = parseReferrerPolicy(referrerPolicy, ReferrerPolicySource::HTTPHeader))
         document->setReferrerPolicy(*policy);
+
+    document->setIPAddressSpace(ipAddressSpace);
 
     // Mark the synthetic document's load event as finished so that the
     // CachedResourceLoader's m_validatedURLs optimization (which avoids
@@ -6249,6 +6271,11 @@ std::optional<SimpleRange> Page::contextRangeForActiveWritingToolsSession() cons
     return m_writingToolsController->activeSessionRange();
 }
 
+RefPtr<Document> Page::documentForActiveWritingToolsSession() const
+{
+    return m_writingToolsController->document();
+}
+
 void Page::intelligenceTextAnimationsDidComplete()
 {
     m_writingToolsController->intelligenceTextAnimationsDidComplete();
@@ -6338,6 +6365,17 @@ bool Page::requiresScriptTrackingPrivacyProtections(const URL& scriptURL) const
         return false;
 
     return chrome().client().requiresScriptTrackingPrivacyProtections(scriptURL, protect(mainFrameOrigin()));
+}
+
+bool Page::requiresScriptTrackingPrivacyProtections(const Vector<String>& cnameChain) const
+{
+    if (cnameChain.isEmpty())
+        return false;
+
+    if (!advancedPrivacyProtections().contains(AdvancedPrivacyProtections::ScriptTrackingPrivacy))
+        return false;
+
+    return chrome().client().requiresScriptTrackingPrivacyProtections(cnameChain, protect(mainFrameOrigin()));
 }
 
 void Page::applyWindowFeatures(const WindowFeatures& features)

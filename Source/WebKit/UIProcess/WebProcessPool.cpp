@@ -364,7 +364,7 @@ WebProcessPool::WebProcessPool(API::ProcessPoolConfiguration& configuration)
                         domainSet.add(RegistrableDomain::uncheckedCreateFromRegistrableDomainString(page.string()));
                     continue;
                 }
-                for (auto&& domain : entry.quirkDomains.keys())
+                for (auto&& domain : borrow(entry.quirkDomains).keys())
                     domainSet.add(domain);
             }
             protectedThis->sendToAllProcesses(Messages::WebProcess::UpdateDomainsWithStorageAccessQuirks(domainSet));
@@ -393,7 +393,7 @@ WebProcessPool::~WebProcessPool()
 
     m_messageReceiverMap.invalidate();
 
-    for (auto& supplement : m_supplements.values()) {
+    for (auto& supplement : borrow(m_supplements).values()) {
         supplement->processPoolDestroyed();
         supplement->clearProcessPool();
     }
@@ -730,9 +730,9 @@ void WebProcessPool::establishRemoteWorkerContextConnectionToNetworkProcess(Remo
         static NeverDestroyed<Ref<WebProcessPool>> remoteWorkerProcessPool(WebProcessPool::create(API::ProcessPoolConfiguration::create().get()));
 
     RefPtr requestingProcess = requestingProcessIdentifier ? WebProcessProxy::processForIdentifier(*requestingProcessIdentifier) : nullptr;
-    auto lockdownMode = requestingProcess ? requestingProcess->lockdownMode() : (lockdownModeEnabledBySystem() ? WebProcessProxy::LockdownMode::Enabled : WebProcessProxy::LockdownMode::Disabled);
     auto crossOriginMode = isCompatibleWithCrossOriginIsolation(workerCrossOriginEmbedderPolicy) ? CrossOriginMode::Isolated : CrossOriginMode::Shared;
     Ref processPool = requestingProcess ? requestingProcess->processPool() : processPools()[0].get();
+    auto lockdownMode = requestingProcess ? requestingProcess->lockdownMode() : ((protect(processPool->defaultPageGroup().preferences())->forceLockdownMode() || lockdownModeEnabledBySystem()) ? WebProcessProxy::LockdownMode::Enabled : WebProcessProxy::LockdownMode::Disabled);
     auto enhancedSecurity = requestingProcess ? requestingProcess->enhancedSecurity() : defaultEnhancedSecurity(processPool, lockdownMode, protect(processPool->defaultPageGroup().preferences()));
 
     struct WebPreferencesStoreRef {
@@ -1184,7 +1184,7 @@ void WebProcessPool::initializeNewWebProcess(WebProcessProxy& process, WebsiteDa
     registerHighDynamicRangeChangeCallback();
 }
 
-void WebProcessPool::prewarmProcess(WebsiteDataStore* websiteDataStore)
+void WebProcessPool::prewarmProcess(WebsiteDataStore* websiteDataStore, std::optional<WebProcessProxy::LockdownMode> requestedLockdownMode)
 {
 #if PLATFORM(GTK) || PLATFORM(WPE)
     // Bubblewrap/flatpak can only expose the WebsiteDataStore directories at launch, so
@@ -1203,6 +1203,17 @@ void WebProcessPool::prewarmProcess(WebsiteDataStore* websiteDataStore)
     websiteDataStore = nullptr;
 #endif
 
+    auto lockdownMode = requestedLockdownMode.value_or(lockdownModeEnabledBySystem() ? WebProcessProxy::LockdownMode::Enabled : WebProcessProxy::LockdownMode::Disabled);
+
+    // When the Lockdown Mode setting changes, we may have prewarmed processes that the requester cannot use. This
+    // could happen when the setting changes or when a page's ForceLockdownMode preference is enabled. Clear unusable
+    // prewarmed processes if this occurs.
+    for (WeakPtr maybePrewarmedProcess : copyToVector(m_prewarmedProcesses)) {
+        RefPtr prewarmedProcess = maybePrewarmedProcess;
+        if (prewarmedProcess && prewarmedProcess->lockdownMode() != lockdownMode && !prewarmedProcess->isLaunching())
+            prewarmedProcess->shutDown();
+    }
+
     if (m_prewarmedProcesses.computeSize() >= prewarmedProcessCountLimit())
         return;
 
@@ -1211,11 +1222,28 @@ void WebProcessPool::prewarmProcess(WebsiteDataStore* websiteDataStore)
         return;
     }
 
-    WEBPROCESSPOOL_RELEASE_LOG(PerformanceLogging, "prewarmProcess: Prewarming a WebProcess for performance");
-
-    auto lockdownMode = lockdownModeEnabledBySystem() ? WebProcessProxy::LockdownMode::Enabled : WebProcessProxy::LockdownMode::Disabled;
     auto enhancedSecurity = defaultEnhancedSecurity(*this, lockdownMode, protect(m_defaultPageGroup->preferences()));
+    if (shouldPrewarmEnhancedSecurityProcessForSharedProcess(lockdownMode, enhancedSecurity))
+        enhancedSecurity = EnhancedSecurity::EnabledPolicy;
+
+    WEBPROCESSPOOL_RELEASE_LOG(PerformanceLogging, "prewarmProcess: Prewarming a WebProcess for performance (enhancedSecurity=%d)", isEnhancedSecurityEnabledForState(enhancedSecurity));
     createNewWebProcess(websiteDataStore, lockdownMode, enhancedSecurity, WebProcessProxy::EnableWebAssemblyDebugger::No, WebProcessProxy::IsPrewarmed::Yes);
+}
+
+bool WebProcessPool::shouldPrewarmEnhancedSecurityProcessForSharedProcess(WebProcessProxy::LockdownMode lockdownMode, EnhancedSecurity enhancedSecurity)
+{
+    if (!m_hasUsedSharedProcessEnhancedSecurity || lockdownMode == WebProcessProxy::LockdownMode::Enabled || isEnhancedSecurityEnabledForState(enhancedSecurity))
+        return false;
+
+    bool hasStandardProcess = false;
+    for (Ref process : m_prewarmedProcesses) {
+        if (process->wasTerminated() || process->lockdownMode() == WebProcessProxy::LockdownMode::Enabled)
+            continue;
+        if (isEnhancedSecurityEnabledForState(process->enhancedSecurity()))
+            return false;
+        hasStandardProcess = true;
+    }
+    return hasStandardProcess;
 }
 
 void WebProcessPool::enableProcessTermination()
@@ -1297,9 +1325,9 @@ void WebProcessPool::processDidFinishLaunching(WebProcessProxy& process)
         static Seconds prewarmedLaunchInterval = 0_s;
 #endif
         RefPtr websiteDataStore = process.hasWebsiteDataStore() ? process.websiteDataStore() : nullptr;
-        WorkQueue::mainSingleton().dispatchAfter(prewarmedLaunchInterval, [weakThis = WeakPtr { *this }, websiteDataStore = WTF::move(websiteDataStore)] mutable {
+        WorkQueue::mainSingleton().dispatchAfter(prewarmedLaunchInterval, [weakThis = WeakPtr { *this }, websiteDataStore = WTF::move(websiteDataStore), lockdownMode = process.lockdownMode()] mutable {
             if (RefPtr protectedThis = weakThis.get())
-                protectedThis->didReachGoodTimeToPrewarm(websiteDataStore.get());
+                protectedThis->didReachGoodTimeToPrewarm(websiteDataStore.get(), lockdownMode);
         });
     }
 }
@@ -1624,6 +1652,9 @@ Ref<WebPageProxy> WebProcessPool::createWebPage(PageClient& pageClient, Ref<API:
     if (!pageConfiguration->pageGroup())
         pageConfiguration->setPageGroup(m_defaultPageGroup.copyRef());
 
+    if (protect(pageConfiguration->preferences())->enhancedSecurityBaselineJITEnabled())
+        m_enhancedSecurityUsesBaselineJIT = true;
+
     RefPtr<WebProcessProxy> process;
     auto lockdownMode = pageConfiguration->lockdownModeEnabled() ? WebProcessProxy::LockdownMode::Enabled : WebProcessProxy::LockdownMode::Disabled;
 
@@ -1800,7 +1831,7 @@ void WebProcessPool::postMessageToInjectedBundle(const String& messageName, API:
     }
 }
 
-void WebProcessPool::didReachGoodTimeToPrewarm(WebsiteDataStore* websiteDataStore)
+void WebProcessPool::didReachGoodTimeToPrewarm(WebsiteDataStore* websiteDataStore, WebProcessProxy::LockdownMode lockdownMode)
 {
     if (!configuration().isAutomaticProcessWarmingEnabled() || !configuration().processSwapsOnNavigation() || usesSingleWebProcess())
         return;
@@ -1810,7 +1841,7 @@ void WebProcessPool::didReachGoodTimeToPrewarm(WebsiteDataStore* websiteDataStor
         return;
     }
 
-    prewarmProcess(websiteDataStore);
+    prewarmProcess(websiteDataStore, lockdownMode);
 }
 
 void WebProcessPool::populateVisitedLinks()
@@ -2453,12 +2484,10 @@ bool WebProcessPool::isServiceWorkerPageID(WebPageProxyIdentifier pageID) const
 void WebProcessPool::addProcessToOriginCacheSet(WebProcessProxy& process, const URL& url)
 {
     auto registrableDomain = WebCore::RegistrableDomain { url };
-    auto result = m_swappedProcessesPerRegistrableDomain.add(registrableDomain, process);
-    if (!result.isNewEntry)
-        result.iterator->value = process;
+    bool isNewEntry = m_swappedProcessesPerRegistrableDomain.set(registrableDomain, process).isNewEntry;
 
     LOG_WITH_STREAM(ProcessSwapping, stream << "(ProcessSwapping) Registrable domain "_s << registrableDomain.string() << " just saved a cached process with pid "_s << process.processID());
-    if (!result.isNewEntry)
+    if (!isNewEntry)
         LOG(ProcessSwapping, "(ProcessSwapping) Note: It already had one saved");
 }
 
@@ -2528,6 +2557,9 @@ void WebProcessPool::processForNavigation(WebPageProxy& page, WebFrameProxy& fra
         }
         m_webProcessCache->updateCapacity(*this);
     }
+
+    if (!m_hasUsedSharedProcessEnhancedSecurity && BrowsingContextGroup::shouldUseEnhancedSecurityForSharedProcess(protect(page.preferences()), lockdownMode))
+        m_hasUsedSharedProcessEnhancedSecurity = true;
 
     bool isMainFrameNavigation = frame.isMainFrame();
     Ref sourceProcess = frame.process();
@@ -2999,7 +3031,8 @@ void WebProcessPool::didCollectPrewarmInformation(const WebCore::RegistrableDoma
 
 void WebProcessPool::tryPrewarmWithDomainInformation(WebProcessProxy& process, const RegistrableDomain& registrableDomain)
 {
-    auto* prewarmInformation = m_prewarmInformationPerRegistrableDomain.get(registrableDomain);
+    Borrow prewarmInformationPerRegistrableDomain { m_prewarmInformationPerRegistrableDomain };
+    auto* prewarmInformation = prewarmInformationPerRegistrableDomain->get(registrableDomain);
     if (!prewarmInformation)
         return;
     process.send(Messages::WebProcess::PrewarmWithDomainInformation(*prewarmInformation), 0);
@@ -3023,7 +3056,7 @@ void WebProcessPool::setDomainsWithCrossPageStorageAccess(HashMap<TopFrameDomain
     for (Ref process : borrow(this->processes()).get())
         process->sendWithAsyncReply(Messages::WebProcess::SetDomainsWithCrossPageStorageAccess(domains), [callbackAggregator] { });
 
-    for (auto& topDomain : domains.keys())
+    for (auto& topDomain : borrow(domains).keys())
         m_domainsWithCrossPageStorageAccessQuirk.set(topDomain, domains.get(topDomain));
 }
 
@@ -3220,6 +3253,9 @@ bool WebProcessPool::shouldEnableEnhancedSecurityByDefault(const WebPreferences&
     return preferences.enhancedSecurityEnabledByDefault();
 }
 void WebProcessPool::setHasEnhancedSecurityDefaultOptOutEntitlementForTesting(std::optional<bool>)
+{
+}
+void WebProcessPool::setIsSystemApplicationForTesting(bool)
 {
 }
 #endif

@@ -157,6 +157,9 @@ public:
     Path pathForStrokeCenterline(float deviceScaleFactor) const;
 
     Path pathForOuterShape(float deviceScaleFactor) const;
+    // The bounds of the outer shape, expanded outwards by `distance` with the same miter joins as offsetting it. Only for a border-shape.
+    // This is cheaper than the bounds of pathForOuterShape() expanded, because it doesn't need path boolean operations.
+    FloatRect outerShapeBoundsExpandedBy(float distance, float deviceScaleFactor) const;
     // The outer shape, expanded by `bleed`. This is used when the outer edge is going to be clipped to the outer shape, so that antialiasing
     // of the clip is the only thing that produces a partially covered edge.
     Path pathForOuterShapeExpandedForBleed(float bleed, float deviceScaleFactor) const;
@@ -200,17 +203,22 @@ private:
     LayoutRoundedRect m_borderRect;
     LayoutRoundedRect m_innerEdgeRect;
     RectEdges<LayoutUnit> m_borderWidths;
+    // Only set when border-shape is not none; used to resolve the margin-box and content-box geometry boxes.
+    RectEdges<LayoutUnit> m_margins;
+    RectEdges<LayoutUnit> m_padding;
     RectCorners<float> m_cornerCurvatures { 1.0f, 1.0f, 1.0f, 1.0f };
 
     std::optional<LayoutRoundedRect> m_offsetReferenceRect;
 
-    void applyBorderShapeStyle(const Style::ComputedStyle&);
+    void applyBorderShapeStyle(const UsedStyle&);
     // The geometry which a border-shape's paths are resolved against. These are the border box, padding box and border widths of the
     // element, which for an offset shape differ from the shape's own rects.
     struct BorderShapeReference {
         LayoutRect borderRect;
         LayoutRect paddingRect;
         RectEdges<LayoutUnit> borderWidths;
+        RectEdges<LayoutUnit> margins;
+        RectEdges<LayoutUnit> padding;
     };
     // How the edges of an offset border-shape are derived from the outer edge of the border-shape.
     struct OffsetFromBorderShape {

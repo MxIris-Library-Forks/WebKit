@@ -2403,6 +2403,18 @@ ExceptionOr<Ref<DOMRectList>> Internals::inspectorHighlightRects()
     return DOMRectList::create(highlight.quads);
 }
 
+ExceptionOr<Ref<DOMRectList>> Internals::inspectorFrameHighlightRects()
+{
+    RefPtr document { contextDocument() };
+    RefPtr frame = document ? document->frame() : nullptr;
+    if (!frame)
+        return Exception { ExceptionCode::InvalidAccessError };
+
+    InspectorOverlay::Highlight highlight;
+    protect(frame->inspectorController())->getHighlight(highlight, InspectorOverlay::CoordinateSystem::Document);
+    return DOMRectList::create(highlight.quads);
+}
+
 ExceptionOr<unsigned> Internals::inspectorPaintRectCount()
 {
     RefPtr document = contextDocument();
@@ -6376,6 +6388,15 @@ ExceptionOr<unsigned> Internals::mediaSessionStatusUpdateCount() const
         return Exception { ExceptionCode::InvalidAccessError };
 
     return manager->sessionStatusUpdateCountForTesting();
+}
+
+ExceptionOr<unsigned> Internals::activeMediaElementPageSearchCount() const
+{
+    RefPtr manager = sessionManager();
+    if (!manager)
+        return Exception { ExceptionCode::InvalidAccessError };
+
+    return manager->pageSearchCountForTesting();
 }
 
 

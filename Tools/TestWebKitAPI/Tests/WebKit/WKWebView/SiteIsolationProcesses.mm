@@ -838,6 +838,31 @@ TEST(SiteIsolation, ProcessReuse)
     EXPECT_EQ(countWebPages(webView), 2u);
 }
 
+TEST(SiteIsolation, ClosePageFromPresentationUpdateCompletedByIframeCommit)
+{
+    HTTPServer server({
+        { "/example"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "hi"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr<TestWKWebView> webView;
+    RetainPtr<TestNavigationDelegate> navigationDelegate;
+    std::tie(webView, navigationDelegate) = siteIsolatedViewAndDelegate(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/example"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    [webView waitForNextPresentationUpdate];
+
+    // Keep the iframe's process busy so that its commit is the one that completes the presentation update.
+    [webView evaluateJavaScript:@"const start = Date.now(); while (Date.now() - start < 500) { }" inFrame:[webView firstChildFrame] completionHandler:nil];
+
+    __block bool closed = false;
+    [webView _doAfterNextPresentationUpdate:^{
+        [webView _close];
+        closed = true;
+    }];
+    Util::run(&closed);
+}
+
 TEST(SiteIsolation, ProcessTerminationReason)
 {
     HTTPServer server({
@@ -2743,6 +2768,47 @@ TEST(SiteIsolation, CrashDuringBackForwardCacheRestoreDropsCachedChildren)
         return !processStillRunning(iframeProcess);
     }));
     EXPECT_EQ([[webView configuration].processPool _processCacheSize], 0u);
+}
+
+static void checkGoBackAfterMainFrameProcessIsTerminatedByClient(NSString *firstURL, NSString *secondURL)
+{
+    HTTPServer server({
+        { "/first"_s, { "<!DOCTYPE html>first"_s } },
+        { "/second"_s, { "<!DOCTYPE html>second"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+    auto [webView, navigationDelegate] = siteIsolatedViewWithProcessCache(server);
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:firstURL]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:secondURL]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_WK_STREQ([webView URL].absoluteString, secondURL);
+
+    // The termination is reported synchronously, so the handler has to be in place before the process is killed.
+    __block bool didTerminate = false;
+    __block _WKProcessTerminationReason terminationReason = _WKProcessTerminationReasonCrash;
+    navigationDelegate.get().webContentProcessDidTerminate = ^(WKWebView *, _WKProcessTerminationReason reason) {
+        terminationReason = reason;
+        didTerminate = true;
+    };
+    [webView _killWebContentProcessAndResetState];
+    Util::run(&didTerminate);
+    EXPECT_EQ(terminationReason, _WKProcessTerminationReasonRequestedByClient);
+
+    [webView goBack];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_WK_STREQ([webView URL].absoluteString, firstURL);
+    EXPECT_WK_STREQ([webView objectByEvaluatingJavaScript:@"document.body.textContent"], "first");
+}
+
+TEST(SiteIsolation, GoBackSameSiteAfterMainFrameProcessIsTerminatedByClient)
+{
+    checkGoBackAfterMainFrameProcessIsTerminatedByClient(@"https://example.com/first", @"https://example.com/second");
+}
+
+TEST(SiteIsolation, GoBackCrossSiteAfterMainFrameProcessIsTerminatedByClient)
+{
+    checkGoBackAfterMainFrameProcessIsTerminatedByClient(@"https://example.com/first", @"https://webkit.org/second");
 }
 
 TEST(SiteIsolation, SharedProcessShutsDownWhenLastRemoteFrameIsRemoved)

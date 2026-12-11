@@ -1,7 +1,6 @@
 set(_webkit_c_api_headers
     Shared/API/c/WKArray.h
     Shared/API/c/WKBase.h
-    Shared/API/c/WKCertificateInfo.h
     Shared/API/c/WKContextMenuItem.h
     Shared/API/c/WKContextMenuItemTypes.h
     Shared/API/c/WKData.h
@@ -67,7 +66,6 @@ set(_webkit_c_api_headers
     UIProcess/API/C/WKNativeEvent.h
     UIProcess/API/C/WKNavigationActionRef.h
     UIProcess/API/C/WKNavigationDataRef.h
-    UIProcess/API/C/WKNavigationRef.h
     UIProcess/API/C/WKNavigationResponseRef.h
     UIProcess/API/C/WKNotification.h
     UIProcess/API/C/WKNotificationManager.h
@@ -112,7 +110,6 @@ set(_webkit_c_api_headers
     UIProcess/API/C/WKWebsiteDataStoreConfigurationRef.h
     UIProcess/API/C/WKWebsiteDataStoreRef.h
     UIProcess/API/C/WKWebsitePolicies.h
-    UIProcess/API/C/WKWindowFeaturesRef.h
     UIProcess/API/C/WebKit2_C.h
 
     UIProcess/API/cpp/WKCast.h
@@ -257,8 +254,6 @@ list(APPEND WebKit_PRIVATE_FRAMEWORK_HEADERS
     Shared/API/c/WKActionMenuItemTypes.h
     Shared/API/c/WKActionMenuTypes.h
     Shared/API/c/WKImmediateActionTypes.h
-    Shared/API/c/WKRenderLayer.h
-    Shared/API/c/WKRenderObject.h
     Shared/API/c/WKUserContentURLPattern.h
 
     Shared/API/c/cf/WKErrorCF.h
@@ -277,7 +272,6 @@ list(APPEND WebKit_PRIVATE_FRAMEWORK_HEADERS
 
     UIProcess/_WKWebViewPrintFormatter.h
 
-    UIProcess/API/C/WKContextMenuListener.h
     UIProcess/API/C/WKKeyValueStorageManager.h
 
     UIProcess/API/C/cg/WKIconDatabaseCG.h
@@ -286,8 +280,6 @@ list(APPEND WebKit_PRIVATE_FRAMEWORK_HEADERS
     UIProcess/API/C/cocoa/WKFrameMac.h
     UIProcess/API/C/cocoa/WKNotificationPrivateMac.h
     UIProcess/API/C/cocoa/WKPagePrivateMac.h
-    UIProcess/API/C/cocoa/WKProtectionSpaceNS.h
-    UIProcess/API/C/cocoa/WKWebsiteDataStoreRefPrivateMac.h
     UIProcess/API/C/mac/WKInspectorPrivateMac.h
 
     UIProcess/API/Cocoa/NSAttributedStringPrivate.h

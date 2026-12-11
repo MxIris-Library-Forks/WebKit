@@ -28,6 +28,7 @@
 
 #include "AXObjectCache.h"
 #include "AnchorPositionEvaluator.h"
+#include "AnimationTriggersController.h"
 #include "CSSFontSelector.h"
 #include "CSSPositionTryRule.h"
 #include "CSSSerializationContext.h"
@@ -935,9 +936,17 @@ ElementUpdate TreeResolver::createAnimatedElementUpdate(ResolvedStyle&& resolved
         if ((oldStyle && !oldStyle->viewTimelines().isInitial()) || !resolvedStyle.style->viewTimelines().isInitial())
             styleable.updateCSSViewTimelines(oldStyle, protect(*resolvedStyle.style));
 
+        if ((oldStyle && !oldStyle->timelineTriggers().isInitial()) || !resolvedStyle.style->timelineTriggers().isInitial())
+            styleable.updateCSSTimelineTriggers(oldStyle, *resolvedStyle.style);
+
         if ((oldStyle && oldStyle->timelineScope().type != NameScope::Type::None) || resolvedStyle.style->timelineScope().type != NameScope::Type::None) {
             CheckedRef styleOriginatedTimelinesController = protect(element->document())->ensureStyleOriginatedTimelinesController();
             styleOriginatedTimelinesController->updateNamedTimelineMapForTimelineScope(resolvedStyle.style->timelineScope(), styleable);
+        }
+
+        if ((oldStyle && oldStyle->triggerScope().type != NameScope::Type::None) || resolvedStyle.style->triggerScope().type != NameScope::Type::None) {
+            CheckedRef animationTriggersController = protect(element->document())->ensureAnimationTriggersController();
+            animationTriggersController->updateNamedTimelineMapForTriggerScope(resolvedStyle.style->triggerScope(), styleable);
         }
     };
 
@@ -1629,7 +1638,12 @@ std::unique_ptr<Update> TreeResolver::resolve()
     RefPtr documentElement = m_document->documentElement();
     if (!documentElement) {
         m_document->styleScope().resolver();
-        return nullptr;
+        if (!m_update)
+            return nullptr;
+        // Keep the document root so the render tree update still transfers the document-level state to RenderView.
+        auto update = makeUnique<Update>(m_document);
+        update->addRenderViewStateUpdate();
+        return update;
     }
 
     if (didInterleavedLayout)

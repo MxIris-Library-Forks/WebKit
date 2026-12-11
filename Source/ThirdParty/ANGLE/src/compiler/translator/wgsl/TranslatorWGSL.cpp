@@ -7,6 +7,8 @@
 #include "compiler/translator/wgsl/TranslatorWGSL.h"
 #include "common/unsafe_buffers.h"
 
+#include <algorithm>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <string_view>
@@ -33,6 +35,7 @@
 #include "compiler/translator/tree_ops/RewriteArrayOfArrayOfOpaqueUniforms.h"
 #include "compiler/translator/tree_ops/RewriteStructSamplers.h"
 #include "compiler/translator/tree_ops/SeparateDeclarations.h"
+#include "compiler/translator/tree_ops/glsl/apple/RewriteRowMajorMatrices.h"
 #include "compiler/translator/tree_ops/wgsl/EmulateMutableFunctionParams.h"
 #include "compiler/translator/tree_ops/wgsl/PullExpressionsIntoFunctions.h"
 #include "compiler/translator/tree_ops/wgsl/RewriteMixedTypeMathExprs.h"
@@ -202,6 +205,10 @@ class OutputWGSLTraverser : public TIntermTraverser
     // support, if any, in which case the output is incomplete.
     const TString &unhandledConstruct() const { return mUnhandledConstruct; }
 
+    // The helper functions of the constructors that reference an argument more than once, which
+    // are module-scope declarations.
+    const TInfoSinkBase &constructorHelpers() const { return mConstructorHelpers; }
+
   protected:
     void visitSymbol(TIntermSymbol *node) override;
     void visitConstantUnion(TIntermConstantUnion *node) override;
@@ -272,6 +279,10 @@ class OutputWGSLTraverser : public TIntermTraverser
     void emitTextureBuiltin(const TOperator op,
                             const TIntermSequence &args,
                             const TFunction &function);
+    void emitConstructor(const TType &type, const TIntermSequence &args);
+
+    TInfoSinkBase mConstructorHelpers;
+    int mConstructorHelperCount = 0;
 
     bool emitForLoop(TIntermLoop *);
     bool emitWhileLoop(TIntermLoop *);
@@ -1210,6 +1221,30 @@ void OutputWGSLTraverser::emitArrayIndex(TIntermTyped &leftNode, TIntermTyped &r
 {
     TType leftType = leftNode.getType();
 
+    // Each element of an array of uniform blocks is a WGSL variable of its own, named
+    // <name>__<index> (see OutputUniformBlocksAndSamplers()). ESSL 3.00 section 4.3.7 allows only
+    // constant integral expressions as their indices.
+    if (TIntermSymbol *blockArray = leftNode.getAsSymbolNode())
+    {
+        const TStructure *structure = leftType.getStruct();
+        if (leftType.getQualifier() == EvqBuffer && leftType.isArray() && structure &&
+            structure->isImplementingInterfaceBlock())
+        {
+            const TIntermConstantUnion *indexNode = rightNode.getAsConstantUnion();
+            if (!indexNode)
+            {
+                markUnhandled("dynamically indexed array of uniform blocks");
+                return;
+            }
+            const TConstantUnion &index = *indexNode->getConstantValue();
+            WriteNameOf(mSink, blockArray->variable(), kUserVariableNamePrefix);
+            mSink << kSamplerArrayElementSeparator
+                  << (index.getType() == EbtUInt ? index.getUConst()
+                                                 : static_cast<unsigned int>(index.getIConst()));
+            return;
+        }
+    }
+
     // Some arrays within the uniform address space have their element types wrapped in a struct
     // when generating WGSL, so this unwraps the element (as an optimization of converting the
     // entire array back to the unwrapped type).
@@ -1774,6 +1809,8 @@ void OutputWGSLTraverser::emitTextureBuiltin(const TOperator op,
     size_t lodIndex    = 0;
     size_t offsetIndex = 0;
     size_t pIndex      = 0;
+    // The offset of texelFetchOffset(), which is added to the coordinates.
+    size_t texelOffsetIndex = 0;
 
     size_t dpdxIndex = 0;
     size_t dpdyIndex = 0;
@@ -1931,24 +1968,53 @@ void OutputWGSLTraverser::emitTextureBuiltin(const TOperator op,
     {
         case EOpTextureSize:
         {
-            lodIndex = 1;
+            // ESSL 3.00 section 8.8 and the OpenGL ES 3.0 specification, section 2.12.9.3:
+            // textureSize() returns the size of the level base + lod of the texture as an ivecN,
+            // with the number of layers last for the array textures.
+            // WGSL textureDimensions() returns the size of the level lod of the texture view as a
+            // u32 or vecN<u32>, without the layers, which textureNumLayers() returns. The backend
+            // binds the views that start at the base level of the texture.
             ASSERT(args.size() == 2);
-
-            wgslFunctionName = ImmutableString("textureDimensions");
             setWgslTextureVarName();
+            const bool isArray = IsSampler2DArray(samplerType);
+            emitType(function.getReturnType());
+            mSink << "(";
+            if (isArray)
+            {
+                mSink << "vec2<i32>(";
+            }
+            mSink << "textureDimensions(" << wgslTextureVarName << ", ";
+            args[1]->traverse(this);
+            mSink << ")";
+            if (isArray)
+            {
+                mSink << "), i32(textureNumLayers(" << wgslTextureVarName << "))";
+            }
+            mSink << ")";
+            return;
         }
-        break;
 
         case EOpTexelFetchOffset:
         case EOpTexelFetch:
         {
+            // ESSL 3.00 section 8.8: texelFetch() takes the array layer from the last component of
+            // P for the array forms, and texelFetchOffset() adds the offset to the texel
+            // coordinates, but not to the layer, as textureOffset() does. WGSL textureLoad() takes
+            // the array layer as an argument of its own, and has no offset argument
+            // (https://www.w3.org/TR/WGSL/#textureload).
             pIndex   = 1;
             lodIndex = 2;
             if (args.size() == 4)
             {
-                offsetIndex = 3;
+                texelOffsetIndex = 3;
             }
             ASSERT(args.size() == 3 || args.size() == 4);
+
+            if (IsSampler2DArray(samplerType))
+            {
+                coordsSwizzle = ImmutableString(k2DCoordsSwizzle.data(), k2DCoordsSwizzle.size());
+                arrayIndexSwizzle = ImmutableString(".z");
+            }
 
             wgslFunctionName = ImmutableString("textureLoad");
             setWgslTextureVarName();
@@ -2194,13 +2260,35 @@ void OutputWGSLTraverser::emitTextureBuiltin(const TOperator op,
         traversePArg();
         mSink << coordsSwizzle;
         outputProjectionDivisionIfNecessary();
+        if (texelOffsetIndex != 0)
+        {
+            mSink << " + (";
+            args[texelOffsetIndex]->traverse(this);
+            mSink << ")";
+        }
     }
 
     if (!arrayIndexSwizzle.empty())
     {
         mSink << ", i32(";
-        traversePArg();
-        mSink << arrayIndexSwizzle << ")";
+        if (wgslSamplerVarName.empty())
+        {
+            // texelFetch(): the layer is already an integer.
+            traversePArg();
+            mSink << arrayIndexSwizzle;
+        }
+        else
+        {
+            // ES 3.0 section 3.8.10: the layer is max(0, min(d - 1, floor(r + 0.5))). WGSL round()
+            // rounds half to even, and i32() truncates toward zero. WGSL clamps the array index
+            // of textureSample*() too, but clamping before the conversion does not depend on how
+            // the implementation converts values outside the range of i32.
+            mSink << "clamp(floor(";
+            traversePArg();
+            mSink << arrayIndexSwizzle << " + 0.5f), 0.0f, f32(textureNumLayers("
+                  << wgslTextureVarName << ") - 1))";
+        }
+        mSink << ")";
     }
 
     if (!depthRefSwizzle.empty())
@@ -2249,6 +2337,369 @@ void OutputWGSLTraverser::emitTextureBuiltin(const TOperator op,
     mSink << ")";
 }
 
+namespace
+{
+// A run of the components of an argument of a constructor: the components [first, first + count)
+// of the column `column` of a matrix argument, or of a vector or scalar argument, whose column is
+// 0.
+struct ConstructorArgComponents
+{
+    size_t arg;
+    uint8_t column;
+    uint8_t first;
+    uint8_t count;
+};
+
+uint8_t GetColumnCount(const TType &type)
+{
+    return type.isMatrix() ? type.getCols() : 1;
+}
+
+uint8_t GetColumnSize(const TType &type)
+{
+    return type.isMatrix() ? type.getRows() : type.getNominalSize();
+}
+
+// Whether an expression is cheap and has no side effects, so that it can be evaluated more than
+// once.
+bool CanEvaluateMoreThanOnce(TIntermTyped *node)
+{
+    if (node->getAsSymbolNode() != nullptr || node->getAsConstantUnion() != nullptr)
+    {
+        return true;
+    }
+    if (TIntermSwizzle *swizzle = node->getAsSwizzleNode())
+    {
+        return CanEvaluateMoreThanOnce(swizzle->getOperand());
+    }
+    if (TIntermBinary *binary = node->getAsBinaryNode())
+    {
+        switch (binary->getOp())
+        {
+            case EOpIndexDirect:
+            case EOpIndexDirectStruct:
+            case EOpIndexDirectInterfaceBlock:
+                return CanEvaluateMoreThanOnce(binary->getLeft());
+            default:
+                return false;
+        }
+    }
+    return false;
+}
+
+const char *GetWgslScalarTypeName(TBasicType type)
+{
+    switch (type)
+    {
+        case EbtFloat:
+            return "f32";
+        case EbtInt:
+            return "i32";
+        case EbtUInt:
+            return "u32";
+        case EbtBool:
+            return "bool";
+        default:
+            UNREACHABLE();
+            return "";
+    }
+}
+}  // namespace
+
+// GLSL ES 3.00 section 5.4.2 (and GLSL ES 1.00 section 5.4.2) constructs a scalar from the first
+// component of its argument, a vector or a matrix from the components of its arguments in order,
+// each converted to the component type of the constructed type, a vector from a single scalar by
+// replicating it, and a matrix from a single scalar on the diagonal, or from a single matrix with
+// the identity for the components that the matrix doesn't have. The last argument can have more
+// components than needed. The WGSL constructors (https://www.w3.org/TR/WGSL/#value-constructor-
+// builtin-function) take components of the constructed component type only, a vector the
+// scalars and vectors of its components, or a single vector of another component type, and a
+// matrix all its scalars or all its columns, or a single matrix of the same size. This emits the
+// WGSL constructor with each run of components of an argument converted to the component type. If
+// an argument that is not cheap to evaluate is referenced more than once, the constructor is a
+// call of a helper function that takes the arguments as parameters.
+void OutputWGSLTraverser::emitConstructor(const TType &type, const TIntermSequence &args)
+{
+    const TBasicType basicType = type.getBasicType();
+    const char *scalarTypeName = GetWgslScalarTypeName(basicType);
+
+    // The runs of components of the arguments, for each vector of the result: the result, or each
+    // column of a matrix. A scalar result has a single vector of one component.
+    std::vector<std::vector<ConstructorArgComponents>> vectors;
+    // The components of the vectors of a matrix constructed from a single scalar or matrix that
+    // are not from the argument, which are 0, or 1 on the diagonal.
+    bool fillWithIdentity = false;
+
+    const TType &arg0Type = args[0]->getAsTyped()->getType();
+    const uint8_t columns = GetColumnCount(type);
+    const uint8_t rows    = type.isScalar() ? 1 : GetColumnSize(type);
+    if (!type.isMatrix() && args.size() == 1 && arg0Type.isScalar() && type.isVector())
+    {
+        // A vector from a single scalar, which is replicated.
+        vectors.push_back({{0, 0, 0, 1}});
+    }
+    else if (type.isMatrix() && args.size() == 1 && arg0Type.isMatrix() &&
+             arg0Type.getCols() == columns && arg0Type.getRows() == rows)
+    {
+        // WGSL constructs a matrix from a matrix of the same size.
+        WriteWgslType(mSink, type, {});
+        groupedTraverse(*args[0]);
+        return;
+    }
+    else if (type.isMatrix() && args.size() == 1 && (arg0Type.isScalar() || arg0Type.isMatrix()))
+    {
+        // A matrix from a single scalar, on the diagonal, or from a single matrix, with the
+        // identity for the components that the matrix doesn't have.
+        fillWithIdentity = true;
+        for (uint8_t column = 0; column < columns; ++column)
+        {
+            if (arg0Type.isScalar())
+            {
+                vectors.push_back({{0, 0, 0, 1}});
+            }
+            else if (column < arg0Type.getCols())
+            {
+                vectors.push_back({{0, column, 0, std::min<uint8_t>(rows, arg0Type.getRows())}});
+            }
+            else
+            {
+                vectors.push_back({});
+            }
+        }
+    }
+    else
+    {
+        // The components of the arguments in order, from the first.
+        size_t arg       = 0;
+        uint8_t column   = 0;
+        uint8_t consumed = 0;
+        for (uint8_t vector = 0; vector < columns; ++vector)
+        {
+            vectors.emplace_back();
+            uint8_t needed = rows;
+            while (needed > 0)
+            {
+                ASSERT(arg < args.size());
+                const TType &argType = args[arg]->getAsTyped()->getType();
+                const uint8_t size   = GetColumnSize(argType);
+                const uint8_t count  = std::min<uint8_t>(needed, size - consumed);
+                vectors.back().push_back({arg, column, consumed, count});
+                needed -= count;
+                consumed += count;
+                if (consumed == size)
+                {
+                    consumed = 0;
+                    if (++column == GetColumnCount(argType))
+                    {
+                        column = 0;
+                        ++arg;
+                    }
+                }
+            }
+        }
+    }
+
+    // Use a helper function if an argument that is not cheap to evaluate is referenced more than
+    // once.
+    std::vector<int> references(args.size(), 0);
+    for (const std::vector<ConstructorArgComponents> &vector : vectors)
+    {
+        for (const ConstructorArgComponents &components : vector)
+        {
+            ++references[components.arg];
+        }
+    }
+    bool useHelper = false;
+    for (size_t arg = 0; arg < args.size(); ++arg)
+    {
+        useHelper =
+            useHelper || (references[arg] > 1 && !CanEvaluateMoreThanOnce(args[arg]->getAsTyped()));
+    }
+
+    auto emitVectorType = [scalarTypeName](TInfoSinkBase &out, uint8_t size) {
+        if (size == 1)
+        {
+            out << scalarTypeName;
+        }
+        else
+        {
+            out << "vec" << static_cast<int>(size) << "<" << scalarTypeName << ">";
+        }
+    };
+
+    // Emits the constructor to `out`, with `emitArg` emitting each argument, in parentheses if
+    // `grouped`.
+    auto emitConstructorTo = [&](TInfoSinkBase &out,
+                                 const std::function<void(size_t, bool)> &emitArg) {
+        // Emits the run of components of an argument, converted to the component type.
+        auto emitComponents = [&](const ConstructorArgComponents &components, bool convert) {
+            const TType &argType = args[components.arg]->getAsTyped()->getType();
+            const bool isWholeColumn =
+                components.first == 0 && components.count == GetColumnSize(argType);
+            convert = convert && argType.getBasicType() != basicType;
+            if (convert)
+            {
+                emitVectorType(out, components.count);
+                out << "(";
+            }
+            emitArg(components.arg, argType.isMatrix() || !isWholeColumn);
+            if (argType.isMatrix())
+            {
+                out << "[" << static_cast<int>(components.column) << "]";
+            }
+            if (!isWholeColumn)
+            {
+                out << ".";
+                for (uint8_t i = 0; i < components.count; ++i)
+                {
+                    out << "xyzw"[components.first + i];
+                }
+            }
+            if (convert)
+            {
+                out << ")";
+            }
+        };
+
+        // Emits a vector of the result.
+        auto emitVector = [&](const std::vector<ConstructorArgComponents> &vector,
+                              uint8_t vectorIndex, bool isResult) {
+            if (fillWithIdentity)
+            {
+                // The components of the argument, and 0, or 1 on the diagonal, for the others.
+                const uint8_t argComponents = vector.empty() ? 0 : vector[0].count;
+                if (!arg0Type.isScalar() && argComponents == rows)
+                {
+                    emitComponents(vector[0], true);
+                    return;
+                }
+                emitVectorType(out, rows);
+                out << "(";
+                for (uint8_t row = 0; row < rows; ++row)
+                {
+                    if (row != 0)
+                    {
+                        out << ", ";
+                    }
+                    if (arg0Type.isScalar() ? row == vectorIndex : row == 0 && argComponents > 0)
+                    {
+                        emitComponents(vector[0], true);
+                        if (!arg0Type.isScalar())
+                        {
+                            row += argComponents - 1;
+                        }
+                    }
+                    else
+                    {
+                        out << (row == vectorIndex && !arg0Type.isScalar() ? "1.0f" : "0.0f");
+                    }
+                }
+                out << ")";
+                return;
+            }
+            // A single run of all the components of the vector is converted by the constructor of
+            // the vector, unless it is the column of a matrix, which needs a vector of float.
+            const bool isSingleRun = vector.size() == 1 && vector[0].count == rows;
+            if (isSingleRun && !isResult)
+            {
+                emitComponents(vector[0], true);
+                return;
+            }
+            if (!isResult)
+            {
+                emitVectorType(out, rows);
+            }
+            out << "(";
+            for (size_t i = 0; i < vector.size(); ++i)
+            {
+                if (i != 0)
+                {
+                    out << ", ";
+                }
+                emitComponents(vector[i], !isSingleRun);
+            }
+            out << ")";
+        };
+
+        WriteWgslType(out, type, {});
+        const bool allArgsAreScalars = std::all_of(args.begin(), args.end(), [](TIntermNode *arg) {
+            return arg->getAsTyped()->getType().isScalar();
+        });
+        if (type.isMatrix() && !fillWithIdentity && allArgsAreScalars)
+        {
+            // All the scalars of the matrix.
+            out << "(";
+            for (size_t arg = 0; arg < args.size(); ++arg)
+            {
+                if (arg != 0)
+                {
+                    out << ", ";
+                }
+                emitComponents({arg, 0, 0, 1}, true);
+            }
+            out << ")";
+        }
+        else if (type.isMatrix())
+        {
+            out << "(";
+            for (uint8_t column = 0; column < columns; ++column)
+            {
+                if (column != 0)
+                {
+                    out << ", ";
+                }
+                emitVector(vectors[column], column, false);
+            }
+            out << ")";
+        }
+        else
+        {
+            emitVector(vectors[0], 0, true);
+        }
+    };
+
+    if (!useHelper)
+    {
+        emitConstructorTo(mSink, [&](size_t arg, bool grouped) {
+            if (grouped)
+            {
+                groupedTraverse(*args[arg]);
+            }
+            else
+            {
+                args[arg]->traverse(this);
+            }
+        });
+        return;
+    }
+
+    // fn ANGLE_construct_N(p0 : T0, p1 : T1, ...) -> T { return T(...); }
+    const int helper = mConstructorHelperCount++;
+    mConstructorHelpers << "fn ANGLE_construct_" << helper << "(";
+    for (size_t arg = 0; arg < args.size(); ++arg)
+    {
+        mConstructorHelpers << (arg == 0 ? "" : ", ") << "p" << arg << " : ";
+        WriteWgslType(mConstructorHelpers, args[arg]->getAsTyped()->getType(), {});
+    }
+    mConstructorHelpers << ") -> ";
+    WriteWgslType(mConstructorHelpers, type, {});
+    mConstructorHelpers << "\n{\n  return ";
+    emitConstructorTo(mConstructorHelpers,
+                      [&](size_t arg, bool) { mConstructorHelpers << "p" << arg; });
+    mConstructorHelpers << ";\n}\n\n";
+
+    mSink << "ANGLE_construct_" << helper << "(";
+    for (size_t arg = 0; arg < args.size(); ++arg)
+    {
+        if (arg != 0)
+        {
+            mSink << ", ";
+        }
+        args[arg]->traverse(this);
+    }
+    mSink << ")";
+}
+
 bool OutputWGSLTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
 {
     const TIntermSequence &args = *aggregateNode->getSequence();
@@ -2281,9 +2732,15 @@ bool OutputWGSLTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
 
     if (aggregateNode->isConstructor())
     {
-
-        emitType(retType);
-        emitArgList();
+        if (retType.isArray() || retType.getStruct() != nullptr)
+        {
+            emitType(retType);
+            emitArgList();
+        }
+        else
+        {
+            emitConstructor(retType, args);
+        }
 
         return false;
     }
@@ -2489,6 +2946,10 @@ void OutputWGSLTraverser::emitStructDeclaration(const TType &type)
             if (field->type()->getStruct() || fieldType->isArray() || IsMatCx2(fieldType))
             {
                 alignTo16InUniformAddressSpace = true;
+            }
+            if (IsMatCx2(fieldType))
+            {
+                mWGSLGenerationMetadataForUniforms->structsHaveMatCx2InUniforms = true;
             }
             if (alignTo16InUniformAddressSpace)
             {
@@ -3389,6 +3850,117 @@ const TVariable *FindColorZeroOutput(TIntermBlock *root)
     return true;
 }
 
+// GLSL modf(x, out i) returns the fractional part of x and sets i to its whole part, both of the
+// sign of x (GLSL ES 3.00 section 8.3). The modf() of WGSL returns a struct of both parts instead.
+// This operation replaces the calls of modf() with calls of functions that are added to the shader,
+// one for each type:
+//
+//     genType f(genType x, out genType i)
+//     {
+//         i = trunc(x);
+//         return x - i;
+//     }
+//
+// which are the parts that WGSL defines modf() to return. Then the out arguments are passed like
+// those of the other functions, which PullExpressionsIntoFunctions() makes translatable.
+class RewriteModfTraverser : public TIntermTraverser
+{
+  public:
+    RewriteModfTraverser(TSymbolTable *symbolTable, int shaderVersion)
+        : TIntermTraverser(true, false, false, symbolTable), mShaderVersion(shaderVersion)
+    {}
+
+    bool visitAggregate(Visit visit, TIntermAggregate *node) override
+    {
+        if (node->getOp() != EOpModf)
+        {
+            return true;
+        }
+        ASSERT(node->getChildCount() == 2);
+        TIntermSequence args = {node->getChildNode(0), node->getChildNode(1)};
+        queueReplacement(TIntermAggregate::CreateFunctionCall(*getFunction(node->getType()), &args),
+                         OriginalNode::IS_DROPPED);
+        mFound = true;
+        // The arguments are traversed in the next iteration, after the replacement.
+        return false;
+    }
+
+    void nextIteration() { mFound = false; }
+    bool found() const { return mFound; }
+
+    // Returns the definitions of the functions that the last iteration added.
+    TIntermSequence takeNewFunctionDefinitions()
+    {
+        TIntermSequence definitions;
+        definitions.swap(mFunctionDefinitions);
+        return definitions;
+    }
+
+  private:
+    const TFunction *getFunction(const TType &type)
+    {
+        for (const auto &[functionType, function] : mFunctions)
+        {
+            if (functionType == type)
+            {
+                return function;
+            }
+        }
+
+        TType *returnType = new TType(type);
+        returnType->setQualifier(EvqTemporary);
+        TFunction *function = new TFunction(mSymbolTable, kEmptyImmutableString,
+                                            SymbolType::AngleInternal, returnType, false);
+
+        TType *xType = new TType(type);
+        xType->setQualifier(EvqParamIn);
+        TVariable *x =
+            new TVariable(mSymbolTable, kEmptyImmutableString, xType, SymbolType::AngleInternal);
+        function->addParameter(x);
+
+        TType *iType = new TType(type);
+        iType->setQualifier(EvqParamOut);
+        TVariable *i =
+            new TVariable(mSymbolTable, kEmptyImmutableString, iType, SymbolType::AngleInternal);
+        function->addParameter(i);
+
+        TIntermBlock *body = new TIntermBlock;
+        body->appendStatement(
+            new TIntermBinary(EOpAssign, new TIntermSymbol(i),
+                              CreateBuiltInFunctionCallNode("trunc", {new TIntermSymbol(x)},
+                                                            *mSymbolTable, mShaderVersion)));
+        body->appendStatement(new TIntermBranch(
+            EOpReturn, new TIntermBinary(EOpSub, new TIntermSymbol(x), new TIntermSymbol(i))));
+
+        mFunctionDefinitions.push_back(
+            new TIntermFunctionDefinition(new TIntermFunctionPrototype(function), body));
+        mFunctions.emplace_back(type, function);
+        return function;
+    }
+
+    const int mShaderVersion;
+    bool mFound = false;
+    TVector<std::pair<TType, const TFunction *>> mFunctions;
+    TIntermSequence mFunctionDefinitions;
+};
+
+[[nodiscard]] bool RewriteModf(TCompiler *compiler, TIntermBlock *root)
+{
+    RewriteModfTraverser traverser(&compiler->getSymbolTable(), compiler->getShaderVersion());
+    do
+    {
+        traverser.nextIteration();
+        root->traverse(&traverser);
+        // The functions are defined before the calls that replace the calls of modf().
+        root->insertChildNodes(0, traverser.takeNewFunctionDefinitions());
+        if (!traverser.updateTree(compiler, root))
+        {
+            return false;
+        }
+    } while (traverser.found());
+    return true;
+}
+
 }  // namespace
 
 TranslatorWGSL::TranslatorWGSL(sh::GLenum type, ShShaderSpec spec, ShShaderOutput output)
@@ -3399,6 +3971,20 @@ bool TranslatorWGSL::preTranslateTreeModifications(TIntermBlock *root,
                                                    const ShCompileOptions &compileOptions,
                                                    const TVariable **defaultUniformBlockOut)
 {
+    // WGSL has no row-major matrices. A row-major matrix of C columns and R rows has the layout of
+    // a column-major matrix of R columns and C rows, so the uniform blocks have the transposed
+    // matrices, which the expressions that read them transpose. Only ESSL 3.00 and later have
+    // uniform blocks.
+    if (getShaderVersion() >= 300 && !RewriteRowMajorMatrices(this, root, &getSymbolTable()))
+    {
+        return false;
+    }
+
+    if (!RewriteModf(this, root))
+    {
+        return false;
+    }
+
     if (!PullExpressionsIntoFunctions(this, root))
     {
         return false;
@@ -3683,6 +4269,8 @@ bool TranslatorWGSL::translate(TIntermBlock *root,
 
     sink << "\n";
     OutputUniformWrapperStructsAndConversions(sink, wgslGenerationMetadataForUniforms);
+
+    sink << traverser.constructorHelpers().str();
 
     // The traverser output needs to be in the code after uniform wrapper structs are emitted above,
     // since the traverser code references the wrapper struct types.

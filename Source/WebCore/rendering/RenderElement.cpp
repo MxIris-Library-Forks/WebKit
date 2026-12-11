@@ -413,8 +413,8 @@ inline bool RenderElement::shouldRepaintForStyleDifference(Style::Difference dif
     if (diff == Style::DifferenceResult::RepaintIfText) {
         if (hasNonWhitespaceTextContent(*this))
             return true;
-        for (auto& blockChild : childrenOfType<RenderBlock>(*this)) {
-            if (blockChild.isAnonymousBlock() && hasNonWhitespaceTextContent(blockChild))
+        for (CheckedRef blockChild : childrenOfType<RenderBlock>(*this)) {
+            if (blockChild->isAnonymousBlock() && hasNonWhitespaceTextContent(blockChild))
                 return true;
         }
     }
@@ -622,6 +622,7 @@ void RenderElement::initializeStyle()
     StyleChangeInvalidation styleChangeInvalidation { *this, Style::DifferenceResult::NewStyle };
     styleChangeInvalidation.invalidateBeforeChange(protect(style()));
     m_hasInitializedStyle = true;
+    updateFromStyle();
     LayoutIntegration::BoxTreeUpdater::updateFirstLineStyleState(*this);
     styleDidChange(Style::DifferenceResult::NewStyle, nullptr);
     styleChangeInvalidation.invalidateAfterChange(nullptr);
@@ -675,6 +676,7 @@ UniqueRef<Style::ComputedStyle> RenderElement::setStyle(UniqueRef<Style::Compute
     StyleChangeInvalidation styleChangeInvalidation { *this, diff };
     styleChangeInvalidation.invalidateBeforeChange(style);
     auto oldStyle = mutableStyle().replace(WTF::move(style));
+    updateFromStyle();
     bool detachedFromParent = !parent();
     // Also on equal style changes, since the first-line style of an inline box can change with them. Text reads it below.
     LayoutIntegration::BoxTreeUpdater::updateFirstLineStyleState(*this);
@@ -952,7 +954,7 @@ bool RenderElement::layerCreationAllowedForSubtree() const
     // RenderSVGHiddenContainer is in the render tree ancestor chain -- however they are
     // never painted directly, only indirectly through the "LegacyRenderSVGResourceContainer
     // elements (such as LegacyRenderSVGResourceClipper, RenderSVGResourceMasker, etc.)
-    if (documentState().layerBasedSVGEngineEnabled)
+    if (pageSettings().layerBasedSVGEngineEnabled)
         return true;
 
     RenderElement* parentRenderer = parent();
@@ -963,42 +965,6 @@ bool RenderElement::layerCreationAllowedForSubtree() const
     }
 
     return true;
-}
-
-void RenderElement::propagateStyleToAnonymousChildren(StylePropagationType propagationType)
-{
-    // FIXME: We could save this call when the change only affected non-inherited properties.
-    CheckedRef parentStyle = style();
-    for (CheckedRef elementChild : childrenOfType<RenderElement>(*this)) {
-        if (!elementChild->isAnonymous() || elementChild->style().pseudoElementType() || elementChild->isViewTransitionContainingBlock())
-            continue;
-
-        auto display = elementChild->style().display();
-        bool isBlockOrRuby = is<RenderBlock>(elementChild.get()) || display == Style::DisplayType::InlineRuby || display == Style::DisplayType::RubyBase;
-        if (propagationType == StylePropagationType::BlockAndRubyChildren && !isBlockOrRuby)
-            continue;
-
-        // RenderFragmentedFlows are updated through RenderBlockFlow::updateStylesForColumnChildren().
-        if (is<RenderFragmentedFlow>(elementChild.get()))
-            continue;
-
-        auto newStyle = [&] {
-            if (display == Style::DisplayType::RubyBase || display == Style::DisplayType::InlineRuby)
-                return createAnonymousStyleForRuby(parentStyle, display);
-            return Style::ComputedStyle::createAnonymousStyleWithDisplay(parentStyle, display);
-        }();
-
-        if (parentStyle->specifiesColumns()) {
-            if (elementChild->style().specifiesColumns())
-                newStyle->inheritColumnPropertiesFrom(parentStyle);
-            if (elementChild->style().columnSpan() == ColumnSpan::All)
-                newStyle->setColumnSpan(ColumnSpan::All);
-        }
-
-        updateAnonymousChildStyle(newStyle);
-        
-        elementChild->setStyle(WTF::move(newStyle));
-    }
 }
 
 static inline bool rendererHasBackground(const RenderElement* renderer)
@@ -1055,7 +1021,7 @@ void RenderElement::styleDidChange(Style::Difference diff, const Style::Computed
 void RenderElement::dirtyEnclosingLayerSVGChildrenIfNeeded()
 {
     ASSERT(isSVGLayerAwareRenderer());
-    if (!hasLayer() && documentState().layerBasedSVGEngineEnabled) {
+    if (!hasLayer() && pageSettings().layerBasedSVGEngineEnabled) {
         if (CheckedPtr layer = enclosingLayer(); layer && layer->isSVGLayer())
             layer->dirtyChildrenInDOMOrderForSVG();
     }
@@ -1141,7 +1107,7 @@ void RenderElement::willBeDestroyed()
     if (!renderTreeBeingDestroyed() && element())
         protect(protect(document())->contentChangeObserver())->rendererWillBeDestroyed(protect(*element()));
 #endif
-    if (Style::hasImageWithAttachment(style().backgroundLayers(), FillAttachment::FixedBackground) && !settings().fixedBackgroundsPaintRelativeToDocument())
+    if (Style::hasImageWithAttachment(style().backgroundLayers(), FillAttachment::FixedBackground) && !pageSettings().fixedBackgroundsPaintRelativeToDocument)
         protect(view().frameView())->removeSlowRepaintObject(*this);
 
     unregisterForVisibleInViewportCallback();
@@ -1193,9 +1159,10 @@ void RenderElement::setNeedsOutOfFlowMovementLayout(const Style::ComputedStyle* 
         return;
     InspectorInstrumentation::willInvalidateLayout(*this);
     setNeedsOutOfFlowMovementLayoutBit(true);
-    scheduleLayout(markContainingBlocksForLayout());
+    CheckedPtr layoutRoot = markContainingBlocksForLayout();
+    scheduleLayout(layoutRoot.get());
     if (hasLayer()) {
-        if (oldStyle && Style::differenceRequiresLayerRepaint(style(), *oldStyle, downcast<RenderLayerModelObject>(*this).layer()->isComposited()))
+        if (oldStyle && Style::differenceRequiresLayerRepaint(protect(style()), *oldStyle, downcast<RenderLayerModelObject>(*this).layer()->isComposited()))
             setLayerNeedsFullRepaint();
         else
             setLayerNeedsFullRepaintForOutOfFlowMovementLayout();
@@ -1617,7 +1584,7 @@ bool RenderElement::isVisibleInDocumentRect(const IntRect& documentRect) const
 
 bool RenderElement::isInsideEntirelyHiddenLayer() const
 {
-    if (isSVGLayerAwareRenderer() && documentState().layerBasedSVGEngineEnabled && enclosingLayer()->enclosingHiddenOrResourceContainerForSVG())
+    if (isSVGLayerAwareRenderer() && pageSettings().layerBasedSVGEngineEnabled && enclosingLayer()->enclosingHiddenOrResourceContainerForSVG())
         return true;
     return usedStyle().visibility() != UsedVisibility::Visible && !enclosingLayer()->hasVisibleContent();
 }
@@ -1920,7 +1887,7 @@ FloatRect RenderElement::strokeBoundingBoxInLocalCoordinates() const
     // Map from SVG user space to the LBSE local coordinate system, anchored at nominalSVGLayoutLocation().
     // FIXME: RenderSVGInline returns the bounding box of its <text>, not that of the <tspan> itself.
     auto boundingBox = strokeBoundingBox();
-    if (!documentState().layerBasedSVGEngineEnabled || !isSVGLayerAwareDescendantRenderer())
+    if (!pageSettings().layerBasedSVGEngineEnabled || !isSVGLayerAwareDescendantRenderer())
         return boundingBox;
 
     if (CheckedPtr text = RenderSVGText::locateRenderSVGTextAncestor(*this))
@@ -2254,7 +2221,7 @@ bool RenderElement::checkForRepaintDuringLayout() const
     // are never painted directly under LBSE, and anonymous SVG containers delegate repaints
     // to their children's self-painting layers. Tracking repaints during layout for either
     // case is wasted work.
-    if (isSVGLayerAwareRenderer() && documentState().layerBasedSVGEngineEnabled) {
+    if (isSVGLayerAwareRenderer() && pageSettings().layerBasedSVGEngineEnabled) {
         if (isRenderSVGContainer() && isAnonymous())
             return false;
         if (ancestorsOfType<RenderSVGHiddenContainer>(*this).first())
@@ -2403,7 +2370,7 @@ bool RenderElement::addReferencedSVGResourceIfNeeded(SVGElement& targetElement, 
 
 void RenderElement::repaintRendererOrClientsOfReferencedSVGResources() const
 {
-    auto* enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first();
+    CheckedPtr enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first();
     if (!enclosingResourceContainer) {
         repaintOldAndNewPositionsForSVGRenderer();
         return;
@@ -2415,17 +2382,17 @@ void RenderElement::repaintRendererOrClientsOfReferencedSVGResources() const
 
 void RenderElement::repaintClientsOfReferencedSVGResources() const
 {
-    if (!documentState().layerBasedSVGEngineEnabled)
+    if (!pageSettings().layerBasedSVGEngineEnabled)
         return;
 
-    if (auto* enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first())
+    if (CheckedPtr enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first())
         enclosingResourceContainer->repaintAllClients();
 }
 
 void RenderElement::repaintOldAndNewPositionsForSVGRenderer() const
 {
     auto useUpdateLayerPositionsLogic = [&]() -> std::optional<CheckedPtr<RenderLayer>> {
-        if (!documentState().layerBasedSVGEngineEnabled)
+        if (!pageSettings().layerBasedSVGEngineEnabled)
             return std::nullopt;
 
         // Don't attempt to update anything during layout - the post-layout phase will invoke RenderLayer::updateLayerPosition(), if necessary.
@@ -2447,7 +2414,7 @@ void RenderElement::repaintOldAndNewPositionsForSVGRenderer() const
     // the old and the new repaint boundaries, if they differ -- instead of just the new boundaries.
     if (auto layer = useUpdateLayerPositionsLogic()) {
         (*layer.value()).setSelfAndDescendantsNeedPositionUpdate();
-        view().layoutContext().markForUpdateLayerPositionsAfterSVGTransformChange();
+        protect(view().layoutContext())->markForUpdateLayerPositionsAfterSVGTransformChange();
         return;
     }
 
@@ -2605,7 +2572,7 @@ FloatRect RenderElement::referenceBoxRect(CSSBoxType boxType) const
         // and at the same time alter the CTM in RenderLayer::paintLayerByApplyingTransform() by
         // including a translation to the enclosing transformed ancestor ('offsetFromAncestor').
         // Avoid that, and move by -nominalSVGLayoutLocation().
-        if (isSVGLayerAwareRenderer() && !isRenderSVGRoot() && documentState().layerBasedSVGEngineEnabled)
+        if (isSVGLayerAwareRenderer() && !isRenderSVGRoot() && pageSettings().layerBasedSVGEngineEnabled)
             referenceBox.moveBy(-downcast<RenderLayerModelObject>(*this).nominalSVGLayoutLocation());
         return referenceBox;
     };
@@ -2614,7 +2581,7 @@ FloatRect RenderElement::referenceBoxRect(CSSBoxType boxType) const
         RefPtr viewportElement = downcast<SVGElement>(element());
 
         // RenderSVGViewportContainer is the only possible anonymous renderer in the SVG tree.
-        if (!viewportElement && documentState().layerBasedSVGEngineEnabled) {
+        if (!viewportElement && pageSettings().layerBasedSVGEngineEnabled) {
             ASSERT(isAnonymous());
             viewportElement = &downcast<RenderSVGViewportContainer>(*this).svgSVGElement();
         }
@@ -2714,7 +2681,7 @@ void RenderElement::layoutIfNeeded()
     if (!needsLayout())
         return;
     // FIXME: Replace this with ASSERT after fixing FC layout code not calling into child layout.
-    if (layoutContext().isSkippedContentForLayout(*this)) {
+    if (protect(layoutContext())->isSkippedContentForLayout(*this)) {
         clearNeedsLayoutForSkippedContent();
         return;
     }

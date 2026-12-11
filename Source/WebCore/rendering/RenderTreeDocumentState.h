@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <WebCore/DocumentClasses.h>
 #include <WebCore/DocumentEnums.h>
 
 namespace WebCore {
@@ -34,15 +35,22 @@ namespace WebCore {
 struct RenderTreeDocumentState {
     DocumentCompatibilityMode compatibilityMode { DocumentCompatibilityMode::NoQuirksMode };
     float deviceScaleFactor { 1 };
+    // The scale of the backing store pixel grid that painting snaps to. It is the device scale factor, except on Mac
+    // when the UI process does page scaling. The page scale is then applied to the layer instead of layout, so the
+    // grid is deviceScaleFactor * pageScaleFactor. See Document::pixelSnappingScaleFactor().
     float pixelSnappingScaleFactor { 1 };
     bool printing { false };
     bool paginated { false };
-    // SettingsBase::layerBasedSVGEngineEnabledChanged() rebuilds the render tree when the setting changes.
-    bool layerBasedSVGEngineEnabled { false };
+    DocumentClasses documentClasses { };
 
-    bool inQuirksMode() const { return compatibilityMode == DocumentCompatibilityMode::QuirksMode; }
-    bool inLimitedQuirksMode() const { return compatibilityMode == DocumentCompatibilityMode::LimitedQuirksMode; }
-    bool inNoQuirksMode() const { return compatibilityMode == DocumentCompatibilityMode::NoQuirksMode; }
+    constexpr bool inQuirksMode() const { return compatibilityMode == DocumentCompatibilityMode::QuirksMode; }
+    constexpr bool inLimitedQuirksMode() const { return compatibilityMode == DocumentCompatibilityMode::LimitedQuirksMode; }
+    constexpr bool inNoQuirksMode() const { return compatibilityMode == DocumentCompatibilityMode::NoQuirksMode; }
+
+    constexpr bool isImageDocument() const { return documentClasses.contains(DocumentClass::Image); }
+    constexpr bool isSVGDocument() const { return documentClasses.contains(DocumentClass::SVG); }
+    constexpr bool isPluginDocument() const { return documentClasses.contains(DocumentClass::Plugin); }
+    constexpr bool isMediaDocument() const { return documentClasses.contains(DocumentClass::Media); }
 
     bool operator==(const RenderTreeDocumentState&) const = default;
 };

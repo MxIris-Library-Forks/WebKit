@@ -815,11 +815,13 @@ list(APPEND TestWebKit_SOURCES
 
     "Tests/WebKit/WebPage/Mac Touch Support Tests/BasicMacTouchSupportTests.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/DoubleTapMacTouchSupportTests.swift"
+    "Tests/WebKit/WebPage/Mac Touch Support Tests/DragLiftMacTouchSupportTests.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/EmbeddedMacTouchSupportTests.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/InactiveWindowMacTouchSupportTests.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/MacTouchSupportTestUtilities.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/QuirksMacTouchSupportTests.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/RefreshControlMacTouchSupportTests.swift"
+    "Tests/WebKit/WebPage/Mac Touch Support Tests/SelectionHandlesMacTouchSupportTests.swift"
     "Tests/WebKit/WebPage/Mac Touch Support Tests/SiteIsolationMacTouchSupportTests.swift"
 
     Tests/WebKit/WKWebView/Challenge.swift
@@ -829,6 +831,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/CopyHTML.swift
     Tests/WebKit/WKWebView/CopyRTF.swift
     Tests/WebKit/WKWebView/CopyURL.swift
+    Tests/WebKit/WKWebView/CredentiallessLocalNetworkTests.swift
     Tests/WebKit/WKWebView/CrossOriginOpenerPolicyAboutBlankTests.swift
     Tests/WebKit/WKWebView/DigitalCredentialsNetworkProcess.swift
     Tests/WebKit/WKWebView/HSTSTests.swift

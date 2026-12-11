@@ -338,6 +338,10 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         if (this._capturingState !== TimelineManager.CapturingState.Stopping && this._capturingState !== TimelineManager.CapturingState.Inactive)
             return;
 
+        // Elect before moving to Starting, so that processLeaders is up to date when instruments start and
+        // _handleProcessLeaderChanged does not start leaders a second time.
+        WI.targetManager.electProcessLeadersIfNeeded();
+
         if (!this._activeRecording || shouldCreateRecording)
             this._loadNewRecording();
 
@@ -977,8 +981,10 @@ WI.TimelineManager = class TimelineManager extends WI.Object
                 return;
             }
 
-            let domNode = WI.domManager.nodeForId(event.nodeId);
-            console.assert(domNode);
+            details.target = target;
+
+            // A frame target sends no node until the frontend has requested the frame's document.
+            let domNode = event.nodeId ? WI.domManager.nodeForIdInTarget(event.nodeId, target) : null;
 
             record = new WI.MediaTimelineRecord(eventType, domNode, details);
             this._addRecord(record);
@@ -1571,6 +1577,15 @@ WI.TimelineManager = class TimelineManager extends WI.Object
 
     _addProcessRecord(target, record)
     {
+        // The removal of a leader can come just before this sample, in the same batch of messages. Elect the next
+        // leader first, so that its process is not left out of a record.
+        WI.targetManager.electProcessLeadersIfNeeded();
+
+        // A previous leader can still deliver a sample. A process whose frames are all orphaned has no leader.
+        let leader = WI.targetManager.processLeaderForTarget(target);
+        if (leader && leader !== target)
+            return;
+
         let timeline = this._activeRecording.timelineForRecordType(record.type);
         for (let aggregateRecord of timeline.addProcessRecord(target, record, WI.targetManager.processLeaders))
             this._addRecord(aggregateRecord);
@@ -1942,8 +1957,8 @@ WI.TimelineManager = class TimelineManager extends WI.Object
             return;
 
         // A page target that replaces the main target leads its process once it commits, which is after the previous
-        // main target was removed. Instruments that only track the main target start it then, not when it is created,
-        // so that the two never report at the same time.
+        // main target was removed. Instruments that track process leaders start it then, not when it is created, so
+        // that the two never report at the same time.
         this._activeRecording.startInstrumentationForProcessLeader(leader);
     }
 

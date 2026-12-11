@@ -1391,7 +1391,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/cocoa/TextTrackRepresentationCocoa.h
     platform/graphics/cocoa/VP9UtilitiesCocoa.h
     platform/graphics/cocoa/VideoMediaSampleRenderer.h
-    platform/graphics/cocoa/VideoTargetFactory.h
+    platform/graphics/cocoa/VideoTargetCocoa.h
     platform/graphics/cocoa/WebActionDisablingCALayerDelegate.h
     platform/graphics/cocoa/WebCoreCALayerExtras.h
     platform/graphics/cocoa/WebCoreDecompressionSession.h
@@ -1519,6 +1519,7 @@ list(APPEND WebCore_IDL_FILES
     Modules/applepay/ApplePayDateComponents.idl
     Modules/applepay/ApplePayDateComponentsRange.idl
     Modules/applepay/ApplePayDeferredPaymentRequest.idl
+    Modules/applepay/ApplePayDelegateSessionUpdate.idl
     Modules/applepay/ApplePayDetailsUpdateBase.idl
     Modules/applepay/ApplePayDisbursementRequest.idl
     Modules/applepay/ApplePayError.idl

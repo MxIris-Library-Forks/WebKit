@@ -99,6 +99,8 @@ private:
     void animateDelegatedZoomSnapBack(double fromScale, WebCore::FloatPoint fromLayerPosition, double toScale, WebCore::FloatPoint originInVisibleRect);
     void didFinishDelegatedZoomSnapBack();
     bool hasDelegatedZoomSnapAnimation() const;
+    void endDelegatedZoomSnapBack(double scaleToApply);
+    void constrainDelegatedScrollPositionToViewSize();
     void sendVisibleContentRectUpdateAfterSnapBack();
     void dropVisibleContentRectUpdateAfterSnapBack();
     void cancelDelegatedZoomCommit();
@@ -141,6 +143,7 @@ private:
     bool displayLinkWantsHighFrameRateForTesting() const override;
 
     void dispatchSetObscuredContentInsets() override;
+    void viewSizeDidChange() override;
 
     void colorSpaceDidChange() override;
 
@@ -171,6 +174,8 @@ private:
     bool m_shouldLogNextDisplayRefresh { false };
 
     std::optional<WebCore::ScrollbarStyle> m_scrollbarStyle;
+    // The space non-overlay scrollbars take from the view, from the last commit made for the current view size.
+    WebCore::FloatSize m_scrollbarIntrusion;
 
     std::optional<TransactionID> m_transactionIDAfterEndingTransientZoom;
     std::optional<double> m_transientZoomScale;
@@ -196,6 +201,8 @@ private:
     // Set while sendVisibleContentRectUpdate() holds the scrolling tree lock. The tree calls back into
     // updateLayoutViewportForScroll() from under the lock, where reading the tree again would deadlock.
     bool m_isSendingVisibleContentRectUpdate { false };
+
+    std::optional<WebCore::FloatSize> m_viewportSizeForLastVisibleContentRectUpdate;
 
     // The scale committed at the end of a gesture, held until the web process has drawn at it. Commits still in
     // flight carry the old pageScaleFactor, and applying those would step the scale backwards.

@@ -413,6 +413,7 @@ public:
     Ref<DOMRect> boundingBoxInMainFrameViewCoordinates(Element&);
 
     ExceptionOr<Ref<DOMRectList>> inspectorHighlightRects();
+    ExceptionOr<Ref<DOMRectList>> inspectorFrameHighlightRects();
     ExceptionOr<unsigned> inspectorGridOverlayCount();
     ExceptionOr<unsigned> inspectorFlexOverlayCount();
     ExceptionOr<unsigned> inspectorPaintRectCount();
@@ -1361,6 +1362,7 @@ public:
     ExceptionOr<double> nowPlayingUpdateInterval() const;
     void setNowPlayingUpdateInterval(double);
     ExceptionOr<unsigned> mediaSessionStatusUpdateCount() const;
+    ExceptionOr<unsigned> activeMediaElementPageSearchCount() const;
 
     struct MediaUsageState {
         String mediaURL;

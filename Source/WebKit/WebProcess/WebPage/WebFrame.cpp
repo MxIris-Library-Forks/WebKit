@@ -590,6 +590,14 @@ bool WebFrame::cancelProvisionalLoadDueToProcessSwap(WebCore::NavigationIdentifi
     return true;
 }
 
+void WebFrame::stopAllLoadersFromParentFrame(WebCore::ClearProvisionalItem clearProvisionalItem)
+{
+    if (clearProvisionalItem == WebCore::ClearProvisionalItem::Yes)
+        destroyProvisionalFrame();
+    if (RefPtr localFrame = coreLocalFrame())
+        localFrame->loader().stopAllLoaders(clearProvisionalItem);
+}
+
 void WebFrame::updateSandboxFlags(SandboxFlags sandboxFlags)
 {
     if (RefPtr localFrame = coreLocalFrame())
@@ -1502,8 +1510,12 @@ void WebFrame::updateLocalFrameRect(WebCore::LocalFrame& localFrame, WebCore::In
     auto rectChanged = oldRect != newRect;
 
     if (rectChanged) {
-        if (isInitialFrameRect == IsInitialFrameRect::Yes)
-            frameView->primeResizeEventBaseline(newRect.size());
+        if (isInitialFrameRect == IsInitialFrameRect::Yes) {
+            RefPtr document = localFrame.document();
+            bool loadedWhileHidden = document && document->loadEventFinished() && !frameView->ownerHasRendererInParentFrameProcess();
+            if (!loadedWhileHidden)
+                frameView->primeResizeEventBaseline(loadedWhileHidden ? IntSize { } : newRect.size());
+        }
 
         frameView->setFrameRect(newRect);
     }
@@ -1616,10 +1628,8 @@ inline DocumentLoader* WebFrame::policySourceDocumentLoader() const
         return nullptr;
 
     RefPtr mainFrameDocument = document->mainFrameDocument();
-    if (!mainFrameDocument) {
-        LOG_ONCE(SiteIsolation, "Unable to properly calculate WebFrame::policySourceDocumentLoader() without access to the main frame document ");
-        return nullptr;
-    }
+    if (!mainFrameDocument)
+        return document->loader();
 
     WeakPtr mainFrameDocumentLoader = mainFrameDocument->loader();
     if (!mainFrameDocumentLoader)

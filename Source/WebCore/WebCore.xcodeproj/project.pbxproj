@@ -58,7 +58,6 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
-		22F50D0080943FE4847C10BC /* HTMLNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18DD01D77EDCD9D4813A430A /* HTMLNames.swift */; };
 		34B6CCC60F13AA23BBCDC7D2 /* TaskPriority.h in Headers */ = {isa = PBXBuildFile; fileRef = 1001E771736AA4A1C98FEEC0 /* TaskPriority.h */; };
 		B37D5734449A2CF7D02E4B5A /* RasterDrawingOptions.h in Headers */ = {isa = PBXBuildFile; fileRef = 2346E0FF92D1BDEFA870881B /* RasterDrawingOptions.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		0E527AEF888254BE1ED24498 /* InspectorObjectIdentifier.h in Headers */ = {isa = PBXBuildFile; fileRef = DDB320A5233FB9CC6D07408D /* InspectorObjectIdentifier.h */; };
@@ -72,6 +71,8 @@
 		B946540F12B31851AD0E52BF /* SchedulerPostTaskCallback.h in Headers */ = {isa = PBXBuildFile; fileRef = 8043CB6724C0B22E411A9370 /* SchedulerPostTaskCallback.h */; };
 		C2A1DA052F69353D0C5DD62F /* WebGLTexImageSourceSizing.h in Headers */ = {isa = PBXBuildFile; fileRef = 007F5A3B4970492C6D055ADA /* WebGLTexImageSourceSizing.h */; };
 		D2232DEB23EEEB90663C2CA3 /* SchedulerPostTaskOptions.h in Headers */ = {isa = PBXBuildFile; fileRef = 6EABDDA3973773C2B3074C38 /* SchedulerPostTaskOptions.h */; };
+		B553C704CDD1986BEA973783 /* ApplePayDelegateSessionUpdate.h in Headers */ = {isa = PBXBuildFile; fileRef = 596EC66841C2F3BBC96D7EE3 /* ApplePayDelegateSessionUpdate.h */; };
+		C3B5545C1CD6D06F3BBDDDCC /* JSApplePayDelegateSessionUpdate.h in Headers */ = {isa = PBXBuildFile; fileRef = B6CFDB088659926DDA8801CE /* JSApplePayDelegateSessionUpdate.h */; };
 		D93A5C8E2B10F46A7C05E8D3 /* ReplacedElementIntrinsicSizing.h in Headers */ = {isa = PBXBuildFile; fileRef = E4B7A2C10F63D5948A1E2B70 /* ReplacedElementIntrinsicSizing.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		E6C3442408974A03886A869E /* ImmersiveElement.h in Headers */ = {isa = PBXBuildFile; fileRef = C5C1BDC22A5707719EFC9564 /* ImmersiveElement.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		F3D7B2EBBB8E3FDE13BA0023 /* ReplacedElementSizing.h in Headers */ = {isa = PBXBuildFile; fileRef = E48A470E5FA9F189AC831CF5 /* ReplacedElementSizing.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -2914,9 +2915,12 @@
 		71A57DF2154BE25C0009D120 /* SVGPathUtilities.h in Headers */ = {isa = PBXBuildFile; fileRef = 71A57DF0154BE25C0009D120 /* SVGPathUtilities.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		71A58196236F467600D81A24 /* KeyframeEffectStack.h in Headers */ = {isa = PBXBuildFile; fileRef = 71A58193236F466400D81A24 /* KeyframeEffectStack.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		71B28427203CEC4C0036AA5D /* JSCSSAnimation.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B28426203CEC0D0036AA5D /* JSCSSAnimation.h */; };
-		71B362FA30BEBBB000D2B2D6 /* AnimationTriggerOptions.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B362F630BEBB9D00D2B2D6 /* AnimationTriggerOptions.h */; settings = {ATTRIBUTES = (Private, ); }; };
-		71B362F930BEBBB000D2B2D6 /* AnimationTriggerBehavior.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B362F430BEBB9D00D2B2D6 /* AnimationTriggerBehavior.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		71B351F930BEB7DA00D2B2D6 /* AnimationTriggersController.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B351F730BEB7CC00D2B2D6 /* AnimationTriggersController.h */; };
+		71B362F930BEBBB000D2B2D6 /* AnimationTriggerAction.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B362F430BEBB9D00D2B2D6 /* AnimationTriggerAction.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		71B362F830BEBBB000D2B2D6 /* AnimationTrigger.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B362F130BEBB9D00D2B2D6 /* AnimationTrigger.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		71C4A2E830C4A2D000D2B2D6 /* TimelineTrigger.h in Headers */ = {isa = PBXBuildFile; fileRef = 71C4A2E130C4A2D000D2B2D6 /* TimelineTrigger.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		71C4A2E930C4A2D000D2B2D6 /* TimelineTriggerRange.h in Headers */ = {isa = PBXBuildFile; fileRef = 71C4A2E430C4A2D000D2B2D6 /* TimelineTriggerRange.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		71C4A2EA30C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h in Headers */ = {isa = PBXBuildFile; fileRef = 71C4A2E630C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		71B5AB2621F1D9F400376E5C /* PointerCaptureController.h in Headers */ = {isa = PBXBuildFile; fileRef = 71B5AB2421F1D9E200376E5C /* PointerCaptureController.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		71B7EE0D21B5C6870031C1EF /* TouchAction.h in Headers */ = {isa = PBXBuildFile; fileRef = 71AEE4EB21B5A49C00DDB036 /* TouchAction.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		71BF4C3229B098A8008344FC /* AcceleratedEffectStack.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71BF4C2E29B098A7008344FC /* AcceleratedEffectStack.cpp */; };
@@ -3889,9 +3893,10 @@
 		93F198F608245E59001E9ABC /* TextResourceDecoder.h in Headers */ = {isa = PBXBuildFile; fileRef = F523D27902DE43D7018635CA /* TextResourceDecoder.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		93F1991808245E59001E9ABC /* Range.h in Headers */ = {isa = PBXBuildFile; fileRef = F523D30402DE4476018635CA /* Range.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		93F1992F08245E59001E9ABC /* Cursor.h in Headers */ = {isa = PBXBuildFile; fileRef = F587868402DE3B8601EA4122 /* Cursor.h */; settings = {ATTRIBUTES = (Private, ); }; };
-		93F1995008245E59001E9ABC /* CachePolicy.h in Headers */ = {isa = PBXBuildFile; fileRef = F587864902DE3A9A01EA4122 /* CachePolicy.h */; };
+		93F1995008245E59001E9ABC /* CachePolicy.h in Headers */ = {isa = PBXBuildFile; fileRef = F587864902DE3A9A01EA4122 /* CachePolicy.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		93F1998C08245E59001E9ABC /* RenderTreeAsText.h in Headers */ = {isa = PBXBuildFile; fileRef = 93955A4103D72932008635CE /* RenderTreeAsText.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		E4D5A1C12F0B000100DC0001 /* RenderTreeDocumentState.h in Headers */ = {isa = PBXBuildFile; fileRef = E4D5A1C02F0B000100DC0001 /* RenderTreeDocumentState.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		E4D5A1C32F0B000100DC0001 /* RenderTreePageSettings.h in Headers */ = {isa = PBXBuildFile; fileRef = E4D5A1C22F0B000100DC0001 /* RenderTreePageSettings.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		93F199A808245E59001E9ABC /* WebCoreFrameView.h in Headers */ = {isa = PBXBuildFile; fileRef = F587854C02DE375901EA4122 /* WebCoreFrameView.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		93F199B808245E59001E9ABC /* Scrollbar.h in Headers */ = {isa = PBXBuildFile; fileRef = BC7B2AF80450824100A8000F /* Scrollbar.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		93F199BB08245E59001E9ABC /* WebCoreKeyboardUIMode.h in Headers */ = {isa = PBXBuildFile; fileRef = BE983D95052A2E0A00892D85 /* WebCoreKeyboardUIMode.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -4002,6 +4007,7 @@
 		9746AF2E14F4DDE6003E7A70 /* GeolocationPositionError.h in Headers */ = {isa = PBXBuildFile; fileRef = 9746AF1E14F4DDE6003E7A70 /* GeolocationPositionError.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		9746AF3014F4DDE6003E7A70 /* PositionErrorCallback.h in Headers */ = {isa = PBXBuildFile; fileRef = 9746AF2014F4DDE6003E7A70 /* PositionErrorCallback.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		9746AF3214F4DDE6003E7A70 /* PositionOptions.h in Headers */ = {isa = PBXBuildFile; fileRef = 9746AF2214F4DDE6003E7A70 /* PositionOptions.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		ACC0DE001DF9F95100D33002 /* AccuracyMode.h in Headers */ = {isa = PBXBuildFile; fileRef = ACC0DE001DF9F95100D33001 /* AccuracyMode.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		974A862314B7ADBB003FDC76 /* FrameDestructionObserver.h in Headers */ = {isa = PBXBuildFile; fileRef = 974A862114B7ADBB003FDC76 /* FrameDestructionObserver.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		974D2DA5146A535D00D51F8B /* SecurityPolicy.h in Headers */ = {isa = PBXBuildFile; fileRef = 974D2DA3146A535D00D51F8B /* SecurityPolicy.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		9752D38E1413104B003305BD /* JSHTMLSpanElement.h in Headers */ = {isa = PBXBuildFile; fileRef = 9752D38C1413104B003305BD /* JSHTMLSpanElement.h */; };
@@ -6109,9 +6115,9 @@
 		CDAB6D3117C9259500C60B34 /* UserAgentScripts.h in Headers */ = {isa = PBXBuildFile; fileRef = CDAB6D2F17C9259500C60B34 /* UserAgentScripts.h */; };
 		CDAC068324C6A95A002F727F /* VP9UtilitiesCocoa.h in Headers */ = {isa = PBXBuildFile; fileRef = CD6FE5B724BCE645009FCDA4 /* VP9UtilitiesCocoa.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		CDAD1A5A27AFC27C00699285 /* MIMETypeUtilities.h in Headers */ = {isa = PBXBuildFile; fileRef = CDAD1A5727AFBF3900699285 /* MIMETypeUtilities.h */; settings = {ATTRIBUTES = (Private, ); }; };
-		CDAD8DF12BEC7EDF00107D24 /* VideoTargetFactory.mm in Sources */ = {isa = PBXBuildFile; fileRef = CDAD8DEE2BEC7B8000107D24 /* VideoTargetFactory.mm */; };
+		CDAD8DF12BEC7EDF00107D24 /* VideoTargetCocoa.mm in Sources */ = {isa = PBXBuildFile; fileRef = CDAD8DEE2BEC7B8000107D24 /* VideoTargetCocoa.mm */; };
 		CDAD8DFB2BED3B0200107D24 /* VideoTarget.h in Headers */ = {isa = PBXBuildFile; fileRef = CDAD8DF42BED37E600107D24 /* VideoTarget.h */; settings = {ATTRIBUTES = (Private, ); }; };
-		CDAD8DFC2BED4D2C00107D24 /* VideoTargetFactory.h in Headers */ = {isa = PBXBuildFile; fileRef = CDAD8DED2BEC7B8000107D24 /* VideoTargetFactory.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		CDAD8DFC2BED4D2C00107D24 /* VideoTargetCocoa.h in Headers */ = {isa = PBXBuildFile; fileRef = CDAD8DED2BEC7B8000107D24 /* VideoTargetCocoa.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		CDB6354923F6023A00C0F9DE /* WebAVPlayerController.h in Headers */ = {isa = PBXBuildFile; fileRef = CDA29A2C1CBF73FC00901CCF /* WebAVPlayerController.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		CDB7045A1F7465A1003923DF /* CDMFairPlayStreaming.h in Headers */ = {isa = PBXBuildFile; fileRef = CDB704581F7465A1003923DF /* CDMFairPlayStreaming.h */; };
 		CDB7045B1F7465A1003923DF /* CDMFairPlayStreaming.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CDB704591F7465A1003923DF /* CDMFairPlayStreaming.cpp */; };
@@ -6961,7 +6967,7 @@
 		EAFC07D2A3474D9770485DDB /* BlockHitTester.h in Headers */ = {isa = PBXBuildFile; fileRef = CFC04BA537D7C75DF1DE04B9 /* BlockHitTester.h */; };
 		EC23624B727C71E5E154A662 /* FormControlPainter.h in Headers */ = {isa = PBXBuildFile; fileRef = 96DBBB8C353013AEC6CB0275 /* FormControlPainter.h */; };
 		2F423DEF157F1D7904DDBCBF /* PaintContentsClip.h in Headers */ = {isa = PBXBuildFile; fileRef = 933C05D47FCA082B3FD9ED86 /* PaintContentsClip.h */; };
-		F748606BC556D55DB7366B9F /* DisplayBox.h in Headers */ = {isa = PBXBuildFile; fileRef = EC28755DB4DA97FBCB82A26C /* DisplayBox.h */; };
+		F748606BC556D55DB7366B9F /* DisplayIteratorBox.h in Headers */ = {isa = PBXBuildFile; fileRef = EC28755DB4DA97FBCB82A26C /* DisplayIteratorBox.h */; };
 		F7E75E30DC1EA6F01ADC1B3D /* ReplicaPainter.h in Headers */ = {isa = PBXBuildFile; fileRef = FE85F11C16CA68C93EDC2039 /* ReplicaPainter.h */; };
 		49DE554780BF4D5CCD316CBF /* BoxHitTester.h in Headers */ = {isa = PBXBuildFile; fileRef = 4F9A30AB0229BB816C0744BB /* BoxHitTester.h */; };
 		BB6B9515802E572074D427CC /* FrameSetPainter.h in Headers */ = {isa = PBXBuildFile; fileRef = 0C16B409A063F0A2A3F6547E /* FrameSetPainter.h */; };
@@ -7839,12 +7845,14 @@
 
 /* Begin PBXFileReference section */
 		007F5A3B4970492C6D055ADA /* WebGLTexImageSourceSizing.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WebGLTexImageSourceSizing.h; sourceTree = "<group>"; };
-		18DD01D77EDCD9D4813A430A /* HTMLNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLNames.swift; sourceTree = "<group>"; };
+		596EC66841C2F3BBC96D7EE3 /* ApplePayDelegateSessionUpdate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ApplePayDelegateSessionUpdate.h; sourceTree = "<group>"; };
+		64E2FEE3C3B0AE4998EFBA58 /* ApplePayDelegateSessionUpdate.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = ApplePayDelegateSessionUpdate.idl; sourceTree = "<group>"; };
 		666BF828E7FF1F26C532E90A /* SpatialMediaFragment.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SpatialMediaFragment.cpp; sourceTree = "<group>"; };
 		86CFA5D131AA05AA716D0512 /* DOMWindow+DocumentPictureInPicture.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = "DOMWindow+DocumentPictureInPicture.idl"; sourceTree = "<group>"; };
 		995B9A9688FE73824BE0085A /* DocumentPictureInPictureEvent.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = DocumentPictureInPictureEvent.idl; sourceTree = "<group>"; };
 		A72BABAD95B13D76675E99DB /* DocumentPictureInPictureEvent.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DocumentPictureInPictureEvent.cpp; sourceTree = "<group>"; };
 		B5DD6607340C81D7E8B9964A /* JSImageDataDOMJIT.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = JSImageDataDOMJIT.cpp; sourceTree = "<group>"; };
+		B6CFDB088659926DDA8801CE /* JSApplePayDelegateSessionUpdate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = JSApplePayDelegateSessionUpdate.h; sourceTree = "<group>"; };
 		CA598F5455BC441BACFC465F /* DocumentPictureInPictureEvent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DocumentPictureInPictureEvent.h; sourceTree = "<group>"; };
 		333D094E1DE73959720F5197 /* DocumentPictureInPicture.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = DocumentPictureInPicture.idl; sourceTree = "<group>"; };
 		91FEDEADB12F6D50CDCECE52 /* DocumentPictureInPicture.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DocumentPictureInPicture.cpp; sourceTree = "<group>"; };
@@ -14384,6 +14392,7 @@
 		7199B94A2551F0E100494A57 /* StyleContentAlignmentData.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = StyleContentAlignmentData.cpp; sourceTree = "<group>"; };
 		7199B94F2552103E00494A57 /* StyleSelfAlignmentData.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = StyleSelfAlignmentData.cpp; sourceTree = "<group>"; };
 		F882D6696650A45AA65EE687 /* Scheduler.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Scheduler.h; sourceTree = "<group>"; };
+		F9A87F5BFABAB57181D4535C /* JSApplePayDelegateSessionUpdate.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = JSApplePayDelegateSessionUpdate.cpp; sourceTree = "<group>"; };
 		FEEDFACE000000000000A005 /* UsedStyle.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = UsedStyle.cpp; sourceTree = "<group>"; };
 		7199F81E26FE15C000C627C2 /* close-button.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "close-button.js"; sourceTree = "<group>"; };
 		7199F82226FE161F00C627C2 /* close-support.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "close-support.js"; sourceTree = "<group>"; };
@@ -14415,13 +14424,19 @@
 		71B0460A1DD3C2EE00EE19CF /* status-support.js */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.javascript; path = "status-support.js"; sourceTree = "<group>"; };
 		71B28424203CEC0B0036AA5D /* JSCSSAnimation.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = JSCSSAnimation.cpp; sourceTree = "<group>"; };
 		71B28426203CEC0D0036AA5D /* JSCSSAnimation.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = JSCSSAnimation.h; sourceTree = "<group>"; };
-		71B362F730BEBB9D00D2B2D6 /* AnimationTriggerOptions.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = AnimationTriggerOptions.idl; sourceTree = "<group>"; };
-		71B362F630BEBB9D00D2B2D6 /* AnimationTriggerOptions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AnimationTriggerOptions.h; sourceTree = "<group>"; };
-		71B362F530BEBB9D00D2B2D6 /* AnimationTriggerBehavior.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = AnimationTriggerBehavior.idl; sourceTree = "<group>"; };
-		71B362F430BEBB9D00D2B2D6 /* AnimationTriggerBehavior.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AnimationTriggerBehavior.h; sourceTree = "<group>"; };
+		71B362F530BEBB9D00D2B2D6 /* AnimationTriggerAction.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = AnimationTriggerAction.idl; sourceTree = "<group>"; };
+		71B362F430BEBB9D00D2B2D6 /* AnimationTriggerAction.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AnimationTriggerAction.h; sourceTree = "<group>"; };
 		71B362F330BEBB9D00D2B2D6 /* AnimationTrigger.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = AnimationTrigger.idl; sourceTree = "<group>"; };
 		71B362F230BEBB9D00D2B2D6 /* AnimationTrigger.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AnimationTrigger.cpp; sourceTree = "<group>"; };
 		71B362F130BEBB9D00D2B2D6 /* AnimationTrigger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AnimationTrigger.h; sourceTree = "<group>"; };
+		71B351F830BEB7CC00D2B2D6 /* AnimationTriggersController.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AnimationTriggersController.cpp; sourceTree = "<group>"; };
+		71B351F730BEB7CC00D2B2D6 /* AnimationTriggersController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AnimationTriggersController.h; sourceTree = "<group>"; };
+		71C4A2E030C4A2D000D2B2D6 /* TimelineTrigger.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TimelineTrigger.cpp; sourceTree = "<group>"; };
+		71C4A2E130C4A2D000D2B2D6 /* TimelineTrigger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimelineTrigger.h; sourceTree = "<group>"; };
+		71C4A2E330C4A2D000D2B2D6 /* TimelineTriggerRange.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TimelineTriggerRange.cpp; sourceTree = "<group>"; };
+		71C4A2E430C4A2D000D2B2D6 /* TimelineTriggerRange.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimelineTriggerRange.h; sourceTree = "<group>"; };
+		71C4A2E630C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimelineTriggerRangeInit.h; sourceTree = "<group>"; };
+		71C4A2E730C4A2D000D2B2D6 /* TimelineTriggerRangeInit.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = TimelineTriggerRangeInit.idl; sourceTree = "<group>"; };
 		71B5AB2421F1D9E200376E5C /* PointerCaptureController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PointerCaptureController.h; sourceTree = "<group>"; };
 		71B5AB2521F1D9E300376E5C /* PointerCaptureController.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PointerCaptureController.cpp; sourceTree = "<group>"; };
 		71BDCDEC2C98061200D7F253 /* EffectTiming.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = EffectTiming.cpp; sourceTree = "<group>"; };
@@ -16547,6 +16562,7 @@
 		9393E5FE151A99F200066F06 /* CSSImageSetValue.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CSSImageSetValue.h; sourceTree = "<group>"; };
 		93955A4103D72932008635CE /* RenderTreeAsText.h */ = {isa = PBXFileReference; fileEncoding = 4; indentWidth = 4; lastKnownFileType = sourcecode.c.h; path = RenderTreeAsText.h; sourceTree = "<group>"; tabWidth = 8; usesTabs = 0; };
 		E4D5A1C02F0B000100DC0001 /* RenderTreeDocumentState.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RenderTreeDocumentState.h; sourceTree = "<group>"; };
+		E4D5A1C22F0B000100DC0001 /* RenderTreePageSettings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RenderTreePageSettings.h; sourceTree = "<group>"; };
 		93955A4203D72932008635CE /* RenderTreeAsText.cpp */ = {isa = PBXFileReference; fileEncoding = 4; indentWidth = 4; lastKnownFileType = sourcecode.cpp.cpp; path = RenderTreeAsText.cpp; sourceTree = "<group>"; tabWidth = 8; usesTabs = 0; };
 		939B02EC0EA2DBC400C54570 /* WidthIterator.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WidthIterator.cpp; sourceTree = "<group>"; };
 		939B02ED0EA2DBC400C54570 /* WidthIterator.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WidthIterator.h; sourceTree = "<group>"; };
@@ -16868,6 +16884,8 @@
 		9746AF2014F4DDE6003E7A70 /* PositionErrorCallback.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PositionErrorCallback.h; sourceTree = "<group>"; };
 		9746AF2114F4DDE6003E7A70 /* PositionErrorCallback.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = PositionErrorCallback.idl; sourceTree = "<group>"; };
 		9746AF2214F4DDE6003E7A70 /* PositionOptions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PositionOptions.h; sourceTree = "<group>"; };
+		ACC0DE001DF9F95100D33001 /* AccuracyMode.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AccuracyMode.h; sourceTree = "<group>"; };
+		ACC0DE001DF9F95100D33003 /* AccuracyMode.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = AccuracyMode.idl; sourceTree = "<group>"; };
 		974A862014B7ADBB003FDC76 /* FrameDestructionObserver.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = FrameDestructionObserver.cpp; sourceTree = "<group>"; };
 		974A862114B7ADBB003FDC76 /* FrameDestructionObserver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FrameDestructionObserver.h; sourceTree = "<group>"; };
 		974D2DA2146A535D00D51F8B /* SecurityPolicy.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SecurityPolicy.cpp; sourceTree = "<group>"; };
@@ -21650,8 +21668,8 @@
 		CDAC996D2F6755560090C819 /* JSDOMConvertBufferSource.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = JSDOMConvertBufferSource.cpp; sourceTree = "<group>"; };
 		CDAD1A5727AFBF3900699285 /* MIMETypeUtilities.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MIMETypeUtilities.h; sourceTree = "<group>"; };
 		CDAD1A5827AFBF3900699285 /* MIMETypeUtilities.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = MIMETypeUtilities.cpp; sourceTree = "<group>"; };
-		CDAD8DED2BEC7B8000107D24 /* VideoTargetFactory.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VideoTargetFactory.h; sourceTree = "<group>"; };
-		CDAD8DEE2BEC7B8000107D24 /* VideoTargetFactory.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = VideoTargetFactory.mm; sourceTree = "<group>"; };
+		CDAD8DED2BEC7B8000107D24 /* VideoTargetCocoa.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VideoTargetCocoa.h; sourceTree = "<group>"; };
+		CDAD8DEE2BEC7B8000107D24 /* VideoTargetCocoa.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = VideoTargetCocoa.mm; sourceTree = "<group>"; };
 		CDAD8DF42BED37E600107D24 /* VideoTarget.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VideoTarget.h; sourceTree = "<group>"; };
 		CDAE8C071746B95700532D78 /* PlatformMediaSessionManager.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PlatformMediaSessionManager.cpp; sourceTree = "<group>"; };
 		CDAE8C081746B95700532D78 /* PlatformMediaSessionManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PlatformMediaSessionManager.h; sourceTree = "<group>"; };
@@ -23068,8 +23086,8 @@
 		96DBBB8C353013AEC6CB0275 /* FormControlPainter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FormControlPainter.h; sourceTree = "<group>"; };
 		C70B51FFA1E6A8C8EC774CE6 /* PaintContentsClip.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PaintContentsClip.cpp; sourceTree = "<group>"; };
 		933C05D47FCA082B3FD9ED86 /* PaintContentsClip.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PaintContentsClip.h; sourceTree = "<group>"; };
-		EC28755DB4DA97FBCB82A26C /* DisplayBox.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DisplayBox.h; sourceTree = "<group>"; };
-		67EC90347C0B32FD50038FE0 /* DisplayBox.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DisplayBox.cpp; sourceTree = "<group>"; };
+		EC28755DB4DA97FBCB82A26C /* DisplayIteratorBox.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DisplayIteratorBox.h; sourceTree = "<group>"; };
+		67EC90347C0B32FD50038FE0 /* DisplayIteratorBox.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DisplayIteratorBox.cpp; sourceTree = "<group>"; };
 		5C68B69D09CCBE32C8090C36 /* ReplicaPainter.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ReplicaPainter.cpp; sourceTree = "<group>"; };
 		FE85F11C16CA68C93EDC2039 /* ReplicaPainter.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ReplicaPainter.h; sourceTree = "<group>"; };
 		F89ED8949691202F72B6D18F /* BoxHitTester.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = BoxHitTester.cpp; sourceTree = "<group>"; };
@@ -25721,6 +25739,8 @@
 				95EAD568266EF2F9004B9CF1 /* ApplePayDateComponentsRange.idl */,
 				74C2F53D29AC9B0A006C5F97 /* ApplePayDeferredPaymentRequest.h */,
 				74C2F53F29AC9B1C006C5F97 /* ApplePayDeferredPaymentRequest.idl */,
+				596EC66841C2F3BBC96D7EE3 /* ApplePayDelegateSessionUpdate.h */,
+				64E2FEE3C3B0AE4998EFBA58 /* ApplePayDelegateSessionUpdate.idl */,
 				950183CB25D633D800D4340F /* ApplePayDetailsUpdateBase.h */,
 				950183C925D633D800D4340F /* ApplePayDetailsUpdateBase.idl */,
 				42B6D0F62ACAEC0200AE5EC1 /* ApplePayDisbursementRequest.h */,
@@ -25945,6 +25965,8 @@
 				95EAD585266EF569004B9CF1 /* JSApplePayDateComponents.h */,
 				95EAD588266EF579004B9CF1 /* JSApplePayDateComponentsRange.cpp */,
 				95EAD589266EF579004B9CF1 /* JSApplePayDateComponentsRange.h */,
+				F9A87F5BFABAB57181D4535C /* JSApplePayDelegateSessionUpdate.cpp */,
+				B6CFDB088659926DDA8801CE /* JSApplePayDelegateSessionUpdate.h */,
 				953BCEB125D6283C00A4A2A1 /* JSApplePayDetailsUpdateBase.cpp */,
 				953BCEAF25D6283C00A4A2A1 /* JSApplePayDetailsUpdateBase.h */,
 				1ADFDFE11E71DCA0008F5D34 /* JSApplePayError.cpp */,
@@ -28346,8 +28368,8 @@
 		F365B7CBD5D8B48FB14B5998 /* display */ = {
 			isa = PBXGroup;
 			children = (
-				67EC90347C0B32FD50038FE0 /* DisplayBox.cpp */,
-				EC28755DB4DA97FBCB82A26C /* DisplayBox.h */,
+				67EC90347C0B32FD50038FE0 /* DisplayIteratorBox.cpp */,
+				EC28755DB4DA97FBCB82A26C /* DisplayIteratorBox.h */,
 			);
 			path = display;
 			sourceTree = "<group>";
@@ -30870,7 +30892,6 @@
 				A8BC04911214F69600B5F122 /* HTMLEntityTable.cpp */,
 				A8D06B380A265DCD005E7203 /* HTMLNames.cpp */,
 				A8D06B370A265DCD005E7203 /* HTMLNames.h */,
-				18DD01D77EDCD9D4813A430A /* HTMLNames.swift */,
 				1AC900C01943C0A0008625B5 /* HTTPHeaderNames.cpp */,
 				1AC900C11943C0A0008625B5 /* HTTPHeaderNames.gperf */,
 				1AC900C21943C0A0008625B5 /* HTTPHeaderNames.h */,
@@ -32153,10 +32174,10 @@
 				71B362F230BEBB9D00D2B2D6 /* AnimationTrigger.cpp */,
 				71B362F130BEBB9D00D2B2D6 /* AnimationTrigger.h */,
 				71B362F330BEBB9D00D2B2D6 /* AnimationTrigger.idl */,
-				71B362F430BEBB9D00D2B2D6 /* AnimationTriggerBehavior.h */,
-				71B362F530BEBB9D00D2B2D6 /* AnimationTriggerBehavior.idl */,
-				71B362F630BEBB9D00D2B2D6 /* AnimationTriggerOptions.h */,
-				71B362F730BEBB9D00D2B2D6 /* AnimationTriggerOptions.idl */,
+				71B362F430BEBB9D00D2B2D6 /* AnimationTriggerAction.h */,
+				71B362F530BEBB9D00D2B2D6 /* AnimationTriggerAction.idl */,
+				71B351F830BEB7CC00D2B2D6 /* AnimationTriggersController.cpp */,
+				71B351F730BEB7CC00D2B2D6 /* AnimationTriggersController.h */,
 				7156BC9F21CA350600534397 /* BasicEffectTiming.h */,
 				BC5EBA0E0E823E4700B25965 /* BlendingKeyframes.cpp */,
 				BC5EBA0F0E823E4700B25965 /* BlendingKeyframes.h */,
@@ -32245,6 +32266,12 @@
 				1A7398452CA4A08700FDD4F8 /* TimelineRangeOffset.idl */,
 				BC9CC61D2E79E53200592740 /* TimelineRangeValue.cpp */,
 				BC9CC61B2E79E4ED00592740 /* TimelineRangeValue.h */,
+				71C4A2E030C4A2D000D2B2D6 /* TimelineTrigger.cpp */,
+				71C4A2E130C4A2D000D2B2D6 /* TimelineTrigger.h */,
+				71C4A2E330C4A2D000D2B2D6 /* TimelineTriggerRange.cpp */,
+				71C4A2E430C4A2D000D2B2D6 /* TimelineTriggerRange.h */,
+				71C4A2E630C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h */,
+				71C4A2E730C4A2D000D2B2D6 /* TimelineTriggerRangeInit.idl */,
 				7135169D2AE6EF2800718EBE /* ViewTimeline.cpp */,
 				7135169F2AE6EF2900718EBE /* ViewTimeline.h */,
 				713516A12AE6EF2A00718EBE /* ViewTimeline.idl */,
@@ -34381,6 +34408,8 @@
 			isa = PBXGroup;
 			children = (
 				465C3D1927B991C80021302F /* cocoa */,
+				ACC0DE001DF9F95100D33001 /* AccuracyMode.h */,
+				ACC0DE001DF9F95100D33003 /* AccuracyMode.idl */,
 				9746AF1314F4DDE6003E7A70 /* Geolocation.cpp */,
 				9746AF1414F4DDE6003E7A70 /* Geolocation.h */,
 				9746AF1514F4DDE6003E7A70 /* Geolocation.idl */,
@@ -37724,8 +37753,8 @@
 				1C436D122999889400C59A5E /* UnrealizedCoreTextFont.h */,
 				512FF6D42B312DAD00899005 /* VideoMediaSampleRenderer.h */,
 				512FF6D52B312DAD00899005 /* VideoMediaSampleRenderer.mm */,
-				CDAD8DED2BEC7B8000107D24 /* VideoTargetFactory.h */,
-				CDAD8DEE2BEC7B8000107D24 /* VideoTargetFactory.mm */,
+				CDAD8DED2BEC7B8000107D24 /* VideoTargetCocoa.h */,
+				CDAD8DEE2BEC7B8000107D24 /* VideoTargetCocoa.mm */,
 				CDF994FF24C28136002EA062 /* VideoTrackPrivateWebM.cpp */,
 				CDF994FE24C28136002EA062 /* VideoTrackPrivateWebM.h */,
 				CD6FE5B724BCE645009FCDA4 /* VP9UtilitiesCocoa.h */,
@@ -43076,6 +43105,7 @@
 				1163F82124E5D59B000AB960 /* RenderTreeMutationDisallowedScope.h */,
 				EE6C530E2F8830E100C7B706 /* RenderTreeOrder.cpp */,
 				EE6C530D2F8830BD00C7B706 /* RenderTreeOrder.h */,
+				E4D5A1C22F0B000100DC0001 /* RenderTreePageSettings.h */,
 				E4B41E330CBFB60900AF2ECE /* RenderVideo.cpp */,
 				E4B41E340CBFB60900AF2ECE /* RenderVideo.h */,
 				CD4F79822EB441CF0031F5E4 /* RenderVideoInlines.h */,
@@ -44794,6 +44824,7 @@
 				69A6CBAD1C6BE42C00B836E9 /* AccessibilitySVGObject.h in Headers */,
 				29A812410FBB9C1D00510293 /* AccessibilityTableColumn.h in Headers */,
 				29A8123F0FBB9C1D00510293 /* AccessibilityTableHeaderContainer.h in Headers */,
+				ACC0DE001DF9F95100D33002 /* AccuracyMode.h in Headers */,
 				7C5222991E1DAE1C002CB8F7 /* ActiveDOMCallback.h in Headers */,
 				E1C4DE690EA75C1E0023CCD6 /* ActiveDOMObject.h in Headers */,
 				724EE5501DC80D7F00A91FFB /* ActivityState.h in Headers */,
@@ -44833,8 +44864,8 @@
 				71025ECD1F99F0CE004A250C /* AnimationTimeline.h in Headers */,
 				7181A16C244F0F40007D8A24 /* AnimationTimelinesController.h in Headers */,
 				71B362F830BEBBB000D2B2D6 /* AnimationTrigger.h in Headers */,
-				71B362F930BEBBB000D2B2D6 /* AnimationTriggerBehavior.h in Headers */,
-				71B362FA30BEBBB000D2B2D6 /* AnimationTriggerOptions.h in Headers */,
+				71B362F930BEBBB000D2B2D6 /* AnimationTriggerAction.h in Headers */,
+				71B351F930BEB7DA00D2B2D6 /* AnimationTriggersController.h in Headers */,
 				0F580FAF149800D400FB5BD8 /* AnimationUtilities.h in Headers */,
 				A4C123B1612DD272D1371C17 /* AnnexBUtilities.h in Headers */,
 				57152B5A21CB3E88000C37CA /* ApduCommand.h in Headers */,
@@ -44856,6 +44887,7 @@
 				95EAD56D266EF2FA004B9CF1 /* ApplePayDateComponents.h in Headers */,
 				95EAD56A266EF2FA004B9CF1 /* ApplePayDateComponentsRange.h in Headers */,
 				74C2F53E29AC9B0B006C5F97 /* ApplePayDeferredPaymentRequest.h in Headers */,
+				B553C704CDD1986BEA973783 /* ApplePayDelegateSessionUpdate.h in Headers */,
 				950183CD25D633D900D4340F /* ApplePayDetailsUpdateBase.h in Headers */,
 				42B6D0F72ACAEC0300AE5EC1 /* ApplePayDisbursementRequest.h in Headers */,
 				A12C59EE2035FC9B0012236B /* ApplePayError.h in Headers */,
@@ -45997,10 +46029,10 @@
 				835D54C51F4DE53800E60671 /* DirectoryFileListCreator.h in Headers */,
 				F47A09D120A93A9700240FAE /* DisabledAdaptations.h in Headers */,
 				7EDAAFC919A2CCDC0034DFD1 /* DiskCacheMonitorCocoa.h in Headers */,
-				F748606BC556D55DB7366B9F /* DisplayBox.h in Headers */,
 				07ED19382762769400AF1EC5 /* DisplayCaptureManager.h in Headers */,
 				07C6778629ACFB820083C923 /* DisplayCapturePromptType.h in Headers */,
 				07BB1E7027176CD9001DF289 /* DisplayCaptureSourceCocoa.h in Headers */,
+				F748606BC556D55DB7366B9F /* DisplayIteratorBox.h in Headers */,
 				0FE5FBD31C3DD51E0007A2CA /* DisplayList.h in Headers */,
 				7261481C2A97C66F00B75E32 /* DisplayListItem.h in Headers */,
 				0FE5FBD51C3DD51E0007A2CA /* DisplayListItems.h in Headers */,
@@ -47122,6 +47154,7 @@
 				95EAD582266EF539004B9CF1 /* JSApplePayCouponCodeUpdate.h in Headers */,
 				95EAD587266EF56A004B9CF1 /* JSApplePayDateComponents.h in Headers */,
 				95EAD58B266EF57A004B9CF1 /* JSApplePayDateComponentsRange.h in Headers */,
+				C3B5545C1CD6D06F3BBDDDCC /* JSApplePayDelegateSessionUpdate.h in Headers */,
 				953BCEB225D6283D00A4A2A1 /* JSApplePayDetailsUpdateBase.h in Headers */,
 				A12C59F920360ACB0012236B /* JSApplePayError.h in Headers */,
 				A1BB85B22159B1A10067E07D /* JSApplePayErrorCode.h in Headers */,
@@ -49208,6 +49241,7 @@
 				E4D5A1C12F0B000100DC0001 /* RenderTreeDocumentState.h in Headers */,
 				1163F82424E5D5AE000AB960 /* RenderTreeMutationDisallowedScope.h in Headers */,
 				EE6C530F2F8831FF00C7B706 /* RenderTreeOrder.h in Headers */,
+				E4D5A1C32F0B000100DC0001 /* RenderTreePageSettings.h in Headers */,
 				E47C392E1FE6E0F700BBBC6B /* RenderTreePosition.h in Headers */,
 				E47C392F1FE6E0F900BBBC6B /* RenderTreeUpdater.h in Headers */,
 				E47C39311FE6E10200BBBC6B /* RenderTreeUpdaterGeneratedContent.h in Headers */,
@@ -50540,6 +50574,9 @@
 				1A7398472CA4A2A300FDD4F8 /* TimelineRangeOffset.h in Headers */,
 				BC9CC61C2E79E4ED00592740 /* TimelineRangeValue.h in Headers */,
 				7553CFE8108F473F00EA281E /* TimelineRecordFactory.h in Headers */,
+				71C4A2E830C4A2D000D2B2D6 /* TimelineTrigger.h in Headers */,
+				71C4A2E930C4A2D000D2B2D6 /* TimelineTriggerRange.h in Headers */,
+				71C4A2EA30C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h in Headers */,
 				9305B24D098F1B6B00C28855 /* Timer.h in Headers */,
 				E44613B00CD6331000FADA75 /* TimeRanges.h in Headers */,
 				2D7ED0AB1BAE99170043B3E5 /* TimerEventBasedMock.h in Headers */,
@@ -50714,7 +50751,7 @@
 				0757B13E214AE79900794B0D /* VideoPreset.h in Headers */,
 				A1DD618A2B7EB59400075A92 /* VideoReceiverEndpoint.h in Headers */,
 				CDAD8DFB2BED3B0200107D24 /* VideoTarget.h in Headers */,
-				CDAD8DFC2BED4D2C00107D24 /* VideoTargetFactory.h in Headers */,
+				CDAD8DFC2BED4D2C00107D24 /* VideoTargetCocoa.h in Headers */,
 				CDC939A81E9BDFB100BB768D /* VideoToolboxSoftLink.h in Headers */,
 				BE88E0DF1715D2A200658D98 /* VideoTrack.h in Headers */,
 				CD1F9B1827023A2A00617EB6 /* VideoTrackClient.h in Headers */,
@@ -51769,7 +51806,6 @@
 				7BE37F7A27BB86AB007A6CD3 /* GraphicsContextGLCocoa.mm in Sources */,
 				7C3E510B18DF8F3500C112F7 /* HTMLConverter.mm in Sources */,
 				A8D06B3A0A265DCD005E7203 /* HTMLNames.cpp in Sources */,
-				22F50D0080943FE4847C10BC /* HTMLNames.swift in Sources */,
 				1AC900C31943C0FC008625B5 /* HTTPHeaderNames.cpp in Sources */,
 				CD27AE5122A9868700947FF9 /* ImageRotationSessionVT.mm in Sources */,
 				070E2D0F26F250890014AAC3 /* InbandChapterTrackPrivateAVFObjC.mm in Sources */,
@@ -52536,7 +52572,7 @@
 				41FFD2C42756570F00501BBF /* VideoLayerManagerObjC.mm in Sources */,
 				1F7DDE742B6C66EF001816A1 /* VideoPresentationInterfaceAVKitLegacy.mm in Sources */,
 				3FBC4AF3189881560046EE38 /* VideoPresentationInterfaceIOS.mm in Sources */,
-				CDAD8DF12BEC7EDF00107D24 /* VideoTargetFactory.mm in Sources */,
+				CDAD8DF12BEC7EDF00107D24 /* VideoTargetCocoa.mm in Sources */,
 				26F9A83818A046AC00AEB88A /* ViewportConfiguration.cpp in Sources */,
 				CDED1C3C24CD305700934E12 /* VP9UtilitiesCocoa.mm in Sources */,
 				A14832B1187F61E100DA63A6 /* WAKAppKitStubs.mm in Sources */,

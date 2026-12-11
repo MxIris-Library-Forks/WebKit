@@ -31,6 +31,7 @@
 #include "MessageReceiver.h"
 #include "ProvisionalFrameCreationParameters.h"
 #include "Untrusted.h"
+#include <WebCore/CachePolicy.h>
 #include <WebCore/CertificateInfo.h>
 #include <WebCore/DocumentSecurityPolicy.h>
 #include <WebCore/FrameGeometrySyncData.h>
@@ -88,6 +89,7 @@ struct NavigationIdentifierType;
 struct NodeIdentifierType;
 struct ScrollRectToVisibleOptions;
 
+enum class ClearProvisionalItem : bool;
 enum class FocusDirection : uint8_t;
 enum class FoundElementInRemoteFrame : bool;
 enum class MouseEventPolicy : uint8_t;
@@ -181,7 +183,7 @@ public:
 
     void navigateServiceWorkerClient(WebCore::ScriptExecutionContextIdentifier, const URL&, CompletionHandler<void(std::optional<WebCore::PageIdentifier>, std::optional<WebCore::FrameIdentifier>)>&&);
 
-    void loadURL(const URL&, const String& referrer = String());
+    void loadURL(const URL&, const String& referrer = String(), WebCore::AllowFragmentNavigationToCurrentURL = WebCore::AllowFragmentNavigationToCurrentURL::No);
     // Sub frames only. For main frames, use WebPageProxy::loadData.
     void loadData(NOESCAPE_FOR_SWIFT std::span<const uint8_t>, const String& mimeType, const String& encodingName, const URL& baseURL);
 
@@ -327,6 +329,7 @@ public:
     void findFocusableElementDescendingIntoRemoteFrame(WebCore::FocusDirection, const WebCore::FocusEventData&, WebCore::ShouldFocusElement, CompletionHandler<void(WebCore::FoundElementInRemoteFrame)>&&);
     void findFocusableElementContinuingFromFrame(WebCore::FocusDirection, WebCore::FrameIdentifier, const WebCore::FocusEventData&, WebCore::ShouldFocusElement);
     void scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentifier, const WebCore::IntRect&, const WebCore::ScrollRectToVisibleOptions&);
+    void stopAllLoadersFromParentFrame(IPC::Connection&, WebCore::ClearProvisionalItem);
 
     std::optional<WebCore::DocumentSecurityPolicy> documentSecurityPolicy() const { return m_documentSecurityPolicy; }
 
@@ -349,6 +352,7 @@ public:
 
     std::optional<WebCore::IntRect> remoteFrameRect() const { return m_remoteFrameRect; }
     void setRemoteFrameRect(WebCore::IntRect rect) { m_remoteFrameRect = rect; }
+    void setSubresourceCachePolicy(WebCore::CachePolicy policy) { m_subresourceCachePolicy = policy; }
 
     const WebCore::FrameGeometrySyncData& frameGeometry() const LIFETIME_BOUND { return m_frameGeometry; }
     void setFrameGeometry(const WebCore::FrameGeometrySyncData& geometry) { m_frameGeometry = geometry; }
@@ -443,6 +447,7 @@ private:
     std::optional<WebCore::IntRect> m_remoteFrameRect;
     WebCore::FrameGeometrySyncData m_frameGeometry;
     WebCore::FrameViewportInfo m_frameViewportInfo;
+    WebCore::CachePolicy m_subresourceCachePolicy { WebCore::CachePolicy::Verify };
 #if PLATFORM(MAC)
     std::optional<FindOverlayData> m_findOverlayData;
     FindOverlayDataGeneration m_findOverlayDataGeneration;

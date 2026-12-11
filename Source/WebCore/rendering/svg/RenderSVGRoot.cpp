@@ -163,7 +163,7 @@ bool RenderSVGRoot::isEmbeddedThroughFrameContainingSVGDocument() const
     // but we only negotiate if we're in an SVG document inside object/embed, not iframe.
     if (!frame().ownerRenderer() || !frame().ownerRenderer()->isRenderEmbeddedObject() || !isDocumentElementRenderer())
         return false;
-    return frame().document()->isSVGDocument();
+    return documentState().isSVGDocument();
 }
 
 LayoutUnit RenderSVGRoot::computeReplacedLogicalWidth(IsComputingIntrinsicSize isComputingIntrinsicSize) const
@@ -508,8 +508,10 @@ void RenderSVGRoot::updateFromStyle()
 
     // Additionally update style of the anonymous RenderSVGViewportContainer,
     // which handles zoom / pan / viewBox transformations.
-    if (CheckedPtr viewportContainer = this->viewportContainer())
+    if (CheckedPtr viewportContainer = this->viewportContainer()) {
         viewportContainer->updateFromStyle();
+        viewportContainer->updateCachedNominalTransform();
+    }
 
     if (shouldApplyViewportClip())
         setHasNonVisibleOverflow();

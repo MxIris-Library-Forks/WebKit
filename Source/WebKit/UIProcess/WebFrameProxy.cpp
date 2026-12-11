@@ -316,10 +316,10 @@ void WebFrameProxy::bindAccessibilityFrameWithData(std::span<const uint8_t> data
         page->sendToProcessContainingFrame(m_frameID, Messages::WebProcess::BindAccessibilityFrameWithData(m_frameID, data));
 }
 
-void WebFrameProxy::loadURL(const URL& url, const String& referrer)
+void WebFrameProxy::loadURL(const URL& url, const String& referrer, WebCore::AllowFragmentNavigationToCurrentURL allowFragmentNavigationToCurrentURL)
 {
     if (RefPtr page = m_page.get())
-        page->sendToProcessContainingFrame(m_frameID, Messages::WebPage::LoadURLInFrame(url, referrer, m_frameID));
+        page->sendToProcessContainingFrame(m_frameID, Messages::WebPage::LoadURLInFrame(url, referrer, m_frameID, allowFragmentNavigationToCurrentURL));
 }
 
 void WebFrameProxy::loadData(std::span<const uint8_t> data, const String& type, const String& encodingName, const URL& baseURL)
@@ -943,7 +943,7 @@ Ref<FrameTreeSyncData> WebFrameProxy::calculateFrameTreeSyncData() const
     bool isSecureForPaymentSession = false;
 #endif
 
-    return FrameTreeSyncData::create(isSecureForPaymentSession, securityOrigin(), m_documentSecurityPolicy, url().protocol().toString(), IntRect { }, FrameGeometrySyncData { m_frameGeometry }, FrameViewportInfo { m_frameViewportInfo });
+    return FrameTreeSyncData::create(isSecureForPaymentSession, securityOrigin(), m_documentSecurityPolicy, url().protocol().toString(), IntRect { }, m_subresourceCachePolicy, FrameGeometrySyncData { m_frameGeometry }, FrameViewportInfo { m_frameViewportInfo });
 }
 
 Ref<SecurityOrigin> WebFrameProxy::securityOrigin() const
@@ -1303,6 +1303,16 @@ void WebFrameProxy::scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentif
     if (!childFrame || childFrame->parentFrame() != this)
         return;
     send(Messages::WebFrame::ScrollRectToVisibleContinuingFromFrame(childFrameID, rectInChildFrameView, options));
+}
+
+void WebFrameProxy::stopAllLoadersFromParentFrame(IPC::Connection& connection, WebCore::ClearProvisionalItem clearProvisionalItem)
+{
+    RefPtr parentFrame = this->parentFrame();
+    if (!parentFrame || !parentFrame->process().hasConnection(connection))
+        return;
+    send(Messages::WebFrame::StopAllLoadersFromParentFrame(clearProvisionalItem));
+    if (clearProvisionalItem == WebCore::ClearProvisionalItem::Yes)
+        takeProvisionalFrame();
 }
 
 std::optional<SharedPreferencesForWebProcess> WebFrameProxy::sharedPreferencesForWebProcess() const

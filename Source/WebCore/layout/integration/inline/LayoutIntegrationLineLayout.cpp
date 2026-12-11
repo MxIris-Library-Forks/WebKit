@@ -29,6 +29,7 @@
 #include "BlockFormattingState.h"
 #include "BlockLayoutState.h"
 #include "BlockPainter.h"
+#include "DisplayIteratorBox.h"
 #include "EventRegion.h"
 #include "FontCascadeInlines.h"
 #include "FormattingContextBoxIterator.h"
@@ -326,7 +327,7 @@ LineLayout* LineLayout::containing(RenderObject& renderer)
                 return dynamicDowncast<RenderBlockFlow>(parent->containingBlock());
             if (auto* parentBlock = dynamicDowncast<RenderBlockFlow>(renderer.parent())) {
                 if (parentBlock->childrenInline()) {
-                    ASSERT(parentBlock->settings().anonymousBlockGenerationDisabled());
+                    ASSERT(parentBlock->pageSettings().anonymousBlockGenerationDisabled);
                     return parentBlock;
                 }
             }
@@ -962,7 +963,7 @@ FloatRect LineLayout::applySVGTextFragments()
     // Move the boxes into the local coordinate system of the RenderSVGText. In LBSE its origin is
     // RenderSVGText::nominalSVGLayoutLocation(), the floored top-left of the text boundaries.
     auto origin = fullBoundaries.location();
-    if (flow().documentState().layerBasedSVGEngineEnabled)
+    if (flow().pageSettings().layerBasedSVGEngineEnabled)
         origin = flooredLayoutPoint(origin);
     for (auto& box : boxes) {
         box.moveHorizontally(-origin.x());
@@ -1308,6 +1309,18 @@ InlineIterator::LeafBoxIterator LineLayout::boxFor(const RenderElement& renderEl
     return InlineIterator::boxFor(*m_inlineContent, *firstIndex);
 }
 
+DisplayIterator::BoxIterator LineLayout::displayBoxFor(const RenderBox& box) const
+{
+    if (CheckedPtr inlineContent = m_inlineContent) {
+        if (auto index = inlineContent->firstBoxIndexForLayoutBox(protect(box.layoutBox()))) {
+            auto& inlineBox = inlineContent->displayContent().boxes[*index];
+            if (inlineBox.isAtomicInlineBox() || inlineBox.isBlockLevelBox())
+                return DisplayIterator::boxFor(*inlineContent, inlineBox);
+        }
+    }
+    return DisplayIterator::boxInFormattingContextFor(protect(flow()), box);
+}
+
 InlineIterator::InlineBoxIterator LineLayout::firstInlineBoxFor(const RenderBoxModelObject& inlineBox) const
 {
     if (!m_inlineContent)
@@ -1425,13 +1438,6 @@ Vector<FloatRect> LineLayout::collectInlineBoxRects(const RenderBoxModelObject& 
         result.append(inlineBox.blockStartRelativePhysicalRect());
     });
     return result;
-}
-
-NODELETE static LayoutPoint contentOffsetForChild(const RenderBlockFlow& root, const RenderBox& childRenderer, LayoutPoint contentOffset)
-{
-    if (root.writingMode().isBlockFlipped())
-        return root.blockStartRelativeToPhysicalForChild(childRenderer, contentOffset);
-    return contentOffset;
 }
 
 static LayoutRect toPhysicalRect(const RenderBlockFlow& root, const FloatRect& rect)
@@ -1579,17 +1585,18 @@ bool LineLayout::hitTest(const HitTestRequest& request, HitTestResult& result, c
         CheckedRef renderer = *box.layoutBox().rendererForIntegration();
 
         if (box.isBlockLevelBox()) {
-            CheckedRef renderBox = downcast<RenderBox>(renderer);
+            if (downcast<RenderBox>(renderer).hasSelfPaintingLayer())
+                continue;
+            auto displayBox = DisplayIterator::boxFor(protect(*m_inlineContent), box);
             auto childHitTest = hitTestAction == HitTestAction::ChildBlockBackgrounds ? HitTestAction::ChildBlockBackground : hitTestAction;
-            LayoutPoint childPoint = contentOffsetForChild(flow(), renderBox, accumulatedOffset);
-            if (!renderBox->hasSelfPaintingLayer() && Paint::hitTest(renderBox.get(), request, result, locationInContainer, childPoint, childHitTest))
+            if (Paint::hitTest(*displayBox, request, result, locationInContainer, accumulatedOffset + displayBox->offsetInParent(), childHitTest))
                 return true;
             continue;
         }
 
         if (box.isAtomicInlineBox()) {
-            CheckedRef renderBox = downcast<RenderBox>(renderer);
-            if (Paint::hitTestAllActions(renderBox.get(), request, result, locationInContainer, contentOffsetForChild(flow(), renderBox, accumulatedOffset)))
+            auto displayBox = DisplayIterator::boxFor(protect(*m_inlineContent), box);
+            if (Paint::hitTestAllActions(*displayBox, request, result, locationInContainer, accumulatedOffset + displayBox->offsetInParent()))
                 return true;
             continue;
         }

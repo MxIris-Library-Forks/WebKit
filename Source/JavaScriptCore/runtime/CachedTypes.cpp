@@ -51,6 +51,7 @@
 #include <wtf/StdLibExtras.h>
 #include <wtf/UUID.h>
 #include <wtf/text/AtomStringImpl.h>
+#include <wtf/text/SymbolRegistry.h>
 
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
 
@@ -784,9 +785,9 @@ public:
             if (m_isRegistered) {
                 String str(buffer);
                 if (m_isPrivate)
-                    symbol = static_cast<SymbolImpl*>(&protect(vm.privateSymbolRegistry())->symbolForKey(str.impl()).leakRef());
+                    symbol = static_cast<SymbolImpl*>(&SymbolRegistry::privateSymbolForKey(*str.impl()).leakRef());
                 else
-                    symbol = static_cast<SymbolImpl*>(&protect(vm.symbolRegistry())->symbolForKey(str.impl()).leakRef());
+                    symbol = static_cast<SymbolImpl*>(&SymbolRegistry::symbolForKey(*str.impl()).leakRef());
             } else if (m_isWellKnownSymbol)
                 symbol = BuiltinNames::singleton().lookUpWellKnownSymbol(buffer);
             else
@@ -1919,8 +1920,9 @@ public:
     NODELETE unsigned needsClassFieldInitializer() const { return m_needsClassFieldInitializer; }
     NODELETE unsigned privateBrandRequirement() const { return m_privateBrandRequirement; }
     NODELETE unsigned hasName() const { return m_hasName; }
+    NODELETE unsigned isInferredName() const { return m_isInferredName; }
 
-    Identifier ecmaName(Decoder& decoder) const { return m_ecmaName.decode(decoder); }
+    Identifier ecmaOrInferredName(Decoder& decoder) const { return m_ecmaOrInferredName.decode(decoder); }
     RefPtr<TDZEnvironmentLink> parentScopeTDZVariables(Decoder& decoder) const { return m_parentScopeTDZVariables.decode(decoder); }
 
     UnlinkedFunctionExecutable::RareData* rareData(Decoder& decoder) const { return m_rareData.decode(decoder); }
@@ -1952,10 +1954,11 @@ private:
     unsigned m_needsClassFieldInitializer : 1;
     unsigned m_implementationVisibility : bitWidthOfImplementationVisibility;
     unsigned m_hasName : 1;
+    unsigned m_isInferredName : 1;
 
     CachedPtr<CachedFunctionExecutableRareData> m_rareData;
 
-    CachedIdentifier m_ecmaName;
+    CachedIdentifier m_ecmaOrInferredName;
     CachedRefPtr<CachedTDZEnvironmentLink> m_parentScopeTDZVariables;
 
     CachedWriteBarrier<CachedFunctionCodeBlock, UnlinkedFunctionCodeBlock> m_unlinkedCodeBlockForCall;
@@ -2339,10 +2342,11 @@ ALWAYS_INLINE void CachedFunctionExecutable::encode(Encoder& encoder, const Unli
     m_implementationVisibility = executable.m_implementationVisibility;
     m_privateBrandRequirement = executable.m_privateBrandRequirement;
     m_hasName = executable.m_hasName;
+    m_isInferredName = executable.m_isInferredName;
 
     m_rareData.encode(encoder, executable.m_rareData.get());
 
-    m_ecmaName.encode(encoder, executable.ecmaName());
+    m_ecmaOrInferredName.encode(encoder, executable.ecmaOrInferredName());
     m_parentScopeTDZVariables.encode(encoder, executable.m_parentScopeTDZVariables);
 
     m_unlinkedCodeBlockForCall.encode(encoder, executable.m_unlinkedCodeBlockForCall);
@@ -2388,10 +2392,11 @@ ALWAYS_INLINE UnlinkedFunctionExecutable::UnlinkedFunctionExecutable(Decoder& de
     , m_inlineAttribute(cachedExecutable.inlineAttribute())
     , m_evalContextType(cachedExecutable.evalContextType())
     , m_hasName(cachedExecutable.hasName())
+    , m_isInferredName(cachedExecutable.isInferredName())
     , m_unlinkedCodeBlockForCall()
     , m_unlinkedCodeBlockForConstruct()
 
-    , m_ecmaName(cachedExecutable.ecmaName(decoder))
+    , m_ecmaOrInferredName(cachedExecutable.ecmaOrInferredName(decoder))
     , m_parentScopeTDZVariables(cachedExecutable.parentScopeTDZVariables(decoder))
 
     , m_rareData(cachedExecutable.rareData(decoder))

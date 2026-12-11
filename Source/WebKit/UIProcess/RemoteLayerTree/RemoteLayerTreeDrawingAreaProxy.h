@@ -207,9 +207,13 @@ protected:
     bool shouldCoalesceVisualEditorStateUpdates() const override { return true; }
 
     ProcessState& processStateForConnection(IPC::Connection&) LIFETIME_BOUND;
+    ProcessState* processStateForConnectionIfExists(IPC::Connection&) LIFETIME_BOUND;
     NODELETE const ProcessState& processStateForIdentifier(WebCore::ProcessIdentifier) const LIFETIME_BOUND;
     IPC::Connection* connectionForIdentifier(WebCore::ProcessIdentifier);
     void forEachProcessState(NOESCAPE const Function<void(ProcessState&, WebProcessProxy&)>&);
+
+    bool isWaitingForDidUpdateGeometry() const { return m_isWaitingForDidUpdateGeometry; }
+    WebCore::IntSize lastSentSize() const { return m_lastSentSize; }
 
     std::unique_ptr<RemoteLayerTreeHost> m_remoteLayerTreeHost;
     bool m_needsDisplayRefreshCallbacksForDrawing { false };
@@ -227,6 +231,8 @@ private:
     virtual void pauseDisplayRefreshCallbacks() { }
 
     virtual void dispatchSetObscuredContentInsets() { }
+
+    virtual void viewSizeDidChange() { }
 
     float indicatorScale(WebCore::IntSize contentsSize) const;
     void updateDebugIndicator() final;

@@ -220,8 +220,6 @@ void RemotePageProxy::injectPageIntoNewProcess()
     }
 #endif
 
-    m_visitedLinkStoreRegistration = makeUnique<RemotePageVisitedLinkStoreRegistration>(*page, m_process);
-
     RefPtr websitePolicies = page->mainFrameWebsitePolicies();
     m_process->send(
         Messages::WebProcess::CreateWebPage(
@@ -235,7 +233,10 @@ void RemotePageProxy::injectPageIntoNewProcess()
         ), 0
     );
 
+    m_visitedLinkStoreRegistration = makeUnique<RemotePageVisitedLinkStoreRegistration>(*page, m_process);
+
     page->sendPageLevelStorageAccessToProcess(m_process, m_webPageID);
+    page->sendCORSDisablingPatternsToNetworkProcessIfNecessary(m_process, m_webPageID);
 
 #if ENABLE(WRITING_TOOLS)
     page->sendWritingToolsAvailabilityToProcess(m_process, m_webPageID);

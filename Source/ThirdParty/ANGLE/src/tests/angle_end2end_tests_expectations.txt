@@ -133,9 +133,6 @@
 359729255 METAL : VertexAttributeTest.VertexAttribPointerCopyBufferFromInvalid* = SKIP
 359729255 WGPU : VertexAttributeTest.VertexAttribPointerCopyBufferFromInvalid* = SKIP
 
-// Using a non-zero offset non-aligned with the stride.
-468923885 WGPU : VertexAttributeTest.BufferOffsetNonAlignedWithStride/* = SKIP
-
 // Propagate buffer changes to VertexArray fail on some desktop drivers
 433331119 LINUX NVIDIA OPENGL : ValidationStateChangeTest.RebindBufferShouldPickupBufferChange/* = SKIP
 433331119 LINUX NVIDIA OPENGL : ValidationStateChangeTestES31.RebindVertexBufferShouldPickupBufferChange/* = SKIP
@@ -681,6 +678,10 @@
 464927523 METAL : GLSLTest_ES3_PackUnpackEmulation.PackUnorm2x16/* = SKIP
 42266214 MAC APPLE METAL : Texture2DTest.ManySupersedingTextureUpdates/* = SKIP
 494392011 MAC METAL : MipmapTestES3.MismatchingLevelFormats/* = SKIP
+// TextureMtl::onBaseMaxLevelsChanged() asserts that the size of the base level of a 2D array
+// texture, whose depth is its number of layers, is the size of the Metal texture, whose depth is 1.
+0 METAL : TextureLevelDefinitionTestES3.*2DArray/*Rendered = SKIP
+0 METAL : TextureLevelDefinitionTestES3.AddLevelBetweenDrawsToLevel2DArray/* = SKIP
 496604559 MAC METAL : RobustResourceInitTestES3.DrawThenInvalidateThenVerifyDepthStencil/* = SKIP
 518849408 MAC OPENGL : GLSLTest.EmulateGLFragColorBroadcastInvariantFragColor/* = SKIP
 518849408 MAC OPENGL : GLSLTest.EmulateGLFragColorBroadcastInvariantFragColorUnused/* = SKIP
@@ -2700,24 +2701,21 @@
 42267012 WGPU : ClearTestES3.MidRenderPassClearWithGaps/* = SKIP
 42266974 WGPU : Texture2DTest.TextureSizeCase3/* = SKIP
 42266974 WGPU : Texture2DTest.*Superseding* = SKIP
-529276211 WGPU : MipmapTestES3.GenerateMipmapPreservesOutOfRangeMips/* = SKIP
 389145696 WGPU : MipmapTestES3.GenerateMipmapCubeBaseLevel/* = SKIP
 389145696 WGPU : MipmapTestES3.Generate3DMipmapRespecification/* = SKIP
-389145696 WGPU : MipmapTestES3.GenerateMipmapWithRedefineLevelAndTexture/* = SKIP
 389145696 WGPU : MipmapTestES3.*TextureArray* = SKIP
 389145696 WGPU : MipmapTestES3.*Texture3D* = SKIP
 // The WebGPU backend does not support depth ranges with near > far yet.
 0 WGPU : ViewportTest.ReversedDepthRangeAfterViewportAndFramebufferChanges/* = SKIP
-// The WebGPU backend does not implement uniform blocks.
-42266907 WGPU : BufferUpdateOrderTestES3.UniformBuffer*/* = SKIP
 // The WebGPU backend does not implement glCopyBufferSubData.
 42266907 WGPU : BufferUpdateOrderTestES3.CopyBufferSubData*/* = SKIP
+42266907 WGPU : UniformBufferTest.CopySubDataPartialOverwritePreservesRemainingUniformData/* = SKIP
+// The WebGPU backend does not implement buffer mapping.
+42266907 WGPU : UniformBufferTest.DrawThenUpdateThenDraw/* = SKIP
+42266907 WGPU : UniformBufferTest.VeryLargeReadback/* = SKIP
 // The WebGPU backend does not implement pbuffers: its config has a maximum pbuffer size of 0.
 42266907 WGPU : BufferUpdateOrderTest.VertexBufferUsedInSharedContextOnOtherThread*/* = SKIP
 
-42266907 WGPU : AttributeLayoutBufferIndexed.Test/* = SKIP
-42266907 WGPU : AttributeLayoutMemoryIndexed.Test/* = SKIP
-42266907 WGPU : AttributeLayoutNonIndexed.Test/* = SKIP
 42266907 WGPU : BlitFramebufferANGLETest.BlitWithMissingAttachments/* = SKIP
 // GL_DEPTH32F_STENCIL8 has no WebGPU format in the backend.
 42266907 WGPU : MultisampleResolveTest.ResolveD32FS8F4Samples/* = SKIP
@@ -2748,16 +2746,6 @@
 42267100 WGPU : GLSLTest.ConstInSamplerParameter/* = SKIP
 42267100 WGPU : GLSLTest.ConstSamplerParameterAsArgument/* = SKIP
 42267100 AST WGPU : GLSLTestNoValidation.DepthRangeUniforms/* = SKIP
-// The WGSL translator asserts on gl_FragCoord in ESSL 3.00 shaders, which it doesn't translate.
-42267100 WGPU : GLSLTest_ES3.AmbiguousHLSLIntegerFunctionParameters/* = SKIP
-42267100 WGPU : GLSLTest_ES3.DerivativeInLoopWithUniformBranch/* = SKIP
-42267100 WGPU : GLSLTest_ES3.FragCoordZW/* = SKIP
-42267100 WGPU : GLSLTest_ES3.MultipleDeclarationWithCommaOperator/* = SKIP
-42267100 WGPU : GLSLTest_ES3.MultipleDeclarationWithCommaOperatorInForLoop/* = SKIP
-42267100 WGPU : GLSLTest_ES3.NestedFloorWithLargeMultiplierInside/* = SKIP
-42267100 WGPU : GLSLTest_ES3.NonStructMemberAsFunctionArgument/* = SKIP
-42267100 WGPU : GLSLTest_ES3.SampleIDBeforeFragCoord/* = SKIP
-42267100 WGPU : GLSLTest_ES3.StructConstructorComplexExpressionWithArrayConstant/* = SKIP
 // The WGSL translator asserts on gl_PointSize in ESSL 3.00 shaders, which it doesn't translate.
 42267100 WGPU : GLSLTest_ES3.GLVertexIDIntegerTextureDrawArrays/* = SKIP
 42267100 WGPU : GLSLTest_ES3.GLVertexIDIntegerTextureDrawElements/* = SKIP
@@ -2796,23 +2784,15 @@
 42267100 WGPU : GLSLTest_ES3.FlatVaryingUsedInFoldedTernary/* = SKIP
 42267100 WGPU : GLSLTest_ES3.GLVertexIDIntegerTextureDrawElementsU8Line/* = SKIP
 42267100 WGPU : GLSLTest_ES3.GLVertexIDIntegerTextureDrawElementsU8LineIds/* = SKIP
-// The WGSL translator doesn't declare uniform blocks, so the shaders that use them don't compile.
-42267100 WGPU : GLSLTest_ES3.LongIdentifiers/* = SKIP
-42267100 WGPU : GLSLTest_ES3.LongIdentifiersWithUnderscore/* = SKIP
-42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ArrayBufferDeclaration/* = SKIP
-42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ReadSideEffect/* = SKIP
+// The shaders that read row-major matrices in expressions with side effects in loops and
+// short-circuit operators draw incorrect results.
 42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ReadSideEffectOrder/* = SKIP
-42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ReadSideEffectOrderInALoop/* = SKIP
 42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ReadSideEffectOrderSurroundedByLoop/* = SKIP
 42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ReadSideEffectShortCircuit/* = SKIP
-42267100 WGPU : GLSLTest_ES3.NamelessUniformBlockTernary/* = SKIP
+// The rewrite of row-major matrices of the WGSL translator references variables that it doesn't
+// declare, and fails the AST validation.
+42267100 WGPU : GLSLTest_ES3.MixedRowAndColumnMajorMatrices_ReadSideEffectOrderInALoop/* = SKIP
 42267100 WGPU : GLSLTest_ES3.RowMajorMatrix_NestedExpression/* = SKIP
-42267100 WGPU : GLSLTest_ES3.RowMajorMatrix_ReadMat2x3Test/* = SKIP
-42267100 WGPU : GLSLTest_ES3.RowMajorMatrix_ReadMat3x2Test/* = SKIP
-42267100 WGPU : GLSLTest_ES3.RowMajorMatrix_ReadMat4Test/* = SKIP
-42267100 WGPU : GLSLTest_ES3.UniformBlockCommaExpressionResult/* = SKIP
-42267100 WGPU : GLSLTest_ES3.UniformBlockWithSupportedFieldsStructuredBuffer/* = SKIP
-42267100 WGPU : GLSLTest_ES3.UniformBlockWithUnsupportedFieldStructuredBufferFallback/* = SKIP
 // The WGSL compiler of WebKit rejects structures with more than 1023 members, the limit of the WGSL
 // specification, and the WGSL translator doesn't split them.
 42267100 WGPU : GLSLTest_ES3.LotsOfFieldsInStruct/* = SKIP
@@ -2871,9 +2851,7 @@
 42266907 WGPU : GLSLTest_ES3.MaxVaryingWithFeedbackAndGLline/* = SKIP
 42266907 WGPU : GLSLTest_ES3.UnsuccessfulLinkFollowedByAnotherLink/* = SKIP
 42266907 WGPU : GLSLTest_ES3.UnsuccessfulRelinkWithBindAttribLocation/* = SKIP
-42266907 WGPU : IncompleteTextureTest.IncompleteTexture2D/* = SKIP
 42266907 WGPU : IndexedPointsTest* = SKIP
-42266907 WGPU : MipmapTestES3.MismatchingLevelFormats2/* = SKIP
 42266907 WGPU : PbufferTest.* = SKIP
 42266907 WGPU : PointSpritesTest.PointCoordAndPointSizeCompliance/* = SKIP
 42266907 WGPU : PointSpritesTest.PointCoordRegressionTest/* = SKIP
@@ -2885,14 +2863,11 @@
 42266907 WGPU : SamplerInNestedStructAsFunctionParameterTest.SamplerInNestedStructAsFunctionParameter/* = SKIP
 42266907 WGPU : SamplerInStructArrayAsFunctionParameterTest.SamplerInStructArrayAsFunctionParameter/* = SKIP
 395659799 WGPU : SimpleOperationTest.BlendEquationGetInteger/* = SKIP
-42266907 WGPU : SimpleStateChangeTest.DrawRepeatUnalignedVboChange/* = SKIP
 42266907 WGPU : SimpleStateChangeTest.RebindTranslatedAttribute/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGB565Validation/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGBA4444Validation/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGBA5551Validation/* = SKIP
 42266907 WGPU : StateChangeRenderTest.DepthRangeUpdates/* = SKIP
-// The WGSL translator doesn't translate unnamed uniform blocks.
-42267100 WGPU : StateChangeTestES3.UniformBlockBinding/* = SKIP
 // The WGSL translator doesn't translate gl_PointSize.
 42267100 WGPU : StateChangeTestES3.PrimitiveMode/* = SKIP
 // The WebGPU backend doesn't draw into framebuffers whose draw buffers have gaps.
@@ -2904,12 +2879,8 @@
 // The WebGPU backend doesn't implement transform feedback.
 42266907 WGPU : StateChangeTestES3.DrawPausedXfbThenNonXfbLines/* = SKIP
 42266907 WGPU : StateChangeTestES3.RedefineTransformFeedbackBuffer/* = SKIP
-// The WebGPU backend doesn't implement glPolygonOffset.
-42266907 WGPU : StateChangeTestES3.PolygonOffset/* = SKIP
-42266907 WGPU : StateChangeTestES3.PolygonOffsetFill/* = SKIP
-// The WebGPU backend doesn't implement GL_RASTERIZER_DISCARD, or culling of GL_FRONT_AND_BACK.
+// The WebGPU backend doesn't implement GL_RASTERIZER_DISCARD.
 42266907 WGPU : StateChangeTestES3.RasterizerDiscard/* = SKIP
-42266907 WGPU : StateChangeTestES3.CullFaceAndFrontFace/* = SKIP
 // The WebGPU backend doesn't implement different front and back stencil references.
 42266907 WGPU : StateChangeTestES3.StencilReferenceAndCompareMask/* = SKIP
 42266907 WGPU : StateChangeTestES3.StencilTestAndFunc/* = SKIP
@@ -2917,6 +2888,11 @@
 // The WebGPU backend draws nothing with GL_UNSIGNED_BYTE indices and primitive restart after the
 // indices change.
 42266907 WGPU : StateChangeTestES3.PrimitiveRestartWithUnsignedBytes*/* = SKIP
+// Draws that sample shadow samplers write nothing.
+42266907 WGPU : Texture2DArrayLayerSelectionTestES3.ShadowRoundsAndClampsLayerCoordinate/* = SKIP
+// WGSL has no textureSampleCompareGrad(), so the shaders that use textureGrad() of shadow samplers
+// fail to compile.
+42266907 WGPU : Texture2DArrayLayerSelectionTestES3.ShadowGradRoundsAndClampsLayerCoordinate/* = SKIP
 42266907 WGPU : TextureLimitsTest.MaxCombinedTextures/* = SKIP
 42266907 WGPU : TriangleFanDrawTest.DrawTriangleFan/* = SKIP
 42266907 WGPU : TriangleFanDrawTest.DrawTriangleFanElements/* = SKIP
@@ -2924,14 +2900,6 @@
 42266907 WGPU : VertexAttributeCachingTest.BufferMulticachingWithOneUnchangedAttrib/* = SKIP
 42266907 WGPU : VertexAttributeTest.AliasingVectorAttribLocations/* = SKIP
 42266907 WGPU : VertexAttributeTest.AliasingVectorAttribLocationsDifferingPrecisions/* = SKIP
-42266907 WGPU : VertexAttributeTest.DrawArraysWithAlignedAndUnalignedBufferOffset/* = SKIP
-42266907 WGPU : VertexAttributeTest.DrawArraysWithUnalignedBufferOffset/* = SKIP
-42266907 WGPU : VertexAttributeTest.MixedUsingBufferAndClientMemoryPointer/* = SKIP
-42266907 WGPU : VertexAttributeTest.NegativeUsingDifferentFormatAndSameBuffer/* = SKIP
-42266907 WGPU : VertexAttributeTest.NegativeUsingDifferentFormatAndSameClientMemoryPointer/* = SKIP
-42266907 WGPU : VertexAttributeTest.ShortNormalized/* = SKIP
-42266907 WGPU : VertexAttributeTest.UsingDifferentFormatAndSameBuffer/* = SKIP
-42266907 WGPU : VertexAttributeTest.UsingDifferentFormatAndSameClientMemoryPointer/* = SKIP
 42266907 AST WGPU : WebGLGLSLTest.MaxVaryingVec4PlusPointCoord/* = SKIP
 42266907 AST WGPU : WebGLGLSLTest.MaxPlusOneVaryingVec3Array/* = SKIP
 42266907 AST WGPU : WebGLGLSLTest.MaxVaryingVec3ArrayAndMaxPlusOneFloatArray/* = SKIP
@@ -2961,7 +2929,8 @@
 // only for float textures.
 42267100 WGPU : IncompleteTextureSamplingTestES3.Signed*/* = SKIP
 42267100 WGPU : IncompleteTextureSamplingTestES3.Unsigned*/* = SKIP
-// The WebGPU backend binds float textures as filterable, which rgba32float isn't.
+// The WebGPU backend binds float textures as filterable, which rgba32float isn't without the
+// float32-filterable feature. The tests skip themselves where the device has it.
 389145696 WGPU : IncompleteTextureSamplingTestES3.NonFilterableFloat*/* = SKIP
 // The WebGPU backend doesn't implement shadow samplers.
 389145696 WGPU : IncompleteTextureSamplingTestES3.Shadow*/* = SKIP
@@ -2997,6 +2966,13 @@
 42266907 WGPU : RobustResourceInitTestES3.RGBASwizzleUndefinedMipCachedThenPBOUnpacked2DArray/* = SKIP
 42266907 WGPU : RobustResourceInitTestES3.RGBASwizzleUndefinedMipCachedThenPBOUnpacked3D/* = SKIP
 42266907 WGPU : RobustResourceInitTestES3.RGBASwizzleUndefinedMipCachedThenPBOUnpackedCubeMap/* = SKIP
+42266907 WGPU : SamplingUpdateOrderTestES3.UploadFromPixelUnpackBufferBetweenDraws/* = SKIP
+// The render passes don't set the depth slice of 3D attachments.
+42266907 WGPU : TextureLevelDefinitionTestES3.*3D/*Rendered = SKIP
+42266907 WGPU : TextureLevelDefinitionTestES3.AddLevelBetweenDrawsToLevel3D/* = SKIP
+// The WGSL translator passes the layer of texelFetch() of 2D array samplers in the coordinates of
+// textureLoad(), so the shaders that use it fail to compile.
+42266907 WGPU : TextureLevelDefinitionTestES3.*2DArray/* = SKIP
 // Sampling depth and stencil textures fails bind group validation (float sample type).
 42266907 WGPU : RobustResourceInitTestES3.DepthStencilTextureInitCombinations/* = SKIP
 42266907 WGPU : RobustResourceInitTestES3.StencilClearWithDepthInit/* = SKIP
@@ -3026,10 +3002,9 @@
 42266907 WGPU : RobustResourceInitTestES3.TexSubImageInitializesRestOfLevel_Depth*/* = SKIP
 // DEPTH32F_STENCIL8 needs the depth32float-stencil8 feature, which the WebGPU device doesn't enable.
 42266907 WGPU : RobustResourceInitTestES3.TexStorage*InitializesAllLevels_Depth32FStencil8/* = SKIP
-// Textures are created with RenderAttachment usage, which WebGPU rejects for the storage formats of
-// RGB8_SNORM and RGB32F.
+// Textures are created with RenderAttachment usage, which WebGPU rejects for the storage format of
+// RGB8_SNORM.
 42266907 WGPU : RobustResourceInitTestES3.TexSubImageInitializesRestOfLevel_RGB8Snorm/* = SKIP
-42266907 WGPU : RobustResourceInitTestES3.TexSubImageInitializesRestOfLevel_RGB32F/* = SKIP
 // RGB16UI and RGB32UI have no WebGPU texture format.
 42266907 WGPU : RobustResourceInitTestES3.TexSubImageInitializesRestOfLevel_RGB16UI/* = SKIP
 42266907 WGPU : RobustResourceInitTestES3.TexSubImageInitializesRestOfLevel_RGB32UI/* = SKIP
@@ -3103,6 +3078,8 @@
 // EGL_experimental_present_path_angle D3D11 failure
 347060511 D3D11 : EGLPresentPathD3D11.ClientBufferPresentPathFast/* = SKIP
 
+// The Metal backend crashes reading a uniform buffer that has no data store, to convert its block.
+0 METAL : BufferDataTestES3.DrawWithUniformBufferWithoutDataStore/* = SKIP
 // Metal backend doesn't support different sized attachments.
 42261786 METAL : MSRTTES3Test.MultipleLevelsMultisampleMRTDraw2DColor/* = SKIP
 404959030 METAL : BlitFramebufferTest.BlitWithDifferentSizesColorAttachments/* = SKIP
@@ -3133,9 +3110,6 @@
 // Some GLES drivers don't accept BGRA as internal format for renderbuffers
 42267264 GLES : FramebufferFormatsTest.Renderbuffer_BGRA_EXT/* = SKIP
 42267264 GLES : FramebufferFormatsTest.Renderbuffer_BGRA8_EXT/* = SKIP
-
-// WebGPU does not support BGRA
-42267264 WGPU : ClearTest.*BGRA* = SKIP
 
 // Pixel (32, 32) reads Black after a GL_TRIANGLE_FAN draw, and WebGPU reports "setVertexBuffer: size overflowed".
 0 WGPU : VertexAttributeTest.OutOfBoundsOffsetNoFormatConversion/* = SKIP

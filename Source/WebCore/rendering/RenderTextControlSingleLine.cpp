@@ -209,8 +209,12 @@ void RenderTextControlSingleLine::layout()
     auto centerRendererIfNeeded = [&](RenderBox& renderer) {
         auto height = [&] {
             if (auto* blockFlow = dynamicDowncast<RenderBlockFlow>(renderer)) {
-                if (auto lineBox = InlineIterator::firstLineBoxFor(*blockFlow))
+                if (auto lineBox = InlineIterator::firstLineBoxFor(*blockFlow)) {
+                    // With text-box-trim, it's the trimmed line box that gets centered, not the content sticking out of it.
+                    if (style().textBoxTrim() != TextBoxTrim::None)
+                        return LayoutUnit { lineBox->logicalHeight() };
                     return LayoutUnit { std::max(lineBox->logicalHeight(), lineBox->contentLogicalHeight()) };
+                }
             }
             return renderer.logicalHeight();
         }();
@@ -274,35 +278,6 @@ void RenderTextControlSingleLine::layout()
         } else if (auto* placeholderLayer = placeholderBox->layer(); placeholderLayer && placeholderBox->location() != oldPlaceholderLocation)
             placeholderLayer->setNeedsPositionUpdate();
     }
-}
-
-void RenderTextControlSingleLine::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
-{
-    RenderTextControl::styleDidChange(diff, oldStyle);
-
-    // We may have set the width and the height in the old style in layout().
-    // Reset them now to avoid getting a spurious layout hint.
-    RefPtr innerBlock = innerBlockElement();
-    if (CheckedPtr innerBlockRenderer = innerBlock ? innerBlock->renderer() : nullptr) {
-        CheckedRef innerBlockStyle = innerBlockRenderer->mutableStyle();
-        innerBlockStyle->setHeight(CSS::Keyword::Auto { });
-        innerBlockStyle->setWidth(CSS::Keyword::Auto { });
-    }
-    RefPtr container = containerElement();
-    if (CheckedPtr containerRenderer = container ? container->renderer() : nullptr) {
-        CheckedRef containerStyle = containerRenderer->mutableStyle();
-        containerStyle->setHeight(CSS::Keyword::Auto { });
-        containerStyle->setWidth(CSS::Keyword::Auto { });
-    }
-    if (diff == Style::DifferenceResult::Layout) {
-        if (CheckedPtr innerTextRenderer = this->innerTextRenderer())
-            innerTextRenderer->setNeedsLayout(MarkingBehavior::ContainingBlockChain);
-        if (RefPtr placeholder = protect(inputElement())->placeholderElement()) {
-            if (CheckedPtr placeholderRenderer = placeholder->renderer())
-                placeholderRenderer->setNeedsLayout(MarkingBehavior::ContainingBlockChain);
-        }
-    }
-    setHasNonVisibleOverflow(false);
 }
 
 bool RenderTextControlSingleLine::hasControlClip() const

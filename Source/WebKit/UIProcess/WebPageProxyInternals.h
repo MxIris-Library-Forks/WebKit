@@ -35,6 +35,7 @@
 #include "EnhancedSecurityTracking.h"
 #include "GeolocationPermissionRequestManagerProxy.h"
 #include "HiddenPageThrottlingAutoIncreasesCounter.h"
+#include "IdentifierTypes.h"
 #include "LayerTreeContext.h"
 #include "OAuthFlowDetector.h"
 #include "PDFDisplayMode.h"
@@ -417,6 +418,16 @@ public:
 #if ENABLE(CONTEXT_MENUS)
     ContextMenuContextData activeContextMenuContextData;
     WeakPtr<WebProcessProxy> activeContextMenuProcess;
+#if HAVE(APPKIT_GESTURES_SUPPORT)
+    struct ContextMenuForDragRequest {
+        ContextMenuForDragRequestIdentifier identifier;
+        WeakPtr<WebProcessProxy> process;
+        CompletionHandler<void(RetainPtr<NSMenu>)> completionHandler;
+    };
+    std::optional<ContextMenuForDragRequest> contextMenuForDragRequest;
+    // The menu's delegate and item target, kept while the drag may still present it.
+    RefPtr<WebContextMenuProxy> contextMenuProxyForDrag;
+#endif
 #endif
 
 #if ENABLE(GAMEPAD)
@@ -505,6 +516,8 @@ public:
 
 #if ENABLE(WRITING_TOOLS)
     HashMap<WTF::UUID, RefPtr<WebCore::TextIndicator>> textIndicatorForAnimationID;
+    HashMap<WTF::UUID, WeakPtr<WebProcessProxy>> processForTextAnimationID;
+    HashMap<WTF::UUID, WTF::UUID> unanimatedRangeIDForTextAnimationID;
 #if ENABLE(WRITING_TOOLS_TEXT_EFFECTS)
     HashMap<WTF::UUID, RefPtr<WebCore::TextIndicator>> decorationIndicatorForAnimationID;
 #endif
@@ -621,6 +634,9 @@ public:
     UIViewController *paymentCoordinatorPresentingViewController(const WebPaymentCoordinatorProxy&) final;
     const String& paymentCoordinatorCTDataConnectionServiceType(const WebPaymentCoordinatorProxy&) final;
     Ref<PaymentAuthorizationPresenter> paymentCoordinatorAuthorizationPresenter(WebPaymentCoordinatorProxy&, PKPaymentRequest *) final;
+#if ENABLE(APPLE_PAY_DELEGATED_WEB_CHECKOUT)
+    RefPtr<PaymentAuthorizationPresenter> paymentCoordinatorDelegatedWebCheckoutPresenter(WebPaymentCoordinatorProxy&, const URL& originatingURL, const Vector<URL>& linkIconURLs) final;
+#endif
 #endif
 #if ENABLE(APPLE_PAY_REFERENCE_SESSION)
     bool paymentCoordinatorHostAppHasWebBrowserEntitlement(const WebPaymentCoordinatorProxy&) final;

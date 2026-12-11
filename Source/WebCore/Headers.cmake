@@ -321,6 +321,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     Modules/gamepad/GamepadHapticEffectType.h
     Modules/gamepad/NavigatorGamepad.h
 
+    Modules/geolocation/AccuracyMode.h
     Modules/geolocation/Geolocation.h
     Modules/geolocation/GeolocationClient.h
     Modules/geolocation/GeolocationController.h
@@ -771,8 +772,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     animation/AnimationTimeline.h
     animation/AnimationTimelinesController.h
     animation/AnimationTrigger.h
-    animation/AnimationTriggerBehavior.h
-    animation/AnimationTriggerOptions.h
+    animation/AnimationTriggerAction.h
     animation/BasicEffectTiming.h
     animation/CSSAnimation.h
     animation/CompositeOperation.h
@@ -799,6 +799,9 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     animation/StyleOriginatedAnimation.h
     animation/TimelineRangeOffset.h
     animation/TimelineRangeValue.h
+    animation/TimelineTrigger.h
+    animation/TimelineTriggerRange.h
+    animation/TimelineTriggerRangeInit.h
     animation/ViewTimeline.h
     animation/WebAnimation.h
     animation/WebAnimationTime.h
@@ -1680,7 +1683,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     layout/formattingContexts/block/BlockFormattingState.h
     layout/formattingContexts/block/BlockLayoutState.h
 
-
     layout/formattingContexts/flex/FlexFormattingContext.h
     layout/formattingContexts/flex/FlexFormattingUtils.h
     layout/formattingContexts/flex/FlexLayoutState.h
@@ -1859,6 +1861,8 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/archive/ArchiveResource.h
     loader/archive/ArchiveResourceCollection.h
     loader/archive/mhtml/MHTMLArchive.h
+
+    loader/cache/CachePolicy.h
     loader/cache/CachedCSSStyleSheet.h
     loader/cache/CachedFontLoadRequest.h
     loader/cache/CachedImage.h
@@ -3060,6 +3064,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/RenderTreeAsText.h
     rendering/RenderTreeDocumentState.h
     rendering/RenderTreeOrder.h
+    rendering/RenderTreePageSettings.h
     rendering/RenderVideo.h
     rendering/RenderVideoInlines.h
     rendering/RenderView.h

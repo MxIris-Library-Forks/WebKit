@@ -29,6 +29,7 @@
 #include "BlockHitTester.h"
 #include "BlockPainter.h"
 #include "BoxHitTester.h"
+#include "DisplayIteratorBox.h"
 #include "FormControlHitTester.h"
 #include "FrameSetPainter.h"
 #include "LegacyRenderSVGForeignObject.h"
@@ -62,8 +63,11 @@
 namespace WebCore {
 namespace Paint {
 
-void paint(const RenderBox& renderer, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+// The core dispatch takes the box's border box origin. The painters that still add the box's location themselves get
+// the parent's offset.
+static void paintAtOrigin(const RenderBox& renderer, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
+    auto paintOffset = origin - toLayoutSize(renderer.location());
     switch (renderer.type()) {
     case RenderObject::Type::BlockFlow:
     case RenderObject::Type::Button:
@@ -108,10 +112,10 @@ void paint(const RenderBox& renderer, PaintInfo& paintInfo, const LayoutPoint& p
 #if ENABLE(MATHML)
     case RenderObject::Type::MathMLTable:
 #endif
-        TablePainter::paint(downcast<RenderTable>(renderer), paintInfo, paintOffset);
+        TablePainter::paint(downcast<RenderTable>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::TableSection:
-        TablePainter::paint(downcast<RenderTableSection>(renderer), paintInfo, paintOffset);
+        TablePainter::paint(downcast<RenderTableSection>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::TableRow:
         TablePainter::paint(downcast<RenderTableRow>(renderer), paintInfo, paintOffset);
@@ -260,13 +264,13 @@ void paintSVG(RenderElement& renderer, PaintInfo& paintInfo, const LayoutPoint& 
     // Gradient stops, SVG inlines and text paths paint nothing here.
 }
 
-static inline void paintPhase(const RenderBox& box, PaintPhase phase, PaintInfo& paintInfo, const LayoutPoint& childPoint)
+static inline void paintPhase(const RenderBox& box, PaintPhase phase, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
     paintInfo.phase = phase;
-    paint(box, paintInfo, childPoint);
+    paintAtOrigin(box, paintInfo, origin);
 }
 
-void paintAsStackingContainer(const RenderBox& box, PaintInfo& paintInfo, const LayoutPoint& childPoint)
+static void paintAsStackingContainerAtOrigin(const RenderBox& box, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
     // Paint all phases atomically, as though the element established its own stacking context.
     // (See Appendix E.2, section 6.4 on inline block/table/replaced elements in the CSS2.1 specification.)
@@ -282,21 +286,22 @@ void paintAsStackingContainer(const RenderBox& box, PaintInfo& paintInfo, const 
         || paintInfo.phase == PaintPhase::AXCustomColorCollectBackgrounds;
 #endif
     if (paintsAllPhasesAtomically)
-        paint(box, paintInfo, childPoint);
+        paintAtOrigin(box, paintInfo, origin);
     else if (paintInfo.phase == paintPhaseToUse) {
-        paintPhase(box, PaintPhase::BlockBackground, paintInfo, childPoint);
-        paintPhase(box, PaintPhase::ChildBlockBackgrounds, paintInfo, childPoint);
-        paintPhase(box, PaintPhase::Float, paintInfo, childPoint);
-        paintPhase(box, PaintPhase::Foreground, paintInfo, childPoint);
-        paintPhase(box, PaintPhase::Outline, paintInfo, childPoint);
+        paintPhase(box, PaintPhase::BlockBackground, paintInfo, origin);
+        paintPhase(box, PaintPhase::ChildBlockBackgrounds, paintInfo, origin);
+        paintPhase(box, PaintPhase::Float, paintInfo, origin);
+        paintPhase(box, PaintPhase::Foreground, paintInfo, origin);
+        paintPhase(box, PaintPhase::Outline, paintInfo, origin);
 
         // Reset |paintInfo| to the original phase.
         paintInfo.phase = paintPhaseToUse;
     }
 }
 
-bool hitTest(const RenderBox& renderer, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction action)
+static bool hitTestAtOrigin(const RenderBox& renderer, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
 {
+    auto accumulatedOffset = origin - toLayoutSize(renderer.location());
     switch (renderer.type()) {
     case RenderObject::Type::BlockFlow:
     case RenderObject::Type::Button:
@@ -340,9 +345,9 @@ bool hitTest(const RenderBox& renderer, const HitTestRequest& request, HitTestRe
 #if ENABLE(MATHML)
     case RenderObject::Type::MathMLTable:
 #endif
-        return TableHitTester::hitTest(downcast<RenderTable>(renderer), request, result, locationInContainer, accumulatedOffset, action);
+        return TableHitTester::hitTest(downcast<RenderTable>(renderer), request, result, locationInContainer, origin, action);
     case RenderObject::Type::TableSection:
-        return TableHitTester::hitTest(downcast<RenderTableSection>(renderer), request, result, locationInContainer, accumulatedOffset, action);
+        return TableHitTester::hitTest(downcast<RenderTableSection>(renderer), request, result, locationInContainer, origin, action);
     case RenderObject::Type::TableRow:
         return TableHitTester::hitTest(downcast<RenderTableRow>(renderer), request, result, locationInContainer, accumulatedOffset, action);
 #if ENABLE(ATTACHMENT_ELEMENT)
@@ -449,11 +454,51 @@ bool hitTestSVG(RenderElement& renderer, const HitTestRequest& request, HitTestR
     return false;
 }
 
-bool hitTestAllActions(const RenderBox& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestFilter hitTestFilter)
+static bool hitTestAllActionsAtOrigin(const RenderBox& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestFilter hitTestFilter)
 {
     return hitTestInActionOrder(hitTestFilter, [&](HitTestAction action) {
-        return hitTest(box, request, result, locationInContainer, accumulatedOffset, action);
+        return hitTestAtOrigin(box, request, result, locationInContainer, origin, action);
     });
+}
+
+void paintAsStackingContainer(const RenderBox& box, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+{
+    paintAsStackingContainerAtOrigin(box, paintInfo, paintOffset + toLayoutSize(box.location()));
+}
+
+bool hitTestAllActions(const RenderBox& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestFilter hitTestFilter)
+{
+    return hitTestAllActionsAtOrigin(box, request, result, locationInContainer, accumulatedOffset + toLayoutSize(box.location()), hitTestFilter);
+}
+
+void paint(const RenderBox& renderer, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+{
+    paintAtOrigin(renderer, paintInfo, paintOffset + toLayoutSize(renderer.location()));
+}
+
+bool hitTest(const RenderBox& renderer, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction action)
+{
+    return hitTestAtOrigin(renderer, request, result, locationInContainer, accumulatedOffset + toLayoutSize(renderer.location()), action);
+}
+
+void paint(const DisplayIterator::Box& box, PaintInfo& paintInfo, const LayoutPoint& origin)
+{
+    paintAtOrigin(protect(box.renderer()), paintInfo, origin);
+}
+
+void paintAsStackingContainer(const DisplayIterator::Box& box, PaintInfo& paintInfo, const LayoutPoint& origin)
+{
+    paintAsStackingContainerAtOrigin(protect(box.renderer()), paintInfo, origin);
+}
+
+bool hitTest(const DisplayIterator::Box& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
+{
+    return hitTestAtOrigin(protect(box.renderer()), request, result, locationInContainer, origin, action);
+}
+
+bool hitTestAllActions(const DisplayIterator::Box& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestFilter hitTestFilter)
+{
+    return hitTestAllActionsAtOrigin(protect(box.renderer()), request, result, locationInContainer, origin, hitTestFilter);
 }
 
 } // namespace Paint

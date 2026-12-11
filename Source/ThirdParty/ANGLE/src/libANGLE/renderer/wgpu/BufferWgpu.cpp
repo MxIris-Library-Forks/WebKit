@@ -30,13 +30,13 @@ WGPUBufferUsage GetDefaultWGPUBufferUsageForBinding(gl::BufferBinding binding)
 {
     switch (binding)
     {
+        // A buffer can be bound to any of these targets after its data is specified on one of
+        // them (the OpenGL ES 3.0 specification, section 2.10).
         case gl::BufferBinding::Array:
         case gl::BufferBinding::ElementArray:
-            return WGPUBufferUsage_Vertex | WGPUBufferUsage_Index | WGPUBufferUsage_CopySrc |
-                   WGPUBufferUsage_CopyDst;
-
         case gl::BufferBinding::Uniform:
-            return WGPUBufferUsage_Uniform | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
+            return WGPUBufferUsage_Vertex | WGPUBufferUsage_Index | WGPUBufferUsage_Uniform |
+                   WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
 
         case gl::BufferBinding::PixelPack:
             return WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
@@ -96,6 +96,14 @@ angle::Result BufferWgpu::setData(const gl::Context *context,
     if (!mBuffer.valid() || mBuffer.requestedSize() != size ||
         (hasData && !mBuffer.canMapForWrite()))
     {
+        // WebGPU fails the creation of a buffer larger than the maxBufferSize limit of the device,
+        // so the GL can't create a data store of that size.
+        ANGLE_CHECK(contextWgpu,
+                    rx::roundUpPow2(size, webgpu::kBufferSizeAlignment) <=
+                        contextWgpu->getDisplay()->getLimitsWgpu().maxBufferSize,
+                    "The buffer is larger than the maxBufferSize of the WebGPU device.",
+                    GL_OUT_OF_MEMORY);
+
         newBuffer           = true;
         bool replacesBuffer = mBuffer.valid();
 
@@ -219,6 +227,7 @@ angle::Result BufferWgpu::setSubData(const gl::Context *context,
         // contents.
         const DawnProcTable *wgpu = webgpu::GetProcs(context);
         webgpu::QueueHandle queue = contextWgpu->getQueue();
+        webgpu::GetPerfCounters().bufferWrites++;
         wgpu->queueWriteBuffer(queue.get(), mBuffer.getBuffer().get(), writeOffset,
                                writeData.data(), writeData.size());
     }

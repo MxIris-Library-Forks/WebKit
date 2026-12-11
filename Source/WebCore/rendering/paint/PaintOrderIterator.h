@@ -25,7 +25,7 @@
 
 #pragma once
 
-#include "DisplayBox.h"
+#include "DisplayIteratorBox.h"
 #include "LayoutPoint.h"
 #include "RenderBlock.h"
 #include <wtf/CheckedPtr.h>
@@ -98,9 +98,9 @@ public:
     LayoutPoint paintOffsetAt(size_t index) const { return m_parentStack[index].paintOffset; }
     bool isStackingContainerAt(size_t index) const { return m_parentStack[index].isStackingContainer; }
 
-    // For Event::Child, the child to paint and the offset to paint it at (before adding its location).
-    const RenderBox& child() const;
-    LayoutPoint childPaintOffset() const;
+    // For Event::Child, the child to paint and its origin.
+    const DisplayIterator::Box& childBox() const;
+    LayoutPoint childOrigin() const;
 
     PaintOrderIterator& traverseNext();
 
@@ -118,7 +118,7 @@ private:
         CheckedRef<const RenderBlock> block;
         LayoutPoint paintOffset;
         // The current child, while walking the children.
-        Display::BoxIterator child { };
+        DisplayIterator::BoxIterator child { };
         Event event { Event::EnterBlock };
         Skip skip { Skip::None };
         // With FloatOrder::AfterOtherChildren, the children are walked twice: once for the floats, once for the rest.
@@ -132,8 +132,8 @@ private:
 
     Event firstSelfEvent() const { return m_direction == Direction::Forward ? Event::BeforeContents : Event::AfterContents; }
     Event lastSelfEvent() const { return m_direction == Direction::Forward ? Event::AfterContents : Event::BeforeContents; }
-    Display::BoxIterator firstChild(const RenderBlock&) const;
-    void traverseToNextChild(Display::BoxIterator&) const;
+    DisplayIterator::BoxIterator firstChild(const RenderBlock&) const;
+    void traverseToNextChild(DisplayIterator::BoxIterator&) const;
     bool isInCurrentPass(const RenderBox&) const;
 
     void beginContents();

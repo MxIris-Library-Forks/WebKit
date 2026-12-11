@@ -10,6 +10,7 @@
 #include "libANGLE/renderer/wgpu/ContextWgpu.h"
 #include "common/unsafe_buffers.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -85,6 +86,13 @@ constexpr angle::PackedEnumMap<webgpu::RenderPassClosureReason, const char *>
          "Render pass closed to clear an image (e.g. for robust resource initialization)"},
     }};
 
+// The size of the buffers of the default uniforms. The default uniforms of each shader stage of
+// each draw take minUniformBufferOffsetAlignment bytes or more, 256 bytes on most devices.
+constexpr size_t kDefaultUniformBufferPoolBlockSize = 256 * 1024;
+// The size of the buffers that the uploads to images are copied from. The larger uploads have a
+// buffer of their own.
+constexpr size_t kUploadBufferPoolBlockSize = 1024 * 1024;
+
 // The number of occlusion queries that a render pass can have. A render pass has one for each GL
 // occlusion query that is active during its draw calls. The render pass ends when it needs more.
 constexpr uint32_t kOcclusionQueryCount = 256;
@@ -93,6 +101,15 @@ constexpr uint32_t kOcclusionQueryCount = 256;
 // increase across all contexts, so that a buffer can keep the largest serial of the commands that
 // use it: a use by another context does not hide an unsubmitted use by this one.
 uint64_t AllocateUnsubmittedCommandsSerial()
+{
+    static std::atomic<uint64_t> sNextSerial{1};
+    return sNextSerial++;
+}
+
+// Returns a serial that identifies a render pass. The serials increase across all contexts, so that
+// an image can keep the largest serial of the render passes that use it, as a buffer keeps the
+// serial of the unsubmitted commands that use it.
+uint64_t AllocateRenderPassSerial()
 {
     static std::atomic<uint64_t> sNextSerial{1};
     return sNextSerial++;
@@ -137,7 +154,13 @@ gl::Rectangle GetWgpuViewport(const gl::Rectangle &viewport,
 ContextWgpu::ContextWgpu(const gl::State &state, gl::ErrorSet *errorSet, DisplayWgpu *display)
     : ContextImpl(state, errorSet),
       mDisplay(display),
-      mUnsubmittedCommandsSerial(AllocateUnsubmittedCommandsSerial())
+      mUnsubmittedCommandsSerial(AllocateUnsubmittedCommandsSerial()),
+      mDefaultUniformBufferPool(WGPUBufferUsage_Uniform,
+                                kDefaultUniformBufferPoolBlockSize,
+                                webgpu::BufferPool::WriteMode::OnFlush),
+      mUploadBufferPool(WGPUBufferUsage_CopySrc,
+                        kUploadBufferPoolBlockSize,
+                        webgpu::BufferPool::WriteMode::Immediate)
 {
     mNewRenderPassDirtyBits = DirtyBits{
         DIRTY_BIT_RENDER_PIPELINE_BINDING,  // The pipeline needs to be bound for each renderpass
@@ -150,6 +173,17 @@ ContextWgpu::ContextWgpu(const gl::State &state, gl::ErrorSet *errorSet, Display
         DIRTY_BIT_DRIVER_UNIFORMS,
         DIRTY_BIT_BIND_GROUPS,
     };
+
+    angle::PerfMonitorCounterGroupInfo webgpuGroupInfo;
+    angle::PerfMonitorCounterGroup webgpuGroup;
+    webgpuGroupInfo.name = "webgpu";
+#define ANGLE_ADD_WGPU_PERF_MONITOR_COUNTER(COUNTER) \
+    webgpuGroupInfo.counters.emplace_back(#COUNTER); \
+    webgpuGroup.counters.emplace_back(0);
+    ANGLE_WGPU_PERF_COUNTERS_X(ANGLE_ADD_WGPU_PERF_MONITOR_COUNTER)
+#undef ANGLE_ADD_WGPU_PERF_MONITOR_COUNTER
+    mPerfMonitorCountersInfo.emplace_back(std::move(webgpuGroupInfo));
+    mPerfMonitorCounters.emplace_back(std::move(webgpuGroup));
 }
 
 ContextWgpu::~ContextWgpu() {}
@@ -158,6 +192,9 @@ void ContextWgpu::onDestroy(const gl::Context *context)
 {
     mIncompleteTextures.onDestroy(context);
     mActiveTextures.fill(nullptr);
+    mSamplerCache.clear();
+    mDefaultUniformBufferPool.destroy();
+    mUploadBufferPool.destroy();
     mImageLoadContext = {};
 }
 
@@ -241,6 +278,12 @@ angle::Result ContextWgpu::flush(webgpu::RenderPassClosureReason closureReason)
             wgpu, wgpu->commandEncoderFinish(mCurrentCommandEncoder.get(), nullptr));
         mCurrentCommandEncoder            = nullptr;
 
+        // The commands read the default uniforms and the uploads that were allocated since the last
+        // submission.
+        mDefaultUniformBufferPool.flush(wgpu, getQueue());
+        mUploadBufferPool.flush(wgpu, getQueue());
+
+        webgpu::GetPerfCounters().submits++;
         wgpu->queueSubmit(getQueue().get(), 1, &commandBuffer.get());
         mSubmitSerial++;
         mUnsubmittedCommandsSerial = AllocateUnsubmittedCommandsSerial();
@@ -338,9 +381,17 @@ void ContextWgpu::invalidateIndexBuffer()
 
 void ContextWgpu::invalidateCurrentTextures()
 {
-    ProgramExecutableWgpu *executableWgpu = webgpu::GetImpl(mState.getProgramExecutable());
-    executableWgpu->markSamplerBindingsDirty();
-    mDirtyBits.set(DIRTY_BIT_BIND_GROUPS);
+    mDirtyBits.set(DIRTY_BIT_TEXTURES);
+}
+
+webgpu::SamplerHandle ContextWgpu::getSampler(const gl::SamplerState &samplerState)
+{
+    return getSampler(gl_wgpu::GetWgpuSamplerDesc(&samplerState));
+}
+
+webgpu::SamplerHandle ContextWgpu::getSampler(const WGPUSamplerDescriptor &desc)
+{
+    return mSamplerCache.getSampler(webgpu::GetProcs(this), getDevice(), desc);
 }
 
 void ContextWgpu::invalidateDriverUniforms()
@@ -381,6 +432,26 @@ angle::Result ContextWgpu::getCurrentCommandEncoder(webgpu::RenderPassClosureRea
     return angle::Result::Continue;
 }
 
+void ContextWgpu::onImageUsedByRenderPass(webgpu::ImageHelper *image)
+{
+    ASSERT(hasActiveRenderPass());
+    image->markUsedByRenderPass(this);
+}
+
+angle::Result ContextWgpu::getCommandEncoderForImageUpdate(
+    const webgpu::ImageHelper *image,
+    webgpu::RenderPassClosureReason closureReason,
+    webgpu::CommandEncoderHandle *outHandle)
+{
+    if (image->isUsedByRenderPass(this))
+    {
+        ANGLE_TRY(endRenderPass(closureReason));
+    }
+    ensureCommandEncoderCreated();
+    *outHandle = mCurrentCommandEncoder;
+    return angle::Result::Continue;
+}
+
 angle::Result ContextWgpu::finish(const gl::Context *context)
 {
     const DawnProcTable *wgpu = webgpu::GetProcs(this);
@@ -405,11 +476,25 @@ angle::Result ContextWgpu::finish(const gl::Context *context)
     return checkDeviceLost();
 }
 
+bool ContextWgpu::cullsAllPrimitives(gl::PrimitiveMode mode) const
+{
+    // The OpenGL ES 3.0 specification, section 3.6.1: culling FRONT_AND_BACK discards all the
+    // polygons, while points and lines are drawn. WebGPU has no such cull mode, so the draws of
+    // polygons are skipped.
+    const gl::RasterizerState &rasterState = mState.getRasterizerState();
+    return rasterState.cullFace && rasterState.cullMode == gl::CullFaceMode::FrontAndBack &&
+           gl::IsPolygonMode(mode);
+}
+
 angle::Result ContextWgpu::drawArrays(const gl::Context *context,
                                       gl::PrimitiveMode mode,
                                       GLint first,
                                       GLsizei count)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     if (mode == gl::PrimitiveMode::TriangleFan)
     {
         UNIMPLEMENTED();
@@ -437,6 +522,10 @@ angle::Result ContextWgpu::drawArraysInstanced(const gl::Context *context,
                                                GLsizei count,
                                                GLsizei instanceCount)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     if (mode == gl::PrimitiveMode::TriangleFan)
     {
         UNIMPLEMENTED();
@@ -467,6 +556,10 @@ angle::Result ContextWgpu::drawArraysInstancedBaseInstance(const gl::Context *co
                                                            GLsizei instanceCount,
                                                            GLuint baseInstance)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     if (mode == gl::PrimitiveMode::TriangleFan)
     {
         UNIMPLEMENTED();
@@ -496,6 +589,10 @@ angle::Result ContextWgpu::drawElements(const gl::Context *context,
                                         gl::DrawElementsType type,
                                         const void *indices)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     uint32_t firstVertex = 0;
     uint32_t indexCount  = static_cast<uint32_t>(count);
     if (mode == gl::PrimitiveMode::TriangleFan)
@@ -516,6 +613,10 @@ angle::Result ContextWgpu::drawElementsBaseVertex(const gl::Context *context,
                                                   const void *indices,
                                                   GLint baseVertex)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     uint32_t firstVertex = 0;
     uint32_t indexCount  = static_cast<uint32_t>(count);
     if (mode == gl::PrimitiveMode::TriangleFan)
@@ -537,6 +638,10 @@ angle::Result ContextWgpu::drawElementsInstanced(const gl::Context *context,
                                                  const void *indices,
                                                  GLsizei instances)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     uint32_t firstVertex = 0;
     uint32_t indexCount  = static_cast<uint32_t>(count);
     if (mode == gl::PrimitiveMode::TriangleFan)
@@ -559,6 +664,10 @@ angle::Result ContextWgpu::drawElementsInstancedBaseVertex(const gl::Context *co
                                                            GLsizei instances,
                                                            GLint baseVertex)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     uint32_t firstVertex = 0;
     uint32_t indexCount  = static_cast<uint32_t>(count);
     if (mode == gl::PrimitiveMode::TriangleFan)
@@ -583,6 +692,10 @@ angle::Result ContextWgpu::drawElementsInstancedBaseVertexBaseInstance(const gl:
                                                                        GLint baseVertex,
                                                                        GLuint baseInstance)
 {
+    if (cullsAllPrimitives(mode))
+    {
+        return angle::Result::Continue;
+    }
     uint32_t firstVertex = 0;
     uint32_t indexCount  = static_cast<uint32_t>(count);
     if (mode == gl::PrimitiveMode::TriangleFan)
@@ -995,8 +1108,8 @@ angle::Result ContextWgpu::syncState(const gl::Context *context,
                 updateFrontFace(glState);
                 break;
             case gl::state::DIRTY_BIT_POLYGON_OFFSET_FILL_ENABLED:
-                break;
             case gl::state::DIRTY_BIT_POLYGON_OFFSET:
+                updatePipelineDepthBias();
                 break;
             case gl::state::DIRTY_BIT_RASTERIZER_DISCARD_ENABLED:
                 break;
@@ -1050,6 +1163,9 @@ angle::Result ContextWgpu::syncState(const gl::Context *context,
             case gl::state::DIRTY_BIT_TRANSFORM_FEEDBACK_BINDING:
                 break;
             case gl::state::DIRTY_BIT_UNIFORM_BUFFER_BINDINGS:
+                // A uniform buffer binding, a uniform block binding, or the storage of a bound
+                // buffer changed.
+                mDirtyBits.set(DIRTY_BIT_BIND_GROUPS);
                 break;
             case gl::state::DIRTY_BIT_SHADER_STORAGE_BUFFER_BINDING:
                 break;
@@ -1173,6 +1289,39 @@ void ContextWgpu::updatePipelineColorMasks()
     }
 }
 
+void ContextWgpu::updatePipelineDepthBias()
+{
+    // The OpenGL ES 3.0 specification, section 3.6.2: with POLYGON_OFFSET_FILL enabled, the depth
+    // of the fragments of a polygon is offset by factor * m + units * r, where m is the maximum
+    // depth slope of the polygon and r is the minimum resolvable difference of the depth buffer.
+    // WebGPU applies depthBiasSlopeScale * m + depthBias * r, with r of the format of the depth
+    // attachment, to the triangles only, like OpenGL ES, which has no polygon offset of points and
+    // lines. depthBias is an integer, so units is rounded to the nearest integer.
+    const gl::RasterizerState &rasterState = mState.getRasterizerState();
+    int32_t depthBias                      = 0;
+    float depthBiasSlopeScale              = 0.0f;
+    float depthBiasClamp                   = 0.0f;
+    if (rasterState.polygonOffsetFill)
+    {
+        // WebGPU requires finite values. Infinities become the largest finite values.
+        auto finite = [](float value) {
+            return std::isnan(value) ? 0.0f
+                                     : std::clamp(value, std::numeric_limits<float>::lowest(),
+                                                  std::numeric_limits<float>::max());
+        };
+        depthBias           = static_cast<int32_t>(std::clamp<double>(
+            std::round(finite(rasterState.polygonOffsetUnits)), std::numeric_limits<int32_t>::min(),
+            std::numeric_limits<int32_t>::max()));
+        depthBiasSlopeScale = finite(rasterState.polygonOffsetFactor);
+        // EXT_polygon_offset_clamp. 0 is no clamp in both APIs.
+        depthBiasClamp = finite(rasterState.polygonOffsetClamp);
+    }
+    if (mRenderPipelineDesc.setDepthBias(depthBias, depthBiasSlopeScale, depthBiasClamp))
+    {
+        invalidateCurrentRenderPipeline();
+    }
+}
+
 void ContextWgpu::updateFrontFace(const gl::State &glState)
 {
     // Inverts when the vertex shader negates gl_Position.y, which reverses the triangle winding.
@@ -1236,6 +1385,24 @@ const gl::Limitations &ContextWgpu::getNativeLimitations() const
 const ShPixelLocalStorageOptions &ContextWgpu::getNativePixelLocalStorageOptions() const
 {
     return mDisplay->getPLSOptions();
+}
+
+const angle::PerfMonitorCounterGroupsInfo &ContextWgpu::getPerfMonitorCountersInfo() const
+{
+    return mPerfMonitorCountersInfo;
+}
+
+const angle::PerfMonitorCounterGroups &ContextWgpu::getPerfMonitorCounters()
+{
+    const webgpu::PerfCounters &perfCounters = webgpu::GetPerfCounters();
+    angle::PerfMonitorCounters &counters     = mPerfMonitorCounters[0].counters;
+    size_t counterIndex                      = 0;
+#define ANGLE_UPDATE_WGPU_PERF_MONITOR_COUNTER(COUNTER)                          \
+    ASSERT(mPerfMonitorCountersInfo[0].counters[counterIndex].name == #COUNTER); \
+    counters[counterIndex++].value = perfCounters.COUNTER.load();
+    ANGLE_WGPU_PERF_COUNTERS_X(ANGLE_UPDATE_WGPU_PERF_MONITOR_COUNTER)
+#undef ANGLE_UPDATE_WGPU_PERF_MONITOR_COUNTER
+    return mPerfMonitorCounters;
 }
 
 CompilerImpl *ContextWgpu::createCompiler()
@@ -1395,6 +1562,7 @@ angle::Result ContextWgpu::startRenderPass(const webgpu::PackedRenderPassDescrip
 
     // The render pass begins in the command encoder when it ends (endRenderPass()).
     mRenderPassDesc                 = desc;
+    mRenderPassSerial               = AllocateRenderPassSerial();
     mRenderPassHasOcclusionQuerySet = mOcclusionQuerySet != nullptr;
     mDirtyBits |= mNewRenderPassDirtyBits;
 
@@ -1474,11 +1642,11 @@ angle::Result ContextWgpu::setupDraw(const gl::Context *context,
     }
 
     ProgramExecutableWgpu *executableWgpu = webgpu::GetImpl(mState.getProgramExecutable());
-    if (executableWgpu->hasDirtySamplerBindings())
+    if (mDirtyBits.test(DIRTY_BIT_TEXTURES))
     {
         ANGLE_TRY(updateActiveTextures(context));
     }
-    if (executableWgpu->checkDirtyUniforms() || executableWgpu->hasDirtySamplerBindings())
+    if (executableWgpu->checkDirtyUniforms())
     {
         mDirtyBits.set(DIRTY_BIT_BIND_GROUPS);
     }
@@ -1577,6 +1745,9 @@ angle::Result ContextWgpu::setupDraw(const gl::Context *context,
                         reAddDirtyIndexBufferBit = true;
                     }
                     break;
+                case DIRTY_BIT_TEXTURES:
+                    ANGLE_TRY(handleDirtyTextures(&dirtyBitIter));
+                    break;
                 case DIRTY_BIT_DRIVER_UNIFORMS:
                     ANGLE_TRY(handleDirtyDriverUniforms(&dirtyBitIter));
                     break;
@@ -1624,6 +1795,7 @@ angle::Result ContextWgpu::onOcclusionQueryBegin()
         WGPUBufferDescriptor resolveBufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
         resolveBufferDesc.size                 = kOcclusionQueryCount * sizeof(uint64_t);
         resolveBufferDesc.usage      = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+        webgpu::GetPerfCounters().buffers++;
         mOcclusionQueryResolveBuffer = webgpu::BufferHandle::Acquire(
             wgpu, wgpu->deviceCreateBuffer(getDevice().get(), &resolveBufferDesc));
     }
@@ -2026,16 +2198,41 @@ angle::Result ContextWgpu::handleDirtyBindGroups(DirtyBits::Iterator *dirtyBitsI
 {
     ProgramExecutableWgpu *executableWgpu = webgpu::GetImpl(mState.getProgramExecutable());
     webgpu::BindGroupHandle defaultUniformBindGroup;
-    ANGLE_TRY(executableWgpu->updateUniformsAndGetBindGroup(this, &defaultUniformBindGroup));
-    mCommandBuffer.setBindGroup(sh::kDefaultUniformBlockBindGroup, defaultUniformBindGroup);
+    webgpu::BindGroupDynamicOffsets defaultUniformDynamicOffsets;
+    ANGLE_TRY(executableWgpu->updateUniformsAndGetBindGroup(this, &defaultUniformBindGroup,
+                                                            &defaultUniformDynamicOffsets));
+    mCommandBuffer.setBindGroup(sh::kDefaultUniformBlockBindGroup, defaultUniformBindGroup,
+                                defaultUniformDynamicOffsets);
 
-    webgpu::BindGroupHandle samplerAndTextureBindGroup;
-    ANGLE_TRY(executableWgpu->getSamplerAndTextureBindGroup(this, &samplerAndTextureBindGroup));
-    mCommandBuffer.setBindGroup(sh::kTextureAndSamplerBindGroup, samplerAndTextureBindGroup);
+    // The texture bind group is looked up by handleDirtyTextures(). The uploads to its textures
+    // after this end the render pass.
+    ASSERT(mSamplerAndTextureBindGroup);
+    mCommandBuffer.setBindGroup(sh::kTextureAndSamplerBindGroup, mSamplerAndTextureBindGroup);
+    executableWgpu->onTexturesUsedByRenderPass(this);
 
     // Creating the driver uniform bind group is handled by handleDirtyDriverUniforms().
     mCommandBuffer.setBindGroup(sh::kDriverUniformBindGroup, mDriverUniformsBindGroup);
 
+    webgpu::BindGroupHandle uniformBlockBindGroup;
+    ANGLE_TRY(executableWgpu->getUniformBlockBindGroup(this, &uniformBlockBindGroup));
+    mCommandBuffer.setBindGroup(sh::kUniformBlockBindGroup, uniformBlockBindGroup);
+
+    return angle::Result::Continue;
+}
+
+angle::Result ContextWgpu::handleDirtyTextures(DirtyBits::Iterator *dirtyBitsIterator)
+{
+    // The bind group of the context is looked up again whenever the textures of its texture units
+    // or the texture units of the samplers change, as the program, which keeps the bind groups, can
+    // be used by other contexts with their own textures in between.
+    ProgramExecutableWgpu *executableWgpu = webgpu::GetImpl(mState.getProgramExecutable());
+    webgpu::BindGroupHandle bindGroup;
+    ANGLE_TRY(executableWgpu->getSamplerAndTextureBindGroup(this, &bindGroup));
+    if (bindGroup != mSamplerAndTextureBindGroup)
+    {
+        mSamplerAndTextureBindGroup = std::move(bindGroup);
+        dirtyBitsIterator->setLaterBit(DIRTY_BIT_BIND_GROUPS);
+    }
     return angle::Result::Continue;
 }
 
@@ -2126,6 +2323,7 @@ angle::Result ContextWgpu::handleDirtyDriverUniforms(DirtyBits::Iterator *dirtyB
     bindGroupDesc.layout                  = mDriverUniformsBindGroupLayout.get();
     bindGroupDesc.entryCount = 1;
     bindGroupDesc.entries    = &bindGroupEntry;
+    webgpu::GetPerfCounters().bindGroups++;
     mDriverUniformsBindGroup              = webgpu::BindGroupHandle::Acquire(
         wgpu, wgpu->deviceCreateBindGroup(getDevice().get(), &bindGroupDesc));
 

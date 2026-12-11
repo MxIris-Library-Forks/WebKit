@@ -528,6 +528,8 @@ public:
     Node* modalNode();
 
     void deferAttributeChangeIfNeeded(Element&, const QualifiedName&, const AtomString&, const AtomString&);
+    // Called by element reflection setters (e.g. ariaActiveDescendantElement) once the elements are stored.
+    void handleReflectedElementAttributeChange(Element&, const QualifiedName&, const AtomString& oldValue);
 
     // True for the attributes in relationAttributes() (aria-labelledby, aria-owns, etc.).
     NODELETE static bool isRelationAttribute(const QualifiedName&);
@@ -811,6 +813,9 @@ public:
     enum class UpdateRelations : bool { No, Yes };
     // Returns the IDs of the objects that relate to the given object with the specified relationship.
     std::optional<OrderedHashSet<AXID>> relatedObjectIDsFor(const AXCoreObject&, AXRelation, UpdateRelations = UpdateRelations::Yes);
+    // Returns the aria-owns owner of the given object, if any. Unlike relatedObjectIDsFor, this does not copy
+    // the relation set, making it suitable for hot paths like parentObject().
+    AccessibilityObject* ownerForObject(const AXCoreObject&);
     void updateRelations(Element&, const QualifiedName&);
     bool hasAriaOwnsRelations() const { return m_relationsNeedUpdate || m_hasAriaOwnsRelations; }
 

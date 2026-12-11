@@ -1712,13 +1712,6 @@ void WebProcess::gpuProcessConnectionClosed()
 #endif
 }
 
-void WebProcess::gpuProcessConnectionDidClose(IPC::Connection& connection)
-{
-    assertIsMainRunLoop();
-    if (RefPtr gpuProcessConnection = m_gpuProcessConnection; gpuProcessConnection && &gpuProcessConnection->connection() == &connection)
-        gpuProcessConnection->close();
-}
-
 void WebProcess::gpuProcessConnectionDidBecomeUnresponsive()
 {
     assertIsMainRunLoop();
@@ -2944,6 +2937,16 @@ void WebProcess::updateCachedCookiesEnabled()
 bool WebProcess::requiresScriptTrackingPrivacyProtections(const URL& url, const SecurityOrigin& topOrigin) const
 {
     return m_scriptTrackingPrivacyFilter && m_scriptTrackingPrivacyFilter->matches(url, topOrigin);
+}
+
+bool WebProcess::requiresScriptTrackingPrivacyProtections(const Vector<String>& cnameChain, const SecurityOrigin& topOrigin) const
+{
+    if (!m_scriptTrackingPrivacyFilter)
+        return false;
+
+    return std::ranges::any_of(cnameChain, [&](auto& host) {
+        return m_scriptTrackingPrivacyFilter->matches(host, topOrigin);
+    });
 }
 
 bool WebProcess::shouldAllowScriptAccess(const URL& url, const SecurityOrigin& topOrigin, ScriptTrackingPrivacyCategory category) const

@@ -1046,11 +1046,6 @@ framework module WebKit_Private [system] {
     export *
   }
   
-  explicit module WKCertificateInfo {
-    header "WKCertificateInfo.h"
-    export *
-  }
-
   explicit module WKCertificateInfoMac {
     header "WKCertificateInfoMac.h"
     export *
@@ -1113,11 +1108,6 @@ framework module WebKit_Private [system] {
 
   explicit module WKContextMenuItemTypes {
     header "WKContextMenuItemTypes.h"
-    export *
-  }
-
-  explicit module WKContextMenuListener {
-    header "WKContextMenuListener.h"
     export *
   }
 
@@ -1436,11 +1426,6 @@ framework module WebKit_Private [system] {
     export *
   }
 
-  explicit module WKNavigationRef {
-    header "WKNavigationRef.h"
-    export *
-  }
-
   explicit module WKNavigationResponsePrivate {
     header "WKNavigationResponsePrivate.h"
     export *
@@ -1641,11 +1626,6 @@ framework module WebKit_Private [system] {
     export *
   }
 
-  explicit module WKProtectionSpaceNS {
-    header "WKProtectionSpaceNS.h"
-    export *
-  }
-
   explicit module WKProtectionSpaceTypes {
     header "WKProtectionSpaceTypes.h"
     export *
@@ -1653,16 +1633,6 @@ framework module WebKit_Private [system] {
 
   explicit module WKQueryPermissionResultCallback {
     header "WKQueryPermissionResultCallback.h"
-    export *
-  }
-
-  explicit module WKRenderLayer {
-    header "WKRenderLayer.h"
-    export *
-  }
-
-  explicit module WKRenderObject {
-    header "WKRenderObject.h"
     export *
   }
 
@@ -1961,11 +1931,6 @@ framework module WebKit_Private [system] {
     export *
   }
 
-  explicit module WKWebsiteDataStoreRefPrivateMac {
-    header "WKWebsiteDataStoreRefPrivateMac.h"
-    export *
-  }
-
   explicit module WKWebsitePolicies {
     header "WKWebsitePolicies.h"
     export *
@@ -1973,11 +1938,6 @@ framework module WebKit_Private [system] {
 
   explicit module WKWindowFeaturesPrivate {
     header "WKWindowFeaturesPrivate.h"
-    export *
-  }
-
-  explicit module WKWindowFeaturesRef {
-    header "WKWindowFeaturesRef.h"
     export *
   }
 

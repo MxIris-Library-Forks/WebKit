@@ -581,7 +581,7 @@ static inline bool isLayoutBoundary(const RenderElement& renderer)
     if (style.width().isSizingKeywordOrAuto() || style.height().isSizingKeywordOrAuto() || style.height().isPercentOrCalculated())
         return false;
 
-    if (renderer.documentState().layerBasedSVGEngineEnabled && renderer.isSVGLayerAwareRenderer())
+    if (renderer.pageSettings().layerBasedSVGEngineEnabled && renderer.isSVGLayerAwareRenderer())
         return false;
 
     // Table parts can't be relayout roots since the table is responsible for layouting all the parts.
@@ -1029,7 +1029,8 @@ void RenderObject::repaintUsingContainer(SingleThreadWeakPtr<const RenderLayerMo
     if (!repaintContainer)
         repaintContainer = &view();
 
-    requestCanvasPaintEventIfNeeded(*this, repaintContainer.get());
+    CheckedPtr checkedRepaintContainer = repaintContainer.get();
+    requestCanvasPaintEventIfNeeded(*this, checkedRepaintContainer.get());
 
     if (CheckedPtr fragmentedFlow = dynamicDowncast<RenderFragmentedFlow>(*repaintContainer)) {
         fragmentedFlow->repaintRectangleInFragments(r);
@@ -1039,15 +1040,17 @@ void RenderObject::repaintUsingContainer(SingleThreadWeakPtr<const RenderLayerMo
     if (!repaintContainer)
         return;
 
-    propagateRepaintToParentWithOutlineAutoIfNeeded(*repaintContainer, r);
+    propagateRepaintToParentWithOutlineAutoIfNeeded(*checkedRepaintContainer, r);
 
-    if (repaintContainer->hasFilter() && repaintContainer->layer() && repaintContainer->layer()->requiresFullLayerImageForFilters()) {
-        // The full repaint rect of a RenderBox is its visual overflow, which already includes the filter outsets.
-        auto useFilterOutsets = RenderLayer::UseFilterOutsets::Add;
-        if (rectIsPartial == RepaintRectIsPartial::No && repaintContainer.get() == this && is<RenderBox>(*this))
-            useFilterOutsets = RenderLayer::UseFilterOutsets::AlreadyIncluded;
-        protect(repaintContainer->layer())->setFilterBackendNeedsRepaintingInRect(r, useFilterOutsets);
-        return;
+    if (repaintContainer->hasFilter()) {
+        if (CheckedPtr layer = repaintContainer->layer(); layer && layer->requiresFullLayerImageForFilters()) {
+            // The full repaint rect of a RenderBox is its visual overflow, which already includes the filter outsets.
+            auto useFilterOutsets = RenderLayer::UseFilterOutsets::Add;
+            if (rectIsPartial == RepaintRectIsPartial::No && repaintContainer.get() == this && is<RenderBox>(*this))
+                useFilterOutsets = RenderLayer::UseFilterOutsets::AlreadyIncluded;
+            layer->setFilterBackendNeedsRepaintingInRect(r, useFilterOutsets);
+            return;
+        }
     }
 
     if (repaintContainer->isRenderView()) {
@@ -1706,7 +1709,7 @@ void RenderObject::mapLocalToContainer(const RenderLayerModelObject* ancestorCon
 
     // FIXME: this should call offsetFromContainer to share code, but I'm not sure it's ever called.
     LayoutPoint centerPoint(transformState.mappedPoint());
-    if (auto* parentAsBox = dynamicDowncast<RenderBox>(*parent)) {
+    if (CheckedPtr parentAsBox = dynamicDowncast<RenderBox>(*parent)) {
         if (mode.contains(MapCoordinatesMode::ApplyContainerFlip)) {
             if (parentAsBox->writingMode().isBlockFlipped())
                 transformState.move(parentAsBox->blockStartRelativeToPhysical(LayoutPoint(transformState.mappedPoint())) - centerPoint);
@@ -1765,7 +1768,7 @@ void RenderObject::getTransformFromContainer(const LayoutSize& offsetInContainer
     CheckedPtr<RenderLayer> layer;
     if (hasLayer() && (layer = downcast<RenderLayerModelObject>(*this).layer()) && layer->transform())
         transform.multiply(layer->currentTransform());
-    else if (documentState().layerBasedSVGEngineEnabled && isSVGLayerAwareRenderer()) {
+    else if (pageSettings().layerBasedSVGEngineEnabled && isSVGLayerAwareRenderer()) {
         if (auto svgTransform = downcast<RenderLayerModelObject>(*this).nominalTransform(); !svgTransform.isIdentity())
             transform.multiply(TransformationMatrix(svgTransform));
     }

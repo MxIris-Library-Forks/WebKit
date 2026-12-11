@@ -65,6 +65,8 @@ private struct RecognizerPair {
 
 private let scrollViewPanGestureClass: AnyClass? = NSClassFromString("NSScrollViewPanGestureRecognizer")
 
+private let textSelectionDragPressGestureName = "NSTextSelectionManager.DragPress"
+
 extension NSGestureRecognizer {
     fileprivate var isBuiltInScrollViewPan: Bool {
         guard let scrollViewPanGestureClass else {
@@ -106,6 +108,33 @@ extension WKWebView {
     }
 }
 
+#if HAVE_APPKIT_TOUCH_TEXT_SELECTION_UI
+extension WKAppKitGestureController {
+    fileprivate func isTouchOnSelectionHandle(_ touch: NSTouch, in webView: WKWebView) -> Bool {
+        if let lastHandleHitTestTouch, lastHandleHitTestTouch === touch {
+            return lastHandleHitTestTouchIsOnHandle
+        }
+
+        // FIXME: Drop the selector check once every supported AppKit has this.
+        guard let textSelectionManager = webView.textSelectionManager,
+            textSelectionManager.responds(to: #selector(NSTextSelectionManager._selectionHandlesContain(_:)))
+        else {
+            return false
+        }
+
+        let isOnHandle = textSelectionManager._selectionHandlesContain(touch.location(in: webView))
+        lastHandleHitTestTouch = touch
+        lastHandleHitTestTouchIsOnHandle = isOnHandle
+        if isOnHandle {
+            Logger.viewGestures.debug(
+                "[pageProxyID=\(self.pageLogIdentifier)] \(#function): Gestures won't receive a touch on a selection handle"
+            )
+        }
+        return isOnHandle
+    }
+}
+#endif
+
 @objc(NSGestureRecognizerDelegate)
 @implementation
 extension WKAppKitGestureController {
@@ -116,6 +145,12 @@ extension WKAppKitGestureController {
         }
 
         interruptMomentumIfNeeded(for: touch)
+
+        #if HAVE_APPKIT_TOUCH_TEXT_SELECTION_UI
+        if isTouchOnSelectionHandle(touch, in: webView) {
+            return false
+        }
+        #endif
 
         if let panGestureRecognizer, gestureRecognizer === panGestureRecognizer {
             let touchActions = touchActions(at: touch.location(in: webView))
@@ -216,8 +251,9 @@ extension WKAppKitGestureController {
             return deferringGestureRecognizer.shouldDefer(otherGestureRecognizer)
         }
 
-        // Fail any gestures from the text selection manager if the secondary click GR handles them.
+        // The selection manager's drag press has to begin at the medium press, which the secondary click would hold back.
         return gestureRecognizer === secondaryClickGestureRecognizer && webView.isTextSelectionGesture(otherGestureRecognizer)
+            && otherGestureRecognizer.name != textSelectionDragPressGestureName
     }
 
     @objc(gestureRecognizer:shouldRequireFailureOfGestureRecognizer:)

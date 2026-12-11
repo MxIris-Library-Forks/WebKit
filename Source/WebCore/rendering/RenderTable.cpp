@@ -124,7 +124,6 @@ bool RenderTable::collapseBorders() const
 void RenderTable::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
 {
     RenderBlock::styleDidChange(diff, oldStyle);
-    propagateStyleToAnonymousChildren(StylePropagationType::AllChildren);
 
     bool oldFixedTableLayout = oldStyle && oldStyle->isFixedTableLayout();
 
@@ -156,9 +155,6 @@ void RenderTable::styleDidChange(Style::Difference diff, const Style::ComputedSt
             m_tableLayout = makeUnique<AutoTableLayout>(this);
         }
     }
-
-    if (oldStyle)
-        invalidateCollapsedBordersAfterStyleChangeIfNeeded(*oldStyle, protect(style()));
 }
 
 static inline void resetSectionPointerIfNotBefore(SingleThreadWeakPtr<RenderTableSection>& section, RenderObject* before)

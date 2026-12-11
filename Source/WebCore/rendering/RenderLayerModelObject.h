@@ -176,6 +176,7 @@ public:
     AffineTransform computeNominalTransform() const;
     AffineTransform computeUserSpaceTransform() const;
     AffineTransform nominalTransform() const;
+    AffineTransform userSpaceTransform() const;
     virtual void updateCachedNominalTransform() { }
 
     void contentChanged(ContentChangeType, const std::optional<FloatRect>& = std::nullopt);
@@ -191,8 +192,6 @@ protected:
 
     virtual std::optional<AffineTransform> cachedNominalTransform() const { return std::nullopt; }
     virtual void updateSupplementalTransform() { }
-
-    virtual void updateFromStyle() { }
 
 private:
     bool createLayerIfAllowed();

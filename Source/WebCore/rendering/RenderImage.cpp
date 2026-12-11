@@ -284,16 +284,6 @@ void RenderImage::styleDidChange(Style::Difference diff, const Style::ComputedSt
             repaintOrMarkForLayout(ImageSizeChangeForAltText);
         m_needsToSetSizeForAltText = false;
     }
-
-    if (oldStyle && diff == Style::DifferenceResult::Layout) {
-        if (oldStyle->imageOrientation() != style().imageOrientation())
-            return repaintOrMarkForLayout(ImageSizeChangeNone);
-
-#if ENABLE(MULTI_REPRESENTATION_HEIC)
-        if (isMultiRepresentationHEIC() && oldStyle->fontCascade() != style().fontCascade())
-            return repaintOrMarkForLayout(ImageSizeChangeNone);
-#endif
-    }
 }
 
 bool RenderImage::imageRepresentsNothing() const
@@ -885,7 +875,7 @@ void RenderImage::paintReplaced(PaintInfo& paintInfo, const LayoutPoint& paintOf
     if (contentBoxRect.isEmpty())
         return;
 
-    bool showBorderForIncompleteImage = settings().incompleteImageBorderEnabled();
+    bool showBorderForIncompleteImage = pageSettings().incompleteImageBorderEnabled;
 
     RefPtr styleImage = m_styleImage;
     if (!styleImage || !styleImage->canDrawAtSize(*this, FloatSize { contentBoxRect.size() })) {
@@ -1028,11 +1018,10 @@ ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect
     if (!styleImage || !styleImage->canDrawAtSize(*this, rect.size()))
         return ImageDrawResult::DidNothing;
 
-    RefPtr cachedImage = this->cachedImage();
-    Ref documentOrigin = protect(document())->securityOrigin();
-
-    if (paintInfo.paintBehavior.contains(PaintBehavior::RecordCanvasDrawable) && !cachedImage->isOriginClean(documentOrigin.ptr()))
+    if (paintInfo.paintBehavior.contains(PaintBehavior::RecordCanvasDrawable) && !styleImage->isOriginClean(protect(document())->securityOrigin()))
         return ImageDrawResult::DidNothing;
+
+    RefPtr cachedImage = this->cachedImage();
 
 #if ENABLE(ADAPTIVE_DARK_MODE)
     auto invertContent = [&] {
@@ -1053,7 +1042,7 @@ ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect
         styleImage->decodingModeForImageDraw(*this, paintInfo),
         imageOrientation(),
         styleImage->interpolationQualityForImageDraw(paintInfo.context(), *this, concreteObjectSize, styleImage.get(), LayoutSize(rect.size())),
-        settings().imageSubsamplingEnabled() ? AllowImageSubsampling::Yes : AllowImageSubsampling::No,
+        pageSettings().imageSubsamplingEnabled ? AllowImageSubsampling::Yes : AllowImageSubsampling::No,
         settings().showDebugBorders() ? ShowDebugBackground::Yes : ShowDebugBackground::No,
 #if ENABLE(ADAPTIVE_DARK_MODE)
         invertContent(),

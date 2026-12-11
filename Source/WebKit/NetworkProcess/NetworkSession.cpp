@@ -244,6 +244,7 @@ NetworkSession::NetworkSession(const NetworkSessionCreationParameters& parameter
     , m_thirdPartyCookieBlockingMode(parameters.resourceLoadStatisticsParameters.thirdPartyCookieBlockingMode)
     , m_sameSiteStrictEnforcementEnabled(parameters.resourceLoadStatisticsParameters.sameSiteStrictEnforcementEnabled)
     , m_firstPartyWebsiteDataRemovalMode(parameters.resourceLoadStatisticsParameters.firstPartyWebsiteDataRemovalMode)
+    , m_scriptWrittenStorageRemovalEnabled(parameters.resourceLoadStatisticsParameters.scriptWrittenStorageRemovalEnabled)
     , m_standaloneApplicationDomain(parameters.resourceLoadStatisticsParameters.standaloneApplicationDomain)
     , m_persistedDomains(parameters.resourceLoadStatisticsParameters.persistedDomains)
     , m_privateClickMeasurement(managerOrProxy(*this, parameters))
@@ -461,6 +462,7 @@ void NetworkSession::forwardResourceLoadStatisticsSettings()
     resourceLoadStatistics->setThirdPartyCookieBlockingMode(m_thirdPartyCookieBlockingMode);
     resourceLoadStatistics->setSameSiteStrictEnforcementEnabled(m_sameSiteStrictEnforcementEnabled);
     resourceLoadStatistics->setFirstPartyWebsiteDataRemovalMode(m_firstPartyWebsiteDataRemovalMode, [] { });
+    resourceLoadStatistics->setScriptWrittenStorageRemovalEnabled(m_scriptWrittenStorageRemovalEnabled, [] { });
     resourceLoadStatistics->setStandaloneApplicationDomain(m_standaloneApplicationDomain, [] { });
     resourceLoadStatistics->setPersistedDomains(m_persistedDomains);
 }
@@ -528,6 +530,15 @@ void NetworkSession::setShouldEnbleSameSiteStrictEnforcement(WebCore::SameSiteSt
         resourceLoadStatistics->setSameSiteStrictEnforcementEnabled(enabled);
 }
 
+void NetworkSession::setScriptWrittenStorageRemovalEnabled(bool enabled, CompletionHandler<void()>&& completionHandler)
+{
+    m_scriptWrittenStorageRemovalEnabled = enabled;
+    if (RefPtr resourceLoadStatistics = m_resourceLoadStatistics)
+        resourceLoadStatistics->setScriptWrittenStorageRemovalEnabled(enabled, WTF::move(completionHandler));
+    else
+        completionHandler();
+}
+
 void NetworkSession::setExemptAllowlistedCookiesFromITP(bool exempt)
 {
     if (CheckedPtr storageSession = networkStorageSession())
@@ -553,11 +564,35 @@ std::optional<WebCore::RegistrableDomain> NetworkSession::firstPartyHostCNAMEDom
     return iterator->value;
 }
 
+void NetworkSession::setResolvedCNAMEChainForTesting(String&& host, Vector<String>&& chain)
+{
+    if (host.isEmpty())
+        return;
+
+    if (chain.isEmpty()) {
+        m_resolvedCNAMEChainsForTesting.remove(host);
+        return;
+    }
+    m_resolvedCNAMEChainsForTesting.set(WTF::move(host), WTF::move(chain));
+}
+
+std::optional<Vector<String>> NetworkSession::resolvedCNAMEChainForTesting(const String& host) const
+{
+    if (host.isEmpty())
+        return std::nullopt;
+
+    auto iterator = m_resolvedCNAMEChainsForTesting.find(host);
+    if (iterator == m_resolvedCNAMEChainsForTesting.end())
+        return std::nullopt;
+    return iterator->value;
+}
+
 void NetworkSession::resetFirstPartyDNSData()
 {
     m_firstPartyHostCNAMEDomains.clear();
     m_firstPartyHostIPAddresses.clear();
     m_thirdPartyCNAMEDomainForTesting = std::nullopt;
+    m_resolvedCNAMEChainsForTesting.clear();
 }
 
 void NetworkSession::setFirstPartyHostIPAddress(const String& firstPartyHost, const String& addressString)

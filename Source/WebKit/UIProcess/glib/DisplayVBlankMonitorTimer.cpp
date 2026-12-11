@@ -26,25 +26,41 @@
 #include "config.h"
 #include "DisplayVBlankMonitorTimer.h"
 
+#include "ScreenManager.h"
 #include <WebCore/AnimationFrameRate.h>
 #include <chrono>
 #include <thread>
 
 namespace WebKit {
 
-std::unique_ptr<DisplayVBlankMonitor> DisplayVBlankMonitorTimer::create()
+std::unique_ptr<DisplayVBlankMonitor> DisplayVBlankMonitorTimer::create(PlatformDisplayID displayID)
 {
-    return makeUnique<DisplayVBlankMonitorTimer>();
+    auto refreshRate = WebCore::FullSpeedFramesPerSecond;
+#if PLATFORM(GTK) || ENABLE(WPE_PLATFORM)
+    if (RefPtr screen = ScreenManager::singleton().screen(displayID)) {
+        if (auto rate = screen->refreshRate())
+            refreshRate = rate;
+    }
+#endif
+    return makeUnique<DisplayVBlankMonitorTimer>(refreshRate);
 }
 
-DisplayVBlankMonitorTimer::DisplayVBlankMonitorTimer()
-    : DisplayVBlankMonitorThreaded(WebCore::FullSpeedFramesPerSecond)
+DisplayVBlankMonitorTimer::DisplayVBlankMonitorTimer(unsigned refreshRate)
+    : DisplayVBlankMonitorThreaded(refreshRate)
 {
 }
 
 bool DisplayVBlankMonitorTimer::waitForVBlank() const
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1000 / m_refreshRate));
+    auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / m_refreshRate));
+    auto now = std::chrono::steady_clock::now();
+
+    // Restart the schedule after a stop or a long stall instead of catching up.
+    if (!m_nextVBlank.time_since_epoch().count() || now - m_nextVBlank > period)
+        m_nextVBlank = now;
+    m_nextVBlank += period;
+
+    std::this_thread::sleep_until(m_nextVBlank);
     return true;
 }
 

@@ -157,12 +157,12 @@ static void removeFromTrackedRendererMaps(RenderBox& descendant)
         return;
     
     auto containerSet = percentHeightContainerMap->take(descendant);
-    for (auto& container : containerSet) {
+    for (CheckedRef container : containerSet) {
         // FIXME: Disabling this assert temporarily until we fix the layout
         // bugs associated with positioned objects not properly cleared from
         // their ancestor chain before being moved. See webkit bug 93766.
         // ASSERT(descendant->isDescendantOf(container));
-        auto descendantsMapIterator = percentHeightDescendantsMap->find(container);
+        auto descendantsMapIterator = percentHeightDescendantsMap->find(container.get());
         ASSERT(descendantsMapIterator != percentHeightDescendantsMap->end());
         if (descendantsMapIterator == percentHeightDescendantsMap->end())
             continue;
@@ -252,28 +252,6 @@ bool RenderBlock::paddingBoxLogicalHeightChanged(const Style::ComputedStyle& old
     if (newStyle.writingMode().isHorizontal())
         return Style::effectiveBorderWidths(oldStyle).top() != Style::effectiveBorderWidths(newStyle).top() || Style::effectiveBorderWidths(oldStyle).bottom() != Style::effectiveBorderWidths(newStyle).bottom() || scrollbarHeightDidChange(ScrollbarOrientation::Horizontal);
     return Style::effectiveBorderWidths(oldStyle).left() != Style::effectiveBorderWidths(newStyle).left() || Style::effectiveBorderWidths(oldStyle).right() != Style::effectiveBorderWidths(newStyle).right() || scrollbarHeightDidChange(ScrollbarOrientation::Vertical);
-}
-
-void RenderBlock::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
-{
-    if (oldStyle && isLegend() && oldStyle->floating() == Float::None && style().floating() != Float::None)
-        setIsExcludedFromNormalLayout(false);
-
-    RenderBox::styleDidChange(diff, oldStyle);
-
-    if (oldStyle)
-        adjustFragmentedFlowStateOnContainingBlockChangeIfNeeded(*oldStyle, protect(style()));
-
-    propagateStyleToAnonymousChildren(StylePropagationType::BlockAndRubyChildren);
-
-    // It's possible for our border/padding to change, but for the overall logical width of the block to
-    // end up being the same. We keep track of this change so in layoutBlock, we can know to set relayoutChildren=true.
-    if (oldStyle && diff == Style::DifferenceResult::Layout && needsLayout()) {
-        // Out-of-flow boxes anchored to the padding box.
-        CheckedRef newStyle = style();
-        if (contentBoxLogicalWidthChanged(*oldStyle, newStyle) || (outOfFlowBoxes() && paddingBoxLogicalHeightChanged(*oldStyle, newStyle)))
-            setShouldForceRelayoutChildren(true);
-    }
 }
 
 bool RenderBlock::childrenPreventSelfCollapsing() const
@@ -530,8 +508,6 @@ void RenderBlock::layout()
 {
     StackStats::LayoutCheckPoint layoutCheckPoint;
 
-    auto& layoutContext = this->layoutContext();
-
     // A style-interleaved layout runs before the descendants of query containers have their style resolved.
     // It only needs the size of these containers, so don't lay out content that is about to be restyled.
     // The block size of a grid with size containment depends on its tracks, so it is laid out normally.
@@ -557,6 +533,7 @@ void RenderBlock::layout()
     // Table cells call layoutBlock directly, so don't add any logic here. Put code into layoutBlock().
     {
         auto scope = LayoutScope { *this };
+        CheckedRef layoutContext = this->layoutContext();
         if (auto sizesAffectedForSubtreeRoot = sizesAffectedByScrollbarsForSubtreeRoot(*this, layoutContext)) {
             SubtreeScrollbarChangesStateScope subtreeScrollbarChangesStateScope(layoutContext, *this, sizesAffectedForSubtreeRoot);
             SubtreeScrollbarChangesHandler descendantScrollbarChangesHandler(*this);
@@ -676,9 +653,9 @@ void RenderBlock::addOverflowFromOutOfFlowBoxes()
     if (!outOfFlowDescendants)
         return;
 
-    for (auto& outOfFlowBox : *outOfFlowDescendants) {
+    for (CheckedRef outOfFlowBox : *outOfFlowDescendants) {
         // Fixed positioned elements don't contribute to layout overflow, since they don't scroll with the content.
-        if (outOfFlowBox.isAbsolutelyPositioned())
+        if (outOfFlowBox->isAbsolutelyPositioned())
             addOverflowWithRendererOffset(outOfFlowBox, offsetFromBlock(*this, outOfFlowBox));
     }
 }
@@ -757,7 +734,7 @@ bool RenderBlock::canPerformSimplifiedLayout() const
         return false;
     if (auto wasSkippedDuringLastLayout = wasSkippedDuringLastLayoutDueToContentVisibility(); wasSkippedDuringLastLayout && *wasSkippedDuringLastLayout)
         return false;
-    if (layoutContext().isSkippedContentRootForLayout(*this) && (outOfFlowChildNeedsLayout() || canContainFixedPositionObjects()))
+    if (protect(layoutContext())->isSkippedContentRootForLayout(*this) && (outOfFlowChildNeedsLayout() || canContainFixedPositionObjects()))
         return false;
     if (isSkippedContentRoot(*this) && firstChild() && firstChild()->wasSkippedDuringLastLayoutDueToContentVisibility())
         return false;
@@ -1876,8 +1853,8 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeIntrinsicLogicalWidthContr
 {
     ASSERT(hasInvalidContentLogicalWidths());
 
-    auto& styleToUse = style();
-    auto logicalWidth = overridingLogicalWidthForFlexBasisComputation().value_or(styleToUse.logicalWidth());
+    CheckedRef styleToUse = style();
+    auto logicalWidth = overridingLogicalWidthForFlexBasisComputation().value_or(styleToUse->logicalWidth());
     if (auto contribution = fixedLogicalWidthContribution(logicalWidth))
         return { *contribution, *contribution };
 
@@ -1891,7 +1868,7 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeIntrinsicLogicalWidthContr
     auto [minContentLogicalWidth, maxContentLogicalWidth] = computeIntrinsicLogicalWidths();
     if (overridingLogicalWidthForFlexBasisComputation() && logicalWidth.isCalcSize() && logicalWidth.isAuto()) {
         // A flex-basis used as the main size, where `auto` means the width property rather than the width this box would otherwise take.
-        std::tie(minContentLogicalWidth, maxContentLogicalWidth) = logicalWidthContributionsForSize(styleToUse.logicalWidth(), minContentLogicalWidth, maxContentLogicalWidth);
+        std::tie(minContentLogicalWidth, maxContentLogicalWidth) = logicalWidthContributionsForSize(styleToUse->logicalWidth(), minContentLogicalWidth, maxContentLogicalWidth);
     }
     return logicalWidthContributionsForSize(logicalWidth, minContentLogicalWidth, maxContentLogicalWidth);
 }
@@ -1899,7 +1876,7 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeIntrinsicLogicalWidthContr
 std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeBlockIntrinsicLogicalWidths() const
 {
     ASSERT(!shouldApplyInlineSizeContainment());
-    auto* containingBlock = this->containingBlock();
+    CheckedPtr containingBlock = this->containingBlock();
     if (!containingBlock) {
         ASSERT_NOT_REACHED();
         return { };
@@ -1910,19 +1887,19 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeBlockIntrinsicLogicalWidth
     LayoutUnit floatLeftWidth;
     LayoutUnit floatRightWidth;
     auto nowrap = style().textWrapMode() == TextWrapMode::NoWrap && style().whiteSpaceCollapse() == WhiteSpaceCollapse::Collapse;
-    for (auto& childBox : childrenOfType<RenderBox>(*this)) {
+    for (CheckedRef childBox : childrenOfType<RenderBox>(*this)) {
         // Positioned children don't affect the min/max width. Legends in fieldsets are skipped here
         // since they compute outside of any one layout system, and an outside list marker hangs outside
         // the content box. Other children excluded from normal layout are only used with block flows,
         // so it's ok to calculate them here.
-        if (childBox.isOutOfFlowPositioned() || childBox.isExcludedAndPlacedInBorder() || childBox.isOutsideListMarker())
+        if (childBox->isOutOfFlowPositioned() || childBox->isExcludedAndPlacedInBorder() || childBox->isOutsideListMarker())
             continue;
 
         // Either the box itself of its content avoids floats.
-        auto childAvoidsFloats = childBox.avoidsFloats() || (childBox.isAnonymousBlock() && childBox.childrenInline());
-        if (childBox.isFloating() || childAvoidsFloats) {
+        auto childAvoidsFloats = childBox->avoidsFloats() || (childBox->isAnonymousBlock() && childBox->childrenInline());
+        if (childBox->isFloating() || childAvoidsFloats) {
             LayoutUnit floatTotalWidth = floatLeftWidth + floatRightWidth;
-            auto childUsedClear = childBox.usedStyle().clear();
+            auto childUsedClear = childBox->usedStyle().clear();
             if (childUsedClear == UsedClear::Left || childUsedClear == UsedClear::Both) {
                 maxLogicalWidth = std::max(floatTotalWidth, maxLogicalWidth);
                 floatLeftWidth = 0.f;
@@ -1938,9 +1915,9 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeBlockIntrinsicLogicalWidth
 
         // An orthogonal child contributes its block-axis size (its logical height) to our inline axis
         auto [childMinContentInParentInlineAxis, childMaxContentInParentInlineAxis] = [&] -> std::pair<LayoutUnit, LayoutUnit> {
-            auto& box = const_cast<RenderBox&>(childBox);
-            if (writingMode().isOrthogonal(box.writingMode())) {
-                auto intrinsicBlockSize = box.computeIntrinsicLogicalHeight();
+            CheckedRef box = const_cast<RenderBox&>(childBox.get());
+            if (writingMode().isOrthogonal(box->writingMode())) {
+                auto intrinsicBlockSize = box->computeIntrinsicLogicalHeight();
                 return { intrinsicBlockSize, intrinsicBlockSize };
             }
             return computeChildIntrinsicLogicalWidths(box);
@@ -1950,12 +1927,12 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeBlockIntrinsicLogicalWidth
         minLogicalWidth = std::max(logicalWidth, minLogicalWidth);
 
         // IE ignores tables for calculation of nowrap. Makes some sense.
-        if (nowrap && !childBox.isRenderTable())
+        if (nowrap && !childBox->isRenderTable())
             maxLogicalWidth = std::max(logicalWidth, maxLogicalWidth);
 
         logicalWidth = childMaxContentInParentInlineAxis + margin;
 
-        if (!childBox.isFloating()) {
+        if (!childBox->isFloating()) {
             if (childAvoidsFloats) {
                 // Determine a left and right max value based off whether or not the floats can fit in the
                 // margins of the object.  For negative margins, we will attempt to overlap the float if the negative margin
@@ -1973,8 +1950,8 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlock::computeBlockIntrinsicLogicalWidth
             floatRightWidth = 0.f;
         }
 
-        if (childBox.isFloating()) {
-            if (childBox.usedStyle().floating() == UsedFloat::Left)
+        if (childBox->isFloating()) {
+            if (childBox->usedStyle().floating() == UsedFloat::Left)
                 floatLeftWidth += logicalWidth;
             else
                 floatRightWidth += logicalWidth;
@@ -2587,7 +2564,7 @@ bool RenderBlock::hasDefiniteLogicalHeightForPercentageResolutionFromStyle() con
             if (!flexBasis.isAuto() && !flexBasis.isContent() && !flexBasis.isPercentOrCalculated() && !flexBasis.isIntrinsic())
                 return true;
             // §9.8 rule 1: definite container main size makes all items definite.
-            return downcast<RenderFlexibleBox>(*parent()).hasDefiniteLogicalHeightForPercentageResolutionFromStyle();
+            return protect(downcast<RenderFlexibleBox>(*parent()))->hasDefiniteLogicalHeightForPercentageResolutionFromStyle();
         };
         if (hasDefiniteHeight())
             return true;
@@ -2630,7 +2607,7 @@ std::optional<LayoutUnit> RenderBlock::availableLogicalHeightForPercentageComput
         return { };
 
     auto availableHeight = [&]() -> std::optional<LayoutUnit> {
-        if (auto overridingLogicalHeightForFlex = (isFlexItem() ? downcast<RenderFlexibleBox>(parent())->usedFlexItemOverridingLogicalHeightForPercentageResolution(*this) : std::nullopt))
+        if (auto overridingLogicalHeightForFlex = (isFlexItem() ? protect(downcast<RenderFlexibleBox>(*parent()))->usedFlexItemOverridingLogicalHeightForPercentageResolution(*this) : std::nullopt))
             return contentBoxLogicalHeight(*overridingLogicalHeightForFlex);
 
         if (auto overridingLogicalHeightForGrid = (isGridItem() ? overridingBorderBoxLogicalHeight() : std::nullopt))
@@ -2640,8 +2617,8 @@ std::optional<LayoutUnit> RenderBlock::availableLogicalHeightForPercentageComput
         if (auto overridingLogicalHeight = (is<RenderReplaced>(parent()) ? overridingBorderBoxLogicalHeight() : std::nullopt))
             return contentBoxLogicalHeight(*overridingLogicalHeight);
 
-        auto& style = this->style();
-        if (auto fixedLogicalHeight = style.logicalHeight().tryFixed()) {
+        CheckedRef style = this->style();
+        if (auto fixedLogicalHeight = style->logicalHeight().tryFixed()) {
             auto flexBasisOverridesHeight = [&] {
                 if (!isFlexItem())
                     return false;
@@ -2653,31 +2630,31 @@ std::optional<LayoutUnit> RenderBlock::availableLogicalHeightForPercentageComput
                 // horizontal WM, horizontal for vertical WM). It aligns with the
                 // main axis when they point in different physical directions.
                 auto& flexContainer = downcast<RenderFlexibleBox>(*parent());
-                return !style.flexBasis().isAuto() && FlexFormattingUtils::isHorizontalFlow(flexContainer) != isHorizontalWritingMode();
+                return !style->flexBasis().isAuto() && FlexFormattingUtils::isHorizontalFlow(flexContainer) != isHorizontalWritingMode();
             };
             if (!flexBasisOverridesHeight()) {
-                auto contentBoxHeight = adjustContentBoxLogicalHeightForBoxSizing(style.logicalHeight(), LayoutUnit { fixedLogicalHeight->resolveZoom(style.usedZoomForLength()) }, containingBlockLogicalWidthForBoxSizing(style.logicalHeight()));
+                auto contentBoxHeight = adjustContentBoxLogicalHeightForBoxSizing(style->logicalHeight(), LayoutUnit { fixedLogicalHeight->resolveZoom(style->usedZoomForLength()) }, containingBlockLogicalWidthForBoxSizing(style->logicalHeight()));
                 return std::max(0_lu, constrainContentBoxLogicalHeightByMinMax(contentBoxHeight - scrollbarLogicalHeight(), { }));
             }
         }
 
         if (shouldComputeLogicalHeightFromAspectRatio()) {
             // blockSizeFromAspectRatio() derives the block size from logicalWidth(). While this box measures its own intrinsic widths it has no inline size yet,
-            if (!style.logicalWidth().isSpecified() && layoutContext().isComputingIntrinsicLogicalWidthFor(*this))
+            if (!style->logicalWidth().isSpecified() && layoutContext().isComputingIntrinsicLogicalWidthFor(*this))
                 return { };
 
             return blockSizeFromAspectRatio(
                 horizontalBorderAndPaddingExtent(),
                 verticalBorderAndPaddingExtent(),
-                style.logicalAspectRatio(),
-                style.boxSizingForAspectRatio(),
+                style->logicalAspectRatio(),
+                style->boxSizingForAspectRatio(),
                 logicalWidth(),
-                style.aspectRatio(),
+                style->aspectRatio(),
                 isRenderReplaced()
             );
         }
 
-        if (isOutOfFlowPositioned() && (style.logicalHeight().isSpecified() || hasFullyConstrainedLogicalHeight())) {
+        if (isOutOfFlowPositioned() && (style->logicalHeight().isSpecified() || hasFullyConstrainedLogicalHeight())) {
             // Don't allow this to affect the block' size() member variable, since this
             // can get called while the block is still laying out its kids.
             return std::max(0_lu, computeLogicalHeight(logicalHeight(), 0_lu).extent - borderAndPaddingLogicalHeight() - scrollbarLogicalHeight());
@@ -2686,12 +2663,12 @@ std::optional<LayoutUnit> RenderBlock::availableLogicalHeightForPercentageComput
         // `stretch` resolves to the containing block's available size (a definite
         // length) when the containing block itself has a definite height. Treat it
         // as definite for percentage/stretch resolution of children.
-        if (isResolveableStretchSize(style.logicalHeight()))
+        if (isResolveableStretchSize(style->logicalHeight()))
             return std::max(0_lu, computeLogicalHeight(logicalHeight(), 0_lu).extent - borderAndPaddingLogicalHeight() - scrollbarLogicalHeight());
 
-        if (style.logicalHeight().isPercentOrCalculated()) {
-            if (auto heightWithScrollbar = computePercentageLogicalHeight(style.logicalHeight())) {
-                auto contentBoxHeightWithScrollbar = adjustContentBoxLogicalHeightForBoxSizing(style.logicalHeight(), *heightWithScrollbar, containingBlockLogicalWidthForContent());
+        if (style->logicalHeight().isPercentOrCalculated()) {
+            if (auto heightWithScrollbar = computePercentageLogicalHeight(style->logicalHeight())) {
+                auto contentBoxHeightWithScrollbar = adjustContentBoxLogicalHeightForBoxSizing(style->logicalHeight(), *heightWithScrollbar, containingBlockLogicalWidthForContent());
                 // We need to adjust for min/max height because this method does not handle the min/max of the current block, its caller does.
                 // So the return value from the recursive call will not have been adjusted yet.
                 return std::max(0_lu, constrainContentBoxLogicalHeightByMinMax(contentBoxHeightWithScrollbar - scrollbarLogicalHeight(), { }));
@@ -2700,7 +2677,7 @@ std::optional<LayoutUnit> RenderBlock::availableLogicalHeightForPercentageComput
         }
 
         if (isRenderView())
-            return view().pageOrViewLogicalHeight();
+            return protect(view())->pageOrViewLogicalHeight();
 
         return { };
     };

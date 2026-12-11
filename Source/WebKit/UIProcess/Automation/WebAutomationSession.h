@@ -29,6 +29,7 @@
 #include "AutomationBackendDispatchers.h"
 #include "AutomationFrontendDispatchers.h"
 #include "Connection.h"
+#include "DownloadID.h"
 #include "FrameTreeNodeData.h"
 #include "MessageReceiver.h"
 #include "MessageSender.h"
@@ -78,6 +79,8 @@ namespace WebCore {
 class IntPoint;
 class IntRect;
 
+enum class IsNavigationToCurrentFragment : bool;
+
 struct Cookie;
 }
 
@@ -96,6 +99,9 @@ class OpenPanelParameters;
 }
 
 namespace WebKit {
+
+class DownloadProxy;
+enum class WebAutomationSessionDownloadEndStatus : bool { Canceled, Complete };
 
 class ViewSnapshot;
 class WebFrameProxy;
@@ -222,9 +228,16 @@ public:
     void navigationAbortedForFrame(const WebFrameProxy&, std::optional<WebCore::NavigationIdentifier>);
     void fragmentNavigatedForFrame(const WebFrameProxy&, std::optional<WebCore::NavigationIdentifier>);
     void historyUpdatedForFrame(const WebFrameProxy&);
+    // browsingContext.downloadWillBegin and downloadEnd. A navigation that became a download is reported in the frame that was
+    // navigating, as navigationStarted was. Any other download, e.g. for a link with a download attribute, is reported in the
+    // frame that started it. Either falls back to the main frame of the download's page when its frame is gone.
+    // downloadWillBegin is called once the download has a response. A download that ends without one, e.g. on a network
+    // error, was never reported, and downloadDidEnd then reports its end with a new download id.
+    void downloadWillBegin(DownloadProxy&, const URL& responseURL, const String& suggestedFilename);
+    void downloadDidEnd(DownloadProxy&, WebAutomationSessionDownloadEndStatus);
     // Returns false for a same-document navigation that is not reported because another report follows it, which
     // should then be the one to complete pending navigation commands.
-    bool sameDocumentNavigationOccurredForFrame(const WebFrameProxy&, SameDocumentNavigationType, std::optional<WebCore::NavigationIdentifier>, const URL& previousURL);
+    bool sameDocumentNavigationOccurredForFrame(const WebFrameProxy&, SameDocumentNavigationType, std::optional<WebCore::NavigationIdentifier>, const URL& previousURL, WebCore::IsNavigationToCurrentFragment);
     void contextCreatedForPage(WebPageProxy&);
     void didCreateFrame(const WebFrameProxy&);
     void willDestroyFrame(const WebFrameProxy&);
@@ -609,6 +622,19 @@ private:
             , frameID(frameID)
         { }
     };
+    // What downloadWillBegin reported for a download that has not ended yet, so that downloadEnd can repeat it after the
+    // download's page or navigation is gone.
+    struct BidiDownload {
+        String download;
+        String context;
+        HashSet<String> subscriptionScope;
+        String navigation;
+        String url;
+        String userContext;
+    };
+    HashMap<DownloadID, BidiDownload> m_bidiDownloads;
+    std::optional<BidiDownload> bidiDownloadForProxy(DownloadProxy&, const URL&);
+
     Vector<Ref<BidiPendingNavigation>> m_bidiPendingNavigations;
     HashMap<WebPageProxyIdentifier, WebCore::NavigationIdentifier> m_initialAboutBlankNavigationPerPage;
     // Loads that a command of this session started, from the call that starts each one until its navigation starts
@@ -626,7 +652,7 @@ private:
     // when its navigation commits, navigates to a fragment, fails, or is aborted, or when the page load timeout fires.
     void waitForBidiNavigationToCommit(BidiPendingNavigation&, Seconds timeout, Inspector::CommandCallback<void>&&);
     void completeBidiCommitWaits(NOESCAPE const Function<bool(const BidiPendingNavigation&)>&, const Inspector::CommandResult<void>&);
-    bool reportSameDocumentNavigationForFrame(const WebFrameProxy&, SameDocumentNavigationType, std::optional<WebCore::NavigationIdentifier>, const URL& previousURL);
+    bool reportSameDocumentNavigationForFrame(const WebFrameProxy&, SameDocumentNavigationType, std::optional<WebCore::NavigationIdentifier>, const URL& previousURL, WebCore::IsNavigationToCurrentFragment);
     bool hasBidiCommitWaits() const;
 
     // Shared by navigate and reload once the load has been started: records the command's pending navigation and

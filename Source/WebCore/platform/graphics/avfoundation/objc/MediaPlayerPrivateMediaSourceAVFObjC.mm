@@ -318,8 +318,8 @@ void MediaPlayerPrivateMediaSourceAVFObjC::load(const URL&, const LoadOptions& o
         m_renderer->setOutputDeviceId(player->audioOutputDeviceIdOverride());
 #endif
 #if ENABLE(LINEAR_MEDIA_PLAYER)
-        if (RetainPtr videoTarget = player->videoTarget())
-            m_renderer->setVideoTarget(videoTarget.get());
+        if (RefPtr videoTarget = player->videoTarget())
+            m_renderer->setVideoTarget(videoTarget);
 #endif
     }
 
@@ -377,6 +377,7 @@ void MediaPlayerPrivateMediaSourceAVFObjC::playInternal(std::optional<MonotonicT
     ALWAYS_LOG(LOGIDENTIFIER);
     flushVideoIfNeeded();
 
+    m_isPlaying = true;
     dispatchToRendererQueue([hostTime](auto& renderer) {
         renderer.play(hostTime);
     });
@@ -390,7 +391,9 @@ void MediaPlayerPrivateMediaSourceAVFObjC::pause()
 
 void MediaPlayerPrivateMediaSourceAVFObjC::pauseInternal(std::optional<MonotonicTime>&& hostTime)
 {
+    assertIsMainThread();
     ALWAYS_LOG(LOGIDENTIFIER);
+    m_isPlaying = false;
     dispatchToRendererQueue([hostTime](auto& renderer) {
         renderer.pause(hostTime);
     });
@@ -398,7 +401,8 @@ void MediaPlayerPrivateMediaSourceAVFObjC::pauseInternal(std::optional<Monotonic
 
 bool MediaPlayerPrivateMediaSourceAVFObjC::paused() const
 {
-    return m_renderer->paused();
+    assertIsMainThread();
+    return !m_isPlaying;
 }
 
 void MediaPlayerPrivateMediaSourceAVFObjC::setVolume(float volume)
@@ -1040,7 +1044,7 @@ std::optional<VideoPlaybackQualityMetrics> MediaPlayerPrivateMediaSourceAVFObjC:
 bool MediaPlayerPrivateMediaSourceAVFObjC::shouldBePlaying() const
 {
     assertIsMainThread();
-    return !m_renderer->paused() && !seeking() && readyState() >= MediaPlayer::ReadyState::HaveFutureData;
+    return !paused() && !seeking() && readyState() >= MediaPlayer::ReadyState::HaveFutureData;
 }
 
 void MediaPlayerPrivateMediaSourceAVFObjC::setHasAvailableVideoFrame(bool flag)

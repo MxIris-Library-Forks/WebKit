@@ -74,7 +74,7 @@ RenderSVGModelObject::~RenderSVGModelObject() = default;
 
 bool RenderSVGModelObject::requiresLayer() const
 {
-    if (document().settings().layerBasedSVGEngineForceLayerCreationEnabled())
+    if (pageSettings().layerBasedSVGEngineForceLayerCreationEnabled)
         return true;
     if (requiresLayerForSVGIntrinsicReasons())
         return true;
@@ -102,14 +102,15 @@ void RenderSVGModelObject::updateFromStyle()
 {
     RenderLayerModelObject::updateFromStyle();
     updateHasSVGTransformFlags();
-    if (!hasLayer())
-        updateCachedNominalTransform();
-    else
-        m_cachedNominalTransform = std::nullopt;
 }
 
 void RenderSVGModelObject::updateCachedNominalTransform()
 {
+    if (hasLayer()) {
+        m_cachedNominalTransform = std::nullopt;
+        return;
+    }
+
     auto transform = computeNominalTransform();
     auto oldTransform = std::exchange(m_cachedNominalTransform, transform);
     invalidateNonScalingStrokeCachesInSubtreeForSVG(oldTransform, transform);

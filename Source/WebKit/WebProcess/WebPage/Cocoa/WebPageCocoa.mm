@@ -1589,12 +1589,13 @@ URL WebPage::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const
 }
 
 #if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
-void WebPage::setMediaPlaybackEnvironment(const String& environment)
+void WebPage::setMediaPlaybackEnvironment(const String& environment, const String& environmentURL)
 {
     m_mediaPlaybackEnvironment = environment;
+    m_mediaPlaybackEnvironmentURL = environmentURL;
     assertIsMainRunLoop();
     if (RefPtr gpuProcessConnection = WebProcess::singleton().existingGPUProcessConnection())
-        gpuProcessConnection->setMediaPlaybackEnvironment(identifier(), environment);
+        gpuProcessConnection->setMediaPlaybackEnvironment(identifier(), environment, environmentURL);
 }
 
 void WebPage::setDisplayCaptureEnvironment(const String& environment)
@@ -3220,12 +3221,6 @@ static void convertPositionInformationToMainFrameCoordinates(const LocalFrameVie
 #if ENABLE(DATA_DETECTION) && PLATFORM(IOS_FAMILY)
     information.dataDetectorBounds = convertRect(information.dataDetectorBounds);
 #endif
-
-    if (information.elementContext)
-        information.elementContext->boundingRect = convertRect(information.elementContext->boundingRect);
-
-    if (information.hostImageOrVideoElementContext)
-        information.hostImageOrVideoElementContext->boundingRect = convertRect(information.hostImageOrVideoElementContext->boundingRect);
 }
 
 std::optional<InteractionInformationAtPosition> WebPage::positionInformation(WebCore::LocalFrame& localRoot, const InteractionInformationRequest& request)
@@ -3490,25 +3485,7 @@ void WebPage::updateSelectionWithExtentPointAndBoundary(WebCore::IntPoint point,
     }
 
 #if PLATFORM(MAC)
-    // AppKit's selection gesture has no edge-autoscroll equivalent to UIKit's `UITextAutoscrolling`,
-    // so the web process owns the decision: start autoscrolling toward `point` while it sits in the
-    // visible-edge band, and stop once the drag returns to the middle. Re-evaluated on every extent
-    // update (including the re-extensions the UI process issues as the page scrolls), so holding near
-    // the edge keeps scrolling and dragging back stops it.
-    //
-    // Capture the drag's first extent as its origin (cleared in `cancelAutoscroll` at gesture begin/end)
-    // and pass it to the edge check, which only autoscrolls once the drag has moved toward an edge by a
-    // threshold - so a selection that merely originates near an edge doesn't scroll. The origin survives
-    // hot-zone enter/exit within a drag because the else branch cancels via the EventHandler, not
-    // `WebPage::cancelAutoscroll`.
-    if (!m_selectionAutoscrollDragOrigin)
-        m_selectionAutoscrollDragOrigin = localPoint;
-
-    if (frame->eventHandler().isPointNearSelectionAutoscrollEdge(localPoint, *m_selectionAutoscrollDragOrigin)) {
-        if (CheckedPtr renderer = rendererForSelectionAutoscroll(*frame))
-            frame->eventHandler().startSelectionAutoscroll(renderer.get(), localPoint);
-    } else
-        frame->eventHandler().cancelSelectionAutoscroll();
+    updateSelectionAutoscroll(*frame, localPoint);
 #endif
 
 #if PLATFORM(IOS_FAMILY)
@@ -3911,6 +3888,11 @@ void WebPage::updateSelectionWithTouches(const IntPoint& point, SelectionTouch s
     }
 #endif
 
+#if PLATFORM(MAC)
+    if (selectionTouch == SelectionTouch::Moved)
+        updateSelectionAutoscroll(*frame, localPoint);
+#endif
+
     if (selectionFlipped == SelectionWasFlipped::Yes) {
         flags.add(SelectionFlags::SelectionFlipped);
         m_bidiSelectionFlippingState = baseIsStart ? BidiSelectionFlippingState::FlippingToStart : BidiSelectionFlippingState::FlippingToEnd;
@@ -4004,6 +3986,31 @@ void WebPage::startAutoscrollAtPosition(const WebCore::FloatPoint& positionInWin
 
     completionHandler(frame->eventHandler().startSelectionAutoscroll(renderer.get(), mainFrameCoordinatesToRootView(roundedIntPoint(positionInWindow))));
 }
+
+#if PLATFORM(MAC)
+// AppKit's selection gestures have no edge-autoscroll equivalent to UIKit's `UITextAutoscrolling`,
+// so the web process owns the decision: start autoscrolling toward `pointInRootView` while it sits in the
+// visible-edge band, and stop once the drag returns to the middle. Re-evaluated on every extent or
+// selection handle update (including the re-extensions the UI process issues as the page scrolls), so
+// holding near the edge keeps scrolling and dragging back stops it.
+//
+// Capture the drag's first point as its origin (cleared in `cancelAutoscroll` at gesture begin/end)
+// and pass it to the edge check, which only autoscrolls once the drag has moved toward an edge by a
+// threshold - so a selection that merely originates near an edge doesn't scroll. The origin survives
+// hot-zone enter/exit within a drag because the else branch cancels via the EventHandler, not
+// `WebPage::cancelAutoscroll`.
+void WebPage::updateSelectionAutoscroll(LocalFrame& frame, const IntPoint& pointInRootView)
+{
+    if (!m_selectionAutoscrollDragOrigin)
+        m_selectionAutoscrollDragOrigin = pointInRootView;
+
+    if (frame.eventHandler().isPointNearSelectionAutoscrollEdge(pointInRootView, *m_selectionAutoscrollDragOrigin)) {
+        if (CheckedPtr renderer = rendererForSelectionAutoscroll(frame))
+            frame.eventHandler().startSelectionAutoscroll(renderer.get(), pointInRootView);
+    } else
+        frame.eventHandler().cancelSelectionAutoscroll();
+}
+#endif
 
 void WebPage::cancelAutoscroll()
 {
@@ -4224,26 +4231,36 @@ std::optional<WebCore::RemoteUserInputEventData> WebPage::remoteUserInputEventDa
     return WebCore::RemoteUserInputEventData { remoteFrame->frameID(), transformer.transformToRemoteFrameCoordinates(tapLocationInRootView) };
 }
 
+RefPtr<WebCore::SecurityOrigin> WebPage::potentialTapSecurityOrigin(const WebCore::LocalFrame& localRootFrame) const
+{
+    if (m_potentialTapSecurityOriginRootFrameID != localRootFrame.frameID())
+        return nullptr;
+    return m_potentialTapSecurityOrigin;
+}
+
 Awaitable<std::optional<WebCore::RemoteUserInputEventData>> WebPage::potentialTapAtPosition(std::optional<WebCore::FrameIdentifier> frameID, WebKit::TapIdentifier requestID, WebCore::FloatPoint positionInRootView, bool shouldRequestMagnificationInformation, WebKit::WebEventInputSource inputSource)
 {
     m_potentialTapInputSource = platform(inputSource);
 
-    RefPtr localMainFrame = protect(*m_page)->localMainFrame();
-
     RefPtr localRootFrame = this->localRootFrame(frameID);
     if (localRootFrame)
-        m_potentialTapNode = localRootFrame->nodeRespondingToClickEvents(positionInRootView, m_potentialTapLocation, m_potentialTapSecurityOrigin.get());
+        m_potentialTapNode = localRootFrame->nodeRespondingToClickEvents(positionInRootView, m_potentialTapLocation, potentialTapSecurityOrigin(*localRootFrame));
 
     if (auto remoteUserInputEventData = remoteUserInputEventDataForTapTarget(localRootFrame.get(), protect(m_potentialTapNode).get(), m_potentialTapLocation))
         co_return remoteUserInputEventData;
 
 #if PLATFORM(IOS_FAMILY)
-    auto lastTouchLocation = std::exchange(m_lastTouchLocationBeforeTap, { });
+    std::optional<FloatPoint> lastTouchLocation;
+    if (auto lastTouchLocationInMainFrameRootView = std::exchange(m_lastTouchLocationBeforeTap, { }); lastTouchLocationInMainFrameRootView && localRootFrame) {
+        if (RefPtr localRootView = localRootFrame->view())
+            lastTouchLocation = localRootView->convertFromRootViewAcrossIsolatedFrames(*lastTouchLocationInMainFrameRootView);
+    }
+
     bool ignorePotentialTap = [&] {
         if (!m_potentialTapNode)
             return false;
 
-        if (!localMainFrame)
+        if (!localRootFrame)
             return false;
 
         if (!lastTouchLocation)
@@ -4254,7 +4271,7 @@ Awaitable<std::optional<WebCore::RemoteUserInputEventData>> WebPage::potentialTa
             return false;
 
         FloatPoint adjustedLocation;
-        RefPtr lastTouchedNode = localMainFrame->nodeRespondingToClickEvents(*lastTouchLocation, adjustedLocation, m_potentialTapSecurityOrigin.get());
+        RefPtr lastTouchedNode = localRootFrame->nodeRespondingToClickEvents(*lastTouchLocation, adjustedLocation, potentialTapSecurityOrigin(*localRootFrame));
         return lastTouchedNode != m_potentialTapNode;
     }();
 
@@ -4355,7 +4372,7 @@ Awaitable<std::optional<WebCore::FrameIdentifier>> WebPage::commitPotentialTap(s
 #endif
 
     FloatPoint adjustedPoint;
-    RefPtr nodeRespondingToClick = localRootFrame ? localRootFrame->nodeRespondingToClickEvents(m_potentialTapLocation, adjustedPoint, m_potentialTapSecurityOrigin.get()) : nullptr;
+    RefPtr nodeRespondingToClick = localRootFrame ? localRootFrame->nodeRespondingToClickEvents(m_potentialTapLocation, adjustedPoint, potentialTapSecurityOrigin(*localRootFrame)) : nullptr;
     RefPtr frameRespondingToClick = nodeRespondingToClick ? nodeRespondingToClick->document().frame() : nullptr;
 
     if (!frameRespondingToClick) {
@@ -4397,6 +4414,7 @@ void WebPage::clearPotentialTap()
     m_potentialTapNode = nullptr;
     m_potentialTapLocation = FloatPoint();
     m_potentialTapSecurityOrigin = nullptr;
+    m_potentialTapSecurityOriginRootFrameID = std::nullopt;
 }
 
 #if ENABLE(CONTENT_CHANGE_OBSERVER)
@@ -4549,9 +4567,11 @@ void WebPage::sendTapHighlightForNodeIfNecessary(WebKit::TapIdentifier requestID
     if (RefPtr localMainFrame = m_page->localMainFrame()) {
         if (m_page->isEditable() && node == protect(localMainFrame->document())->body())
             return;
+    }
 
-        if (RefPtr element = dynamicDowncast<Element>(*node))
-            localMainFrame->loader().prefetchDNSIfNeeded(element->absoluteLinkURL());
+    if (RefPtr element = dynamicDowncast<Element>(*node)) {
+        if (RefPtr frame = element->document().frame())
+            frame->loader().prefetchDNSIfNeeded(element->absoluteLinkURL());
     }
 
 #if PLATFORM(MAC)

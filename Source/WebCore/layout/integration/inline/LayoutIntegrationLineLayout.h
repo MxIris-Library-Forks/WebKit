@@ -52,6 +52,10 @@ class RenderListItem;
 struct PaintInfo;
 struct SVGTextFragment;
 
+namespace DisplayIterator {
+class BoxIterator;
+}
+
 namespace Layout {
 class InlineDamage;
 }
@@ -129,6 +133,7 @@ public:
 
     InlineIterator::TextBoxIterator textBoxesFor(const RenderText&) const;
     InlineIterator::LeafBoxIterator boxFor(const RenderElement&) const;
+    DisplayIterator::BoxIterator displayBoxFor(const RenderBox&) const;
     InlineIterator::InlineBoxIterator firstInlineBoxFor(const RenderBoxModelObject&) const;
     InlineIterator::InlineBoxIterator firstRootInlineBox() const;
     InlineIterator::BoxIterator lastBox() const;

@@ -31,6 +31,7 @@
 #include "AXIsolatedTree.h"
 #include "AXObjectCacheInlines.h"
 #include "AnimationTimelinesController.h"
+#include "AnimationTriggersController.h"
 #include "ApplicationManifest.h"
 #include "AriaNotifyOptions.h"
 #include "AsyncNodeDeletionQueueInlines.h"
@@ -2882,6 +2883,9 @@ void Document::resolveStyle(ResolveStyleType type)
     if (CheckedPtr styleOriginatedTimelinesController = this->styleOriginatedTimelinesController())
         styleOriginatedTimelinesController->documentDidResolveStyle();
 
+    if (CheckedPtr animationTriggersController = this->animationTriggersController())
+        animationTriggersController->documentDidResolveStyle();
+
     // Re-evaluate speculation rules after DOM changes that trigger style recalculation.
     // That helps ensure CSS selector matching works correctly.
     considerSpeculationRules();
@@ -3039,6 +3043,18 @@ static CheckedPtr<RenderElement> rootForSkippedLayout(RenderElement& rootCandida
     return skippedSubtreeRoot(rootCandidate);
 }
 
+#if ASSERT_ENABLED
+static bool renderViewStateIsCurrent(const Document& document)
+{
+    // Code that changes the state the render tree copies must schedule a render tree update with updateRenderViewState().
+    CheckedPtr renderView = document.renderView();
+    if (!renderView || document.needsStyleRecalc() || document.renderTreeState() != Document::RenderTreeState::Built || document.backForwardCacheState() != Document::NotInBackForwardCache)
+        return true;
+    return renderView->documentState() == RenderTreeUpdater::documentState(document)
+        && renderView->pageSettings() == RenderTreeUpdater::pageSettings(document);
+}
+#endif
+
 auto Document::updateLayout(OptionSet<LayoutOptions> layoutOptions, const Element* context) -> UpdateLayoutResult
 {
     bool oldIgnore = m_ignorePendingStylesheets;
@@ -3080,6 +3096,9 @@ auto Document::updateLayout(OptionSet<LayoutOptions> layoutOptions, const Elemen
 
         if (updateStyleIfNeeded())
             result = UpdateLayoutResult::ChangesDone;
+
+        // FIXME: This settings().siteIsolationEnabled() indicates a bug when laying out with site isolation.
+        ASSERT(isInStyleInterleavedLayoutForSelfOrAncestor() || renderViewStateIsCurrent(*this) || settings().siteIsolationEnabled());
 
         // LBSE: drain queued transform-attribute updates after style recalc so updateLayerTransform
         // sees post-style geometry and re-enqueues from style callbacks land in this pass.
@@ -3471,7 +3490,7 @@ void Document::createRenderTree()
 
     // FIXME: It would be better if we could pass the resolved document style directly here.
     auto style = Style::ComputedStyle::create();
-    m_renderView = createRenderer<RenderView>(*this, WTF::move(style), RenderTreeUpdater::documentState(*this));
+    m_renderView = createRenderer<RenderView>(*this, WTF::move(style), RenderTreeUpdater::documentState(*this), RenderTreeUpdater::pageSettings(*this));
     m_renderTreeState = RenderTreeState::Built;
     CheckedPtr renderView = m_renderView;
     Node::setRenderer(renderView);
@@ -3845,6 +3864,9 @@ void Document::resumeActiveDOMObjects(ReasonForSuspension why)
         m_documentTaskGroup->resume();
     ScriptExecutionContext::resumeActiveDOMObjects(why);
     resumeDeviceMotionAndOrientationUpdates();
+    // Idle callbacks don't stay pending while suspended, so the idle timer may have stopped.
+    if (hasPendingIdleCallback())
+        protect(windowEventLoop())->scheduleIdlePeriod();
     // FIXME: For iOS, do we need to add content change observers that were removed in Document::suspendActiveDOMObjects()?
 }
 
@@ -11549,6 +11571,13 @@ StyleOriginatedTimelinesController& Document::ensureStyleOriginatedTimelinesCont
     if (!m_styleOriginatedTimelinesController)
         lazyInitialize(m_styleOriginatedTimelinesController, makeUnique<StyleOriginatedTimelinesController>());
     return *m_styleOriginatedTimelinesController.get();
+}
+
+AnimationTriggersController& Document::ensureAnimationTriggersController()
+{
+    if (!m_animationTriggersController)
+        lazyInitialize(m_animationTriggersController, makeUnique<AnimationTriggersController>());
+    return *m_animationTriggersController.get();
 }
 
 void Document::updateAnimationsAndSendEvents()

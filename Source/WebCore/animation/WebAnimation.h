@@ -52,6 +52,8 @@ class AnimationEffect;
 class AnimationEventBase;
 class AnimationTimeline;
 class AnimationTrigger;
+enum class AnimationTriggerAction : uint8_t;
+enum class AnimationTriggerTransition : bool;
 class Document;
 class KeyframeEffect;
 
@@ -162,6 +164,12 @@ public:
     AnimationTrigger* trigger() const { return m_trigger.get(); }
     void setTrigger(RefPtr<AnimationTrigger>&&);
 
+    virtual bool isAwaitingTrigger() const { return m_trigger && !m_hasBeenTriggered; }
+    bool hasBeenTriggered() const { return m_hasBeenTriggered; }
+    bool isHeldAtStartByTrigger() const;
+    bool isTriggerDisarmed() const { return m_isTriggerDisarmed; }
+    void triggerDidTransition(AnimationTriggerTransition);
+
     bool needsTick() const;
     enum class ShouldDispatchProgressEvent : bool { No, Yes };
     virtual void tick(ShouldDispatchProgressEvent);
@@ -207,6 +215,8 @@ protected:
     enum class AutoRewind : bool { No, Yes };
     ExceptionOr<void> play(AutoRewind);
 
+    virtual std::pair<AnimationTriggerAction, AnimationTriggerAction> triggerActions() const;
+
 private:
     enum class DidSeek : bool { No, Yes };
     enum class SynchronouslyNotify : bool { No, Yes };
@@ -234,6 +244,7 @@ private:
     void applyPendingPlaybackRate();
     void setEffectiveFrameRate(std::optional<FramesPerSecond>);
     void autoAlignStartTime();
+    void runTriggerAction(AnimationTriggerAction);
     void maybeMarkAsReady();
     NODELETE bool isTimeValid(const std::optional<WebAnimationTime>&) const;
 
@@ -270,6 +281,9 @@ private:
     bool m_shouldSkipUpdatingFinishedStateWhenResolving { false };
     bool m_hasScheduledEventsDuringTick { false };
     bool m_autoAlignStartTime { false };
+    bool m_hasBeenTriggered { false };
+    bool m_isTriggerDisarmed { false };
+    bool m_wasResetByTrigger { false };
     TimeToRunPendingTask m_timeToRunPendingPlayTask { TimeToRunPendingTask::NotScheduled };
     TimeToRunPendingTask m_timeToRunPendingPauseTask { TimeToRunPendingTask::NotScheduled };
     ReplaceState m_replaceState { ReplaceState::Active };

@@ -48,6 +48,7 @@
 #include "RenderLayerScrollableArea.h"
 
 #include "AnchorPositionEvaluator.h"
+#include "AnimationTriggersController.h"
 #include "Chrome.h"
 #include "ContainerNodeInlines.h"
 #include "DebugPageOverlays.h"
@@ -102,7 +103,7 @@ RenderLayerScrollableArea::RenderLayerScrollableArea(RenderLayer& layer)
     : m_layer(layer)
 {
     auto& renderer = m_layer.renderer();
-    if (renderer.settings().cssScrollAnchoringEnabled() && !is<HTMLHtmlElement>(renderer.element()) && !is<HTMLBodyElement>(renderer.element()))
+    if (renderer.pageSettings().cssScrollAnchoringEnabled && !is<HTMLHtmlElement>(renderer.element()) && !is<HTMLBodyElement>(renderer.element()))
         lazyInitialize(m_scrollAnchoringController, WTF::makeUnique<ScrollAnchoringController>(*this));
 }
 
@@ -2075,6 +2076,12 @@ void RenderLayerScrollableArea::updateAnchorPositionedAfterScroll()
     Style::AnchorPositionEvaluator::updateScrollAdjustments(protect(m_layer.renderer().view()));
 }
 
+void RenderLayerScrollableArea::updateAnimationTriggersAfterScroll()
+{
+    if (CheckedPtr animationTriggersController = protect(m_layer.renderer().document())->animationTriggersController())
+        animationTriggersController->scrollableAreaDidScroll(*this);
+}
+
 std::optional<FrameIdentifier> RenderLayerScrollableArea::rootFrameID() const
 {
     return m_layer.renderer().frame().rootFrame().frameID();
@@ -2089,7 +2096,7 @@ void RenderLayerScrollableArea::scrollbarWidthChanged(ScrollbarWidth width)
 #if ENABLE(FORM_CONTROL_REFRESH)
 bool RenderLayerScrollableArea::formControlRefreshEnabled() const
 {
-    return m_layer.page().settings().formControlRefreshEnabled();
+    return m_layer.renderer().pageSettings().formControlRefreshEnabled;
 }
 #endif
 

@@ -294,7 +294,6 @@ Shared/API/APIObject.cpp
 Shared/API/APIURLRequest.cpp
 
 Shared/API/c/WKArray.cpp
-Shared/API/c/WKCertificateInfo.cpp
 Shared/API/c/WKContextMenuItem.cpp
 Shared/API/c/WKData.cpp
 Shared/API/c/WKDeprecatedFunctions.cpp
@@ -306,8 +305,6 @@ Shared/API/c/WKMutableArray.cpp
 Shared/API/c/WKMutableDictionary.cpp
 Shared/API/c/WKNumber.cpp
 Shared/API/c/WKPluginInformation.cpp
-Shared/API/c/WKRenderLayer.cpp
-Shared/API/c/WKRenderObject.cpp
 Shared/API/c/WKSecurityOriginRef.cpp
 Shared/API/c/WKSerializedScriptValue.cpp
 Shared/API/c/WKString.cpp
@@ -500,7 +497,6 @@ UIProcess/API/C/WKMessageListener.cpp
 UIProcess/API/C/WKMockMediaDevice.cpp
 UIProcess/API/C/WKNavigationActionRef.cpp
 UIProcess/API/C/WKNavigationDataRef.cpp
-UIProcess/API/C/WKNavigationRef.cpp
 UIProcess/API/C/WKNavigationResponseRef.cpp
 UIProcess/API/C/WKNotification.cpp
 UIProcess/API/C/WKNotificationManager.cpp
@@ -524,7 +520,6 @@ UIProcess/API/C/WKUserScriptRef.cpp
 UIProcess/API/C/WKWebsiteDataStoreConfigurationRef.cpp
 UIProcess/API/C/WKWebsiteDataStoreRef.cpp
 UIProcess/API/C/WKWebsitePolicies.cpp
-UIProcess/API/C/WKWindowFeaturesRef.cpp
 
 UIProcess/Authentication/AuthenticationChallengeProxy.cpp
 UIProcess/Authentication/AuthenticationDecisionListener.cpp

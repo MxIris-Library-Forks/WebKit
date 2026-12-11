@@ -1773,7 +1773,7 @@ void WebPage::gpuProcessConnectionDidBecomeAvailable(GPUProcessConnection& gpuPr
 
 #if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     if (!mediaPlaybackEnvironment().isEmpty())
-        gpuProcessConnection.setMediaPlaybackEnvironment(identifier(), mediaPlaybackEnvironment());
+        gpuProcessConnection.setMediaPlaybackEnvironment(identifier(), mediaPlaybackEnvironment(), mediaPlaybackEnvironmentURL());
 
     if (!displayCaptureEnvironment().isEmpty())
         gpuProcessConnection.setDisplayCaptureEnvironment(identifier(), displayCaptureEnvironment());
@@ -2011,7 +2011,7 @@ WebPage::~WebPage()
         completionHandler(false);
 
 #if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
-    setMediaPlaybackEnvironment({ });
+    setMediaPlaybackEnvironment({ }, { });
     setDisplayCaptureEnvironment({ });
 #endif
 }
@@ -2107,6 +2107,7 @@ EditorState WebPage::editorState(ShouldPerformLayout shouldPerformLayout) const
     // Always return an EditorState with a valid identifier or it will fail to decode and this process will be terminated.
     EditorState result;
     result.identifier = m_internals->lastEditorStateIdentifier.increment();
+    result.selectionChangeIdentifier = m_selectionChangeIdentifier;
 
     // Ref the frame because this function may perform layout, which may cause frame destruction.
     RefPtr frame = corePage()->focusController().focusedOrMainFrame();
@@ -2734,14 +2735,16 @@ bool WebPage::suspendForProcessSwap()
     return true;
 }
 
-void WebPage::loadURLInFrame(URL&& url, const String& referrer, FrameIdentifier frameID)
+void WebPage::loadURLInFrame(URL&& url, const String& referrer, FrameIdentifier frameID, AllowFragmentNavigationToCurrentURL allowFragmentNavigationToCurrentURL)
 {
     RefPtr frame = WebProcess::singleton().webFrame(frameID);
     if (!frame)
         return;
 
     RefPtr coreLocalFrame = frame->coreLocalFrame();
-    coreLocalFrame->loader().load(FrameLoadRequest(*coreLocalFrame, ResourceRequest(URL { url }, referrer)));
+    FrameLoadRequest frameLoadRequest { *coreLocalFrame, ResourceRequest(URL { url }, referrer) };
+    frameLoadRequest.setAllowFragmentNavigationToCurrentURL(allowFragmentNavigationToCurrentURL);
+    coreLocalFrame->loader().load(WTF::move(frameLoadRequest));
 }
 
 void WebPage::loadDataInFrame(std::span<const uint8_t> data, String&& type, String&& encodingName, URL&& baseURL, FrameIdentifier frameID, const AgentClusterAssignment& agentClusterAssignment)
@@ -2891,6 +2894,7 @@ void WebPage::loadRequest(LoadParameters&& loadParameters)
     if (loadParameters.isRequestFromClientOrUserInput)
         frameLoadRequest.setIsRequestFromClientOrUserInput();
     frameLoadRequest.setHasCrossOriginRedirect(loadParameters.hasCrossOriginRedirect);
+    frameLoadRequest.setAllowFragmentNavigationToCurrentURL(loadParameters.allowFragmentNavigationToCurrentURL);
     if (loadParameters.advancedPrivacyProtections)
         frameLoadRequest.setAdvancedPrivacyProtections(*loadParameters.advancedPrivacyProtections);
     if (loadParameters.originalRequest)
@@ -3050,7 +3054,7 @@ void WebPage::stopLoadingInRootFrames(AbortOngoingNavigation abortOngoingNavigat
 
     RefPtr localMainFrame = m_page->localMainFrame();
     for (Ref frame : copyToVectorOf<Ref<LocalFrame>>(m_page->rootFrames()))
-        frame->loader().stopForUserCancel(DeferCheckLoadComplete::No, frame.ptr() == localMainFrame ? abortOngoingNavigation : AbortOngoingNavigation::Yes);
+        frame->loader().stopForUserCancel(DeferCheckLoadComplete::No, frame.ptr() == localMainFrame ? abortOngoingNavigation : AbortOngoingNavigation::Yes, NotifyRemoteChildren::No);
 
     if (localMainFrame)
         localMainFrame->loader().completePageTransitionIfNeeded();
@@ -4447,6 +4451,30 @@ void WebPage::contextMenuForKeyEvent()
 }
 #endif
 
+#if ENABLE(CONTEXT_MENUS) && HAVE(APPKIT_GESTURES_SUPPORT)
+void WebPage::requestContextMenuForDrag(std::optional<FrameIdentifier> frameID, IntPoint locationInRootView, IntPoint locationInScreen, ContextMenuForDragRequestIdentifier requestID, CompletionHandler<void()>&& completionHandler)
+{
+    RefPtr frame = frameID ? WebProcess::singleton().webFrame(*frameID) : &mainWebFrame();
+    RefPtr localFrame = frame && frame->page() == this ? frame->coreLocalFrame() : nullptr;
+    RefPtr localRoot = localFrame ? WebFrame::fromCoreFrame(localFrame->rootFrame()) : nullptr;
+    RefPtr localRootView = localFrame ? localFrame->rootFrame().view() : nullptr;
+    if (!localRoot || !localRootView)
+        return completionHandler();
+
+    // No mouse press is sent, since it would reset the drag in progress.
+    corePage()->contextMenuController().clearContextMenu();
+
+    // WebContextMenu::show() stamps this into the menu.
+    SetForScope requestIDForScope { m_contextMenuForDragRequestID, requestID };
+
+    auto location = roundedIntPoint(localRootView->convertFromRootViewAcrossIsolatedFrames(FloatPoint { locationInRootView }));
+    PlatformMouseEvent contextMenuEvent(location, locationInScreen, MouseButton::Right, PlatformEvent::Type::MousePressed, 1, { }, MonotonicTime::now(), WebCore::ForceAtClick, WebCore::SyntheticClickType::NoTap, MouseEventInputSource::Touch);
+    // Dispatched through the local root, as mouse events are, since the page can detach a subframe while it handles the event.
+    localRoot->handleContextMenuEvent(contextMenuEvent);
+    completionHandler();
+}
+#endif
+
 void WebPage::mouseEvent(FrameIdentifier frameID, Ref<WebMouseEvent>&& mouseEventRef, std::optional<Vector<SandboxExtension::Handle>>&& sandboxExtensions, CompletionHandler<void(bool, std::optional<RemoteUserInputEventData>)>&& completionHandler)
 {
     const auto& mouseEvent = mouseEventRef.get();
@@ -4828,7 +4856,8 @@ std::expected<bool, WebCore::RemoteFrameGeometryTransformer> WebPage::dispatchTo
     m_lastInteractionLocation = touchEvent.position();
     CurrentEvent currentEvent(touchEvent);
     auto handleTouchEventResult = handleTouchEvent(frameID, touchEvent, m_page.get());
-    updatePotentialTapSecurityOrigin(touchEvent, handleTouchEventResult.value_or(false));
+    if (handleTouchEventResult.has_value())
+        updatePotentialTapSecurityOrigin(frameID, touchEvent, *handleTouchEventResult);
 
     if (touchEvent.type() == WebEventType::TouchEnd && handleTouchEventResult.value_or(false)) {
         if (RefPtr localMainFrame = this->localMainFrame()) {
@@ -4848,10 +4877,11 @@ void WebPage::didBeginTouchPoint(FloatPoint locationInRootView)
 {
     m_hasAnyActiveTouchPoints = true;
     m_potentialTapSecurityOrigin = nullptr;
+    m_potentialTapSecurityOriginRootFrameID = std::nullopt;
     m_lastTouchLocationBeforeTap = locationInRootView;
 }
 
-void WebPage::updatePotentialTapSecurityOrigin(const WebTouchEvent& touchEvent, bool wasHandled)
+void WebPage::updatePotentialTapSecurityOrigin(FrameIdentifier frameID, const WebTouchEvent& touchEvent, bool wasHandled)
 {
     if (wasHandled)
         return;
@@ -4862,18 +4892,22 @@ void WebPage::updatePotentialTapSecurityOrigin(const WebTouchEvent& touchEvent, 
     if (touchEvent.type() != WebEventType::TouchStart)
         return;
 
-    RefPtr localMainFrame = this->localMainFrame();
-    if (!localMainFrame)
+    RefPtr webFrame = WebProcess::singleton().webFrame(frameID);
+    if (!webFrame)
         return;
 
-    RefPtr document = localMainFrame->document();
+    RefPtr localRootFrame = webFrame->coreLocalFrame();
+    if (!localRootFrame)
+        return;
+
+    RefPtr document = localRootFrame->document();
     if (!document)
         return;
 
-    if (!document->handlingTouchEvent())
+    if (localRootFrame->isMainFrame() && !document->handlingTouchEvent())
         return;
 
-    RefPtr touchEventTargetFrame = localMainFrame;
+    RefPtr touchEventTargetFrame = localRootFrame;
     while (RefPtr localSubframe = dynamicDowncast<LocalFrame>(touchEventTargetFrame->eventHandler().touchEventTargetSubframe()))
         touchEventTargetFrame = WTF::move(localSubframe);
 
@@ -4883,8 +4917,10 @@ void WebPage::updatePotentialTapSecurityOrigin(const WebTouchEvent& touchEvent, 
 
     ASSERT(touches.size() == 1);
 
-    if (auto targetDocument = touchEventTargetFrame->document())
+    if (auto targetDocument = touchEventTargetFrame->document()) {
         m_potentialTapSecurityOrigin = targetDocument->securityOrigin();
+        m_potentialTapSecurityOriginRootFrameID = localRootFrame->frameID();
+    }
 }
 #elif ENABLE(TOUCH_EVENTS)
 void WebPage::touchEvent(Ref<WebTouchEvent>&& touchEventRef, CompletionHandler<void(std::optional<WebEventType>, bool)>&& completionHandler)
@@ -8302,6 +8338,12 @@ void WebPage::didScrollSelection()
 
 void WebPage::didChangeSelection(LocalFrame& frame)
 {
+    ++m_selectionChangeIdentifier;
+    didChangeOrMoveSelection(frame);
+}
+
+void WebPage::didChangeOrMoveSelection(LocalFrame& frame)
+{
     didChangeSelectionOrOverflowScrollPosition();
 
     if (m_userIsInteracting && frame.selection().isRange())
@@ -10257,7 +10299,7 @@ std::optional<WebCore::ElementContext> WebPage::contextForElement(const WebCore:
     if (!frame)
         return std::nullopt;
 
-    return WebCore::ElementContext { element.boundingBoxInRootViewCoordinates(), m_identifier, document->identifier(), element.nodeIdentifier() };
+    return WebCore::ElementContext { element.boundingBoxInMainFrameViewCoordinates(), m_identifier, document->identifier(), element.nodeIdentifier() };
 }
 
 void WebPage::startTextManipulations(Vector<WebCore::TextManipulationController::ExclusionRule>&& exclusionRules, bool includeSubframes, CompletionHandler<void()>&& completionHandler)

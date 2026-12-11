@@ -171,12 +171,11 @@ Lock Connection::SyncMessageState::syncMessageStateMapLock;
 Ref<Connection::SyncMessageState> Connection::SyncMessageState::getOrCreate(SerialFunctionDispatcher& dispatcher)
 {
     Locker locker { syncMessageStateMapLock };
-    auto addResult = syncMessageStateMap().add(dispatcher, nullptr);
-    if (!addResult.isNewEntry)
-        return addResult.iterator->value.get().releaseNonNull();
-    Ref newState = adoptRef(*new SyncMessageState(dispatcher));
-    addResult.iterator->value = newState.get();
-    return newState;
+    RefPtr<SyncMessageState> newState;
+    return syncMessageStateMap().ensure(dispatcher, [&] {
+        newState = adoptRef(*new SyncMessageState(dispatcher));
+        return ThreadSafeWeakPtr<SyncMessageState> { newState };
+    }).iterator->value.get().releaseNonNull();
 }
 
 Connection::SyncMessageState::~SyncMessageState()
@@ -1285,7 +1284,7 @@ void Connection::processIncomingMessage(UniqueRef<Decoder> message)
     if (message->isSyncMessage()) {
         Locker locker { m_incomingSyncMessageCallbackLock };
 
-        for (auto& callback : m_incomingSyncMessageCallbacks.values())
+        for (auto& callback : borrow(m_incomingSyncMessageCallbacks).values())
             m_incomingSyncMessageCallbackQueue->dispatch(WTF::move(callback));
 
         m_incomingSyncMessageCallbacks.clear();
@@ -1382,8 +1381,17 @@ void Connection::dispatchIncomingMessageForTesting(UniqueRef<Decoder>&& decoder)
 
 void Connection::connectionDidClose()
 {
-    // The connection is now invalid.
-    m_isValid = false;
+    assertIsCurrent(m_connectionQueue.get());
+    ASSERT(!m_isValid);
+    {
+        Locker locker { m_waitForMessageLock };
+        // close() can be called more than once, for example by the receive path when the peer closes the
+        // connection and by a user of the connection on another thread.
+        if (!m_shouldWaitForMessages)
+            return;
+        m_shouldWaitForMessages = false;
+    }
+
     platformInvalidate();
 
     bool hasPendingWaiters = false;
@@ -1404,10 +1412,6 @@ void Connection::connectionDidClose()
 
     {
         Locker locker { m_waitForMessageLock };
-
-        ASSERT(m_shouldWaitForMessages);
-        m_shouldWaitForMessages = false;
-
         if (m_waitingForMessage)
             m_waitingForMessage->messageWaitingInterrupted = true;
     }
@@ -1549,6 +1553,20 @@ void Connection::dispatchDidReceiveInvalidMessage(MessageName messageName, const
         if (!protectedThis->isValid())
             return;
         protect(protectedThis->client())->didReceiveInvalidMessage(protectedThis, messageName, indicesOfObjectsFailingDecoding);
+    });
+}
+
+void Connection::close()
+{
+    // The connection is now invalid. Set here, and not on the connection queue, so that the users of the
+    // connection on all threads see it at once.
+    m_isValid = false;
+    if (m_connectionQueue->isCurrent()) {
+        connectionDidClose();
+        return;
+    }
+    m_connectionQueue->dispatch([protectedThis = Ref { *this }] {
+        protectedThis->connectionDidClose();
     });
 }
 
@@ -1874,15 +1892,15 @@ void Connection::dispatchIncomingMessages()
 void Connection::addAsyncReplyHandler(AsyncReplyHandler&& handler)
 {
     Locker locker { m_incomingMessagesLock };
-    auto result = m_asyncReplyHandlers.add(*handler.replyID, AsyncReplyHandlerEntry { WTF::move(handler.completionHandler), handler.replyCanDispatchOutOfOrder });
-    ASSERT_UNUSED(result, result.isNewEntry);
+    bool isNewEntry = m_asyncReplyHandlers.add(*handler.replyID, AsyncReplyHandlerEntry { WTF::move(handler.completionHandler), handler.replyCanDispatchOutOfOrder }).isNewEntry;
+    ASSERT_UNUSED(isNewEntry, isNewEntry);
 }
 
 void Connection::addAsyncReplyHandlerWithDispatcher(AsyncReplyHandlerWithDispatcher&& handler)
 {
     Locker locker { m_incomingMessagesLock };
-    auto result = m_asyncReplyHandlerWithDispatchers.add(*handler.replyID, WTF::move(handler.completionHandler));
-    ASSERT_UNUSED(result, result.isNewEntry);
+    bool isNewEntry = m_asyncReplyHandlerWithDispatchers.add(*handler.replyID, WTF::move(handler.completionHandler)).isNewEntry;
+    ASSERT_UNUSED(isNewEntry, isNewEntry);
 }
 
 void Connection::cancelAsyncReplyHandlers()
@@ -1895,12 +1913,12 @@ void Connection::cancelAsyncReplyHandlers()
         mapDispatcher.swap(m_asyncReplyHandlerWithDispatchers);
     }
 
-    for (auto& handler : map.values()) {
+    for (auto& handler : borrow(map).values()) {
         if (handler.completionHandler)
             handler.completionHandler(nullptr, nullptr);
     }
 
-    for (auto& handlerWithDispatcher : mapDispatcher.values()) {
+    for (auto& handlerWithDispatcher : borrow(mapDispatcher).values()) {
         if (handlerWithDispatcher)
             handlerWithDispatcher(nullptr, nullptr);
     }

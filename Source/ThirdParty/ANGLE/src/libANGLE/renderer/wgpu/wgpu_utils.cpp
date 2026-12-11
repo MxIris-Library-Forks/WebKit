@@ -5,7 +5,11 @@
 //
 
 #include "libANGLE/renderer/wgpu/wgpu_utils.h"
+#include "common/unsafe_buffers.h"
 
+#include <cstring>
+
+#include "common/hash_utils.h"
 #include "common/log_utils.h"
 #include "libANGLE/renderer/renderer_utils.h"
 #include "libANGLE/renderer/wgpu/ContextWgpu.h"
@@ -264,11 +268,198 @@ RenderPassEncoderHandle CreateRenderPass(const DawnProcTable *wgpu,
         renderPassDesc.depthStencilAttachment = &depthStencilAttachment;
     }
 
+    GetPerfCounters().renderPasses++;
     return RenderPassEncoderHandle::Acquire(
         wgpu, wgpu->commandEncoderBeginRenderPass(commandEncoder.get(), &renderPassDesc));
 }
 
+PerfCounters &GetPerfCounters()
+{
+    static PerfCounters sPerfCounters;
+    return sPerfCounters;
+}
+
+namespace
+{
+// Returns a serial of the buffers and the submissions of the buffer pools, which is unique among
+// those of all the pools.
+uint64_t AllocateBufferPoolSerial()
+{
+    static std::atomic<uint64_t> sNextSerial{1};
+    return sNextSerial++;
+}
+}  // namespace
+
+BufferPool::BufferPool(WGPUBufferUsage usage, size_t blockSize, WriteMode writeMode)
+    : mUsage(usage | WGPUBufferUsage_CopyDst),
+      mBlockSize(rx::roundUpPow2(blockSize, size_t{4})),
+      mWriteMode(writeMode),
+      mSubmissionSerial(AllocateBufferPoolSerial())
+{}
+
+BufferPool::~BufferPool() = default;
+
+bool BufferPool::allocate(const DawnProcTable *wgpu,
+                          const DeviceHandle &device,
+                          size_t size,
+                          size_t alignment,
+                          Allocation *allocationOut)
+{
+    ASSERT(gl::isPow2(alignment));
+    for (; mCurrentBlock < mBlocks.size(); ++mCurrentBlock)
+    {
+        Block &block        = mBlocks[mCurrentBlock];
+        const size_t offset = rx::roundUpPow2(block.usedSize, alignment);
+        if (offset <= block.size && size <= block.size - offset)
+        {
+            block.usedSize              = offset + size;
+            allocationOut->buffer       = block.buffer;
+            allocationOut->bufferSerial = block.serial;
+            allocationOut->offset       = offset;
+            allocationOut->data = mWriteMode == WriteMode::OnFlush
+                                      ? angle::Span<uint8_t>(block.data).subspan(offset, size)
+                                      : angle::Span<uint8_t>();
+            return true;
+        }
+    }
+
+    // A queue write writes a multiple of 4 bytes.
+    size_t blockSize = 0;
+    if (!rx::CheckedRoundUpPow2(std::max(size, mBlockSize), size_t{4}).AssignIfValid(&blockSize))
+    {
+        return false;
+    }
+    WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
+    descriptor.size                 = blockSize;
+    descriptor.usage                = mUsage;
+    GetPerfCounters().buffers++;
+    Block block;
+    block.buffer = BufferHandle::Acquire(wgpu, wgpu->deviceCreateBuffer(device.get(), &descriptor));
+    if (!block.buffer)
+    {
+        return false;
+    }
+    block.serial   = AllocateBufferPoolSerial();
+    block.size     = blockSize;
+    block.usedSize = size;
+    if (mWriteMode == WriteMode::OnFlush)
+    {
+        block.data.resize(blockSize);
+    }
+
+    allocationOut->buffer       = block.buffer;
+    allocationOut->bufferSerial = block.serial;
+    allocationOut->offset       = 0;
+    allocationOut->data         = mWriteMode == WriteMode::OnFlush
+                                      ? angle::Span<uint8_t>(block.data).subspan(0, size)
+                                      : angle::Span<uint8_t>();
+
+    mCurrentBlock = mBlocks.size();
+    mBlocks.push_back(std::move(block));
+    return true;
+}
+
+void BufferPool::flush(const DawnProcTable *wgpu, const QueueHandle &queue)
+{
+    size_t usedBlockCount = 0;
+    for (size_t blockIndex = 0; blockIndex < mBlocks.size(); ++blockIndex)
+    {
+        Block &block = mBlocks[blockIndex];
+        if (block.usedSize == 0)
+        {
+            continue;
+        }
+        usedBlockCount = blockIndex + 1;
+        if (mWriteMode == WriteMode::OnFlush)
+        {
+            GetPerfCounters().bufferWrites++;
+            wgpu->queueWriteBuffer(queue.get(), block.buffer.get(), 0, block.data.data(),
+                                   rx::roundUpPow2(block.usedSize, size_t{4}));
+        }
+        block.usedSize = 0;
+    }
+
+    // Keep the blocks that the next submissions likely need, but not the blocks of large
+    // allocations, nor the blocks that a submission of more data than usual needed.
+    constexpr size_t kMaxKeptBlockCount = 4;
+    mBlocks.resize(std::min(mBlocks.size(), std::max(usedBlockCount, kMaxKeptBlockCount)));
+    std::erase_if(mBlocks, [this](const Block &block) { return block.size > mBlockSize; });
+    mCurrentBlock     = 0;
+    mSubmissionSerial = AllocateBufferPoolSerial();
+}
+
+void BufferPool::destroy()
+{
+    mBlocks.clear();
+    mCurrentBlock = 0;
+}
+
+SamplerCache::SamplerCache() = default;
+
+SamplerCache::~SamplerCache() = default;
+
+SamplerHandle SamplerCache::getSampler(const DawnProcTable *wgpu,
+                                       const DeviceHandle &device,
+                                       const WGPUSamplerDescriptor &desc)
+{
+    Key key;
+    key.addressModeU  = desc.addressModeU;
+    key.addressModeV  = desc.addressModeV;
+    key.addressModeW  = desc.addressModeW;
+    key.magFilter     = desc.magFilter;
+    key.minFilter     = desc.minFilter;
+    key.mipmapFilter  = desc.mipmapFilter;
+    key.lodMinClamp   = desc.lodMinClamp;
+    key.lodMaxClamp   = desc.lodMaxClamp;
+    key.compare       = desc.compare;
+    key.maxAnisotropy = desc.maxAnisotropy;
+
+    auto iter = mSamplers.find(key);
+    if (iter != mSamplers.end())
+    {
+        return iter->second;
+    }
+
+    // The levels of detail are floats, so an application can make many samplers. A bind group keeps
+    // its samplers, so the samplers that the cache drops stay valid for the bind groups that use
+    // them.
+    constexpr size_t kMaxSamplers = 1024;
+    if (mSamplers.size() >= kMaxSamplers)
+    {
+        mSamplers.clear();
+    }
+
+    WGPUSamplerDescriptor samplerDesc = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    samplerDesc.addressModeU          = desc.addressModeU;
+    samplerDesc.addressModeV          = desc.addressModeV;
+    samplerDesc.addressModeW          = desc.addressModeW;
+    samplerDesc.magFilter             = desc.magFilter;
+    samplerDesc.minFilter             = desc.minFilter;
+    samplerDesc.mipmapFilter          = desc.mipmapFilter;
+    samplerDesc.lodMinClamp           = desc.lodMinClamp;
+    samplerDesc.lodMaxClamp           = desc.lodMaxClamp;
+    samplerDesc.compare               = desc.compare;
+    samplerDesc.maxAnisotropy         = desc.maxAnisotropy;
+    GetPerfCounters().samplers++;
+    SamplerHandle sampler =
+        SamplerHandle::Acquire(wgpu, wgpu->deviceCreateSampler(device.get(), &samplerDesc));
+    mSamplers.emplace(key, sampler);
+    return sampler;
+}
+
+bool SamplerCache::Key::operator==(const Key &other) const
+{
+    static_assert(sizeof(Key) == 10 * sizeof(uint32_t), "The key must have no padding");
+    return ANGLE_UNSAFE_TODO(memcmp(this, &other, sizeof(Key))) == 0;
+}
+
+size_t SamplerCache::KeyHash::operator()(const Key &key) const
+{
+    return angle::ComputeGenericHash(angle::byte_span_from_ref(key));
+}
+
 void GenerateCaps(const WGPULimits &limitsWgpu,
+                  bool float32Filterable,
                   gl::Caps *glCaps,
                   gl::TextureCapsMap *glTextureCapsMap,
                   gl::Extensions *glExtensions,
@@ -289,6 +480,9 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
 
     glExtensions->textureStorageEXT = true;
     glExtensions->rgb8Rgba8OES      = true;
+    // BGRA_EXT and BGRA8_EXT are BGRA8Unorm textures, which WebGPU samples, renders to and copies
+    // without an optional feature.
+    glExtensions->textureFormatBGRA8888EXT = true;
 
     // Red and red-green textures. WebGPU samples, filters, renders to and blends r8unorm and
     // rg8unorm, and r16float and rg16float, which GL_OES_texture_half_float adds.
@@ -310,6 +504,12 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
     // RGB16F and the luminance and alpha formats.
     glExtensions->textureHalfFloatOES     = true;
     glExtensions->colorBufferHalfFloatEXT = true;
+
+    // The bind groups declare float textures with the filterable float sample type, which WebGPU
+    // allows for r32float, rg32float and rgba32float only with the float32-filterable feature. It
+    // also lets them be filtered, so the 32-bit float formats are filterable exactly when the
+    // device has the feature. InitMinimumTextureCapsMap() makes them filterable with the extension.
+    glExtensions->textureFloatLinearOES = float32Filterable;
 
     // Blit extensions
     glExtensions->framebufferBlitANGLE = true;
@@ -469,7 +669,8 @@ void GenerateCaps(const WGPULimits &limitsWgpu,
     constexpr uint32_t kShaderStageCount = 2;
 
     glCaps->maxUniformBufferBindings = maxPerStageUniformBuffers * kShaderStageCount;
-    glCaps->maxUniformBlockSize      = rx::LimitToInt(limitsWgpu.maxBufferSize);
+    // A uniform block is a binding of at most maxUniformBufferBindingSize bytes.
+    glCaps->maxUniformBlockSize = maxUniformBlockSize;
     glCaps->uniformBufferOffsetAlignment =
         rx::LimitToInt(limitsWgpu.minUniformBufferOffsetAlignment);
     glCaps->maxCombinedUniformBlocks = glCaps->maxUniformBufferBindings;
@@ -777,8 +978,8 @@ WGPUCullMode GetCullMode(gl::CullFaceMode mode, bool cullFaceEnabled)
         case gl::CullFaceMode::Back:
             return WGPUCullMode_Back;
         case gl::CullFaceMode::FrontAndBack:
-            UNIMPLEMENTED();
-            return WGPUCullMode_None;  // Emulated
+            // ContextWgpu skips the draws of polygons (ContextWgpu::cullsAllPrimitives()).
+            return WGPUCullMode_None;
         default:
             UNREACHABLE();
             return WGPUCullMode_None;

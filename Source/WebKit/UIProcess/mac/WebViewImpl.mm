@@ -1379,6 +1379,9 @@ static RetainPtr<_WKWebViewTextInputNotifications> subscribeToTextInputNotificat
 WTF_MAKE_TZONE_ALLOCATED_IMPL(WebViewImpl);
 
 static constexpr auto viewStateHysteresis = 500_ms;
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+static constexpr auto selectionHandlesViewportChangeHysteresis = 200_ms;
+#endif
 
 WebViewImpl::WebViewImpl(WKWebView *view, WebProcessPool& processPool, Ref<API::PageConfiguration>&& configuration)
     : m_view(view)
@@ -1481,6 +1484,12 @@ WebViewImpl::WebViewImpl(WKWebView *view, WebProcessPool& processPool, Ref<API::
 #if HAVE(APPKIT_GESTURES_SUPPORT)
     lazyInitialize(m_appKitGestureController, adoptNS([[WKAppKitGestureController alloc] initWithView:view]));
     lazyInitialize(m_textSelectionController, adoptNS([[WKTextSelectionController alloc] initWithView:view]));
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+    lazyInitialize(m_selectionHandlesViewportChangeHysteresis, makeUnique<PAL::HysteresisActivity>([weakThis = WeakPtr { *this }](auto state) {
+        if (CheckedPtr checkedImpl = weakThis)
+            checkedImpl->selectionHandlesViewportChangeHysteresisFired(state);
+    }, selectionHandlesViewportChangeHysteresis));
+#endif
 #endif
 
     WebProcessPool::statistics().wkViewCount++;
@@ -1510,6 +1519,10 @@ WebViewImpl::~WebViewImpl()
 
     [m_windowVisibilityObserver stopObserving];
     m_targetWindowForMovePreparation = nil;
+
+#if HAVE(APPKIT_GESTURES_SUPPORT)
+    [m_textSelectionController invalidate];
+#endif
 
 #if ENABLE(DOCUMENT_PIP)
     closeDocumentPictureInPictureWindowController();
@@ -1576,6 +1589,10 @@ void WebViewImpl::processDidExit()
 void WebViewImpl::pageClosed()
 {
     updateRemoteAccessibilityRegistration(false);
+
+#if HAVE(APPKIT_GESTURES_SUPPORT)
+    [m_appKitGestureController clearGestureDragState];
+#endif
 
 #if ENABLE(DOCUMENT_PIP)
     // https://wicg.github.io/document-picture-in-picture/#close-on-destroy
@@ -1917,7 +1934,7 @@ void WebViewImpl::removePDFHUD(PDFPluginIdentifier identifier)
 
 void WebViewImpl::removeAllPDFHUDs()
 {
-    for (auto& hud : _pdfHUDViews.values())
+    for (auto& hud : borrow(_pdfHUDViews).values())
         [hud removeFromSuperview];
     _pdfHUDViews.clear();
 }
@@ -1925,7 +1942,7 @@ void WebViewImpl::removeAllPDFHUDs()
 RetainPtr<NSSet> WebViewImpl::pdfHUDs()
 {
     RetainPtr<NSMutableSet<NSView *>> set = adoptNS([[NSMutableSet alloc] initWithCapacity:_pdfHUDViews.size()]);
-    for (auto& hud : _pdfHUDViews.values())
+    for (auto& hud : borrow(_pdfHUDViews).values())
         [set addObject:hud.get()];
     return set;
 }
@@ -2671,6 +2688,9 @@ void WebViewImpl::pageDidScroll(const IntPoint& scrollOffset)
     // While a selection-drag is autoscrolling, keep extending the selection toward the
     // last drag point as the content scrolls underneath it.
     [m_textSelectionController reextendSelectionForAutoscrollIfNeeded];
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+    selectionHandlesViewportWillChange(ContentRelativeChildViewsSuppressionType::TemporarilyRemove);
+#endif
 
     [m_appKitGestureController cancelClickHighlight];
 #endif
@@ -3134,9 +3154,8 @@ static String commandNameForSelector(SEL selector)
 {
     // Check the exception map first.
     static const SelectorNameMap& exceptionMap = selectorExceptionMap();
-    SelectorNameMap::const_iterator it = exceptionMap.find(selector);
-    if (it != exceptionMap.end())
-        return it->value;
+    if (auto commandName = exceptionMap.getOptional(selector))
+        return *commandName;
 
     // Remove the trailing colon.
     // No need to capitalize the command name since Editor command names are
@@ -4073,8 +4092,19 @@ bool WebViewImpl::hasContentRelativeChildViews() const
 #endif
 }
 
+void WebViewImpl::mainFrameDidCommitLoad()
+{
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+    [m_textSelectionController mainFrameDidCommitLoad];
+#endif
+}
+
 void WebViewImpl::suppressContentRelativeChildViews(ContentRelativeChildViewsSuppressionType type)
 {
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+    selectionHandlesViewportWillChange(type);
+#endif
+
     if (!hasContentRelativeChildViews() && !inputContextForSelectionUpdates())
         return;
 
@@ -5028,7 +5058,7 @@ void WebViewImpl::draggingSessionEnded(NSDraggingSession *session, NSPoint endPo
 {
     sendDragEndToPage(NSPointToCGPoint(endPoint), operation);
 #if HAVE(APPKIT_GESTURES_SUPPORT)
-    [appKitGestureController() clearGestureDragState];
+    [appKitGestureController() draggingSessionEnded:session];
 #endif
 #if ENABLE(DRAG_SOURCE_CUSTOMIZATION)
     [view() _web_draggingSession:session endedAtPoint:endPoint operation:operation];
@@ -7138,7 +7168,7 @@ void WebViewImpl::mouseMoved(NSEvent *event, WebEventInputSource inputSource)
     if (m_ignoresNonWheelEvents || m_ignoresMouseMoveEvents)
         return;
 
-    for (auto& hud : _pdfHUDViews.values())
+    for (auto& hud : borrow(_pdfHUDViews).values())
         [hud mouseMoved:event];
 
     RetainPtr view = m_view.get();
@@ -8508,10 +8538,31 @@ bool WebViewImpl::isTextSelectedAtPoint(NSPoint point)
     return [m_textSelectionController isTextSelectedAtPoint:point];
 }
 
-void WebViewImpl::setTextSelectionDragGesture(NSGestureRecognizer *gesture, void (^completionHandler)(NSDraggingSession *))
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+void WebViewImpl::selectionHandlesViewportWillChange(ContentRelativeChildViewsSuppressionType type)
 {
-    [m_appKitGestureController setTextSelectionDragGesture:gesture completionHandler:completionHandler];
+    switch (type) {
+    case ContentRelativeChildViewsSuppressionType::Remove:
+        return m_selectionHandlesViewportChangeHysteresis->start();
+    case ContentRelativeChildViewsSuppressionType::Restore:
+        return m_selectionHandlesViewportChangeHysteresis->stop();
+    case ContentRelativeChildViewsSuppressionType::TemporarilyRemove:
+        return m_selectionHandlesViewportChangeHysteresis->impulse();
+    }
 }
+
+void WebViewImpl::selectionHandlesViewportChangeHysteresisFired(PAL::HysteresisState state)
+{
+    switch (state) {
+    case PAL::HysteresisState::Started:
+        [m_textSelectionController viewportChangeDidBegin];
+        break;
+    case PAL::HysteresisState::Stopped:
+        [m_textSelectionController viewportChangeDidEnd];
+        break;
+    }
+}
+#endif
 
 void WebViewImpl::invalidateCachedPositionInformation()
 {

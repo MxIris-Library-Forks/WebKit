@@ -145,7 +145,7 @@ WorkQueue& WebsiteDataStore::websiteDataStoreIOQueueSingleton()
 
 void WebsiteDataStore::forEachWebsiteDataStore(NOESCAPE const Function<void(WebsiteDataStore&)>& function)
 {
-    for (auto& dataStore : allDataStores().values())
+    for (auto& dataStore : borrow(allDataStores()).values())
         function(protect(dataStore));
 }
 
@@ -300,8 +300,8 @@ Ref<WebsiteDataStore> WebsiteDataStore::dataStoreForIdentifier(const WTF::UUID& 
 
 void WebsiteDataStore::registerWithSessionIDMap()
 {
-    auto result = allDataStores().add(m_sessionID, *this);
-    ASSERT_UNUSED(result, result.isNewEntry);
+    bool isNewEntry = allDataStores().add(m_sessionID, *this).isNewEntry;
+    ASSERT_UNUSED(isNewEntry, isNewEntry);
 }
 
 WebsiteDataStore* WebsiteDataStore::existingDataStoreForSessionID(PAL::SessionID sessionID)
@@ -1818,6 +1818,13 @@ void WebsiteDataStore::setResourceLoadStatisticsFirstPartyWebsiteDataRemovalMode
     protect(networkProcess())->setFirstPartyWebsiteDataRemovalModeForTesting(m_sessionID, mode, WTF::move(completionHandler));
 }
 
+void WebsiteDataStore::setScriptWrittenStorageRemovalEnabledForTesting(bool enabled, CompletionHandler<void()>&& completionHandler)
+{
+    // Overrides the locked value so it also survives a network process relaunch.
+    m_lockedScriptWrittenStorageRemovalEnabled = enabled;
+    protect(networkProcess())->setScriptWrittenStorageRemovalEnabled(m_sessionID, enabled, WTF::move(completionHandler));
+}
+
 void WebsiteDataStore::setResourceLoadStatisticsToSameSiteStrictCookiesForTesting(const URL& url, CompletionHandler<void()>&& completionHandler)
 {
     protect(networkProcess())->setToSameSiteStrictCookiesForTesting(m_sessionID, WebCore::RegistrableDomain { url }, WTF::move(completionHandler));
@@ -1841,6 +1848,11 @@ void WebsiteDataStore::setResourceLoadStatisticsThirdPartyCNAMEDomainForTesting(
     }
 
     protect(networkProcess())->setThirdPartyCNAMEDomainForTesting(m_sessionID, WebCore::RegistrableDomain { cnameURL }, WTF::move(completionHandler));
+}
+
+void WebsiteDataStore::setResolvedCNAMEChainForTesting(const String& host, const Vector<String>& chain, CompletionHandler<void()>&& completionHandler)
+{
+    protect(networkProcess())->setResolvedCNAMEChainForTesting(m_sessionID, host, chain, WTF::move(completionHandler));
 }
 
 void WebsiteDataStore::setCachedProcessSuspensionDelayForTesting(Seconds delay)
@@ -2227,8 +2239,8 @@ void WebsiteDataStore::setLinkComponentHidingDataForTesting(const String& json, 
 void WebsiteDataStore::requestLocalNetworkAccessPermission(WebPageProxyIdentifier pageID, WebCore::ClientOrigin&& origin, WebCore::IPAddressSpace addressSpace, CompletionHandler<void(WebCore::PermissionState)>&& completionHandler)
 {
     auto key = LocalNetworkAccessPermissionKey { WTF::move(origin), addressSpace };
-    auto iterator = m_localNetworkAccessPermissions.find(key);
-    auto hasRecordedDecision = iterator != m_localNetworkAccessPermissions.end();
+    auto recordedDecision = m_localNetworkAccessPermissions.getOptional(key);
+    auto hasRecordedDecision = recordedDecision.has_value();
 
     switch (WebCore::localNetworkAccessPermissionRequestOutcome(addressSpace, hasRecordedDecision)) {
     // FIXME: This leaves a connection whose peer address is unavailable unrecoverable for the user. It
@@ -2237,7 +2249,7 @@ void WebsiteDataStore::requestLocalNetworkAccessPermission(WebPageProxyIdentifie
     case WebCore::LocalNetworkAccessPermissionRequestOutcome::RefuseAsUndetermined:
         return completionHandler(WebCore::PermissionState::Denied);
     case WebCore::LocalNetworkAccessPermissionRequestOutcome::UseRecordedDecision:
-        return completionHandler(iterator->value);
+        return completionHandler(*recordedDecision);
     case WebCore::LocalNetworkAccessPermissionRequestOutcome::Prompt:
         break;
     }
@@ -2250,30 +2262,38 @@ void WebsiteDataStore::requestLocalNetworkAccessPermission(WebPageProxyIdentifie
 
 void WebsiteDataStore::askPageForLocalNetworkAccess(const LocalNetworkAccessPermissionKey& key)
 {
-    auto iterator = m_pendingLocalNetworkAccessPrompts.find(key);
-    if (iterator == m_pendingLocalNetworkAccessPrompts.end())
-        return;
-
     RefPtr<WebPageProxy> page;
-    for (auto& waiter : borrow(iterator->value.waiters)) {
-        page = WebProcessProxy::webPage(waiter.pageID);
-        if (page && page->canShowLocalNetworkAccessPrompt(key.first))
-            break;
-        page = nullptr;
+    std::optional<LocalNetworkAccessPromptIdentifier> promptIdentifier;
+    {
+        Borrow pendingLocalNetworkAccessPrompts { m_pendingLocalNetworkAccessPrompts };
+        auto iterator = pendingLocalNetworkAccessPrompts->find(key);
+        if (iterator == pendingLocalNetworkAccessPrompts->end())
+            return;
+
+        for (auto& waiter : borrow(iterator->value.waiters)) {
+            page = WebProcessProxy::webPage(waiter.pageID);
+            if (page && page->canShowLocalNetworkAccessPrompt(key.first))
+                break;
+            page = nullptr;
+        }
+        promptIdentifier = iterator->value.identifier;
     }
 
     if (!page)
         return finishLocalNetworkAccessPrompt(key, WebCore::PermissionState::Prompt, RecordLocalNetworkAccessDecision::No);
 
-    page->requestLocalNetworkAccessPermission(key.first, key.second, [weakThis = WeakPtr { *this }, key, identifier = iterator->value.identifier](bool granted) {
+    page->requestLocalNetworkAccessPermission(key.first, key.second, [weakThis = WeakPtr { *this }, key, identifier = *promptIdentifier](bool granted) {
         RefPtr protectedThis = weakThis.get();
         if (!protectedThis)
             return;
 
         // Without the identifier check, a reply from a superseded round could record a decision after a revocation cleared it.
-        auto pendingIterator = protectedThis->m_pendingLocalNetworkAccessPrompts.find(key);
-        if (pendingIterator == protectedThis->m_pendingLocalNetworkAccessPrompts.end() || pendingIterator->value.identifier != identifier)
-            return;
+        {
+            Borrow pendingLocalNetworkAccessPrompts { protectedThis->m_pendingLocalNetworkAccessPrompts };
+            auto pendingIterator = pendingLocalNetworkAccessPrompts->find(key);
+            if (pendingIterator == pendingLocalNetworkAccessPrompts->end() || pendingIterator->value.identifier != identifier)
+                return;
+        }
 
         protectedThis->finishLocalNetworkAccessPrompt(key, granted ? WebCore::PermissionState::Granted : WebCore::PermissionState::Denied, RecordLocalNetworkAccessDecision::Yes);
     });
@@ -2290,8 +2310,8 @@ void WebsiteDataStore::finishLocalNetworkAccessPrompt(const LocalNetworkAccessPe
 
 void WebsiteDataStore::queryLocalNetworkAccessPermission(std::optional<WebPageProxyIdentifier> pageID, const WebCore::ClientOrigin& origin, WebCore::IPAddressSpace addressSpace, CompletionHandler<void(std::optional<WebCore::PermissionState>)>&& completionHandler)
 {
-    if (auto iterator = m_localNetworkAccessPermissions.find({ origin, addressSpace }); iterator != m_localNetworkAccessPermissions.end())
-        return completionHandler(iterator->value);
+    if (auto permission = m_localNetworkAccessPermissions.getOptional(LocalNetworkAccessPermissionKey { origin, addressSpace }))
+        return completionHandler(*permission);
 
     // The embedder only stores same-origin decisions, as with camera and microphone.
     RefPtr page = pageID ? WebProcessProxy::webPage(*pageID) : nullptr;
@@ -2305,7 +2325,7 @@ void WebsiteDataStore::cancelLocalNetworkAccessPrompts(const std::optional<WebCo
 {
     const Vector keys = [&] {
         Vector<LocalNetworkAccessPermissionKey> keys;
-        for (auto& key : m_pendingLocalNetworkAccessPrompts.keys()) {
+        for (auto& key : borrow(m_pendingLocalNetworkAccessPrompts).keys()) {
             if (!topOrigin || key.first.topOrigin == *topOrigin)
                 keys.append(key);
         }
@@ -2351,11 +2371,14 @@ bool WebsiteDataStore::computeIsOptInCookiePartitioningEnabled() const
 }
 #endif
 
-void WebsiteDataStore::propagateSettingUpdates()
+void WebsiteDataStore::propagateSettingUpdates(WebPageProxy* page)
 {
     // Intentionally above the guards below: this setting has nothing to do with the network process,
     // and is needed even on ports without OPT_IN_PARTITIONED_COOKIES.
     updateIsolatedSiteStoreSettings();
+
+    if (page)
+        lockScriptWrittenStorageRemovalEnabledIfNeeded(*page);
 
 #if ENABLE(OPT_IN_PARTITIONED_COOKIES)
     RefPtr networkProcess = networkProcessIfExists();
@@ -2472,6 +2495,7 @@ WebsiteDataStoreParameters WebsiteDataStore::parameters()
         WTF::move(persistedDomains),
         WTF::move(resourceLoadStatisticsManualPrevalentResource),
     };
+    resourceLoadStatisticsParameters.scriptWrittenStorageRemovalEnabled = m_lockedScriptWrittenStorageRemovalEnabled.value_or(true);
 
     NetworkSessionCreationParameters networkSessionParameters;
     networkSessionParameters.sessionID = m_sessionID;
@@ -2894,7 +2918,7 @@ void WebsiteDataStore::forwardManagedDomainsToITPIfInitialized(CompletionHandler
 
     propagateManagedDomains(protectedGlobalDefaultDataStore().get(), *managedDomains);
 
-    for (auto& store : allDataStores().values())
+    for (auto& store : borrow(allDataStores()).values())
         propagateManagedDomains(protect(store).ptr(), *managedDomains);
 }
 
@@ -3139,16 +3163,31 @@ void WebsiteDataStore::addPage(WebPageProxy& page)
 {
     m_pages.add(page);
 
-    propagateSettingUpdates();
+    propagateSettingUpdates(&page);
 
     updateServiceWorkerInspectability();
+}
+
+void WebsiteDataStore::lockScriptWrittenStorageRemovalEnabledIfNeeded(WebPageProxy& page)
+{
+    if (m_lockedScriptWrittenStorageRemovalEnabled)
+        return;
+
+    // The first page's preference decides for the lifetime of this data store. Later pages and preference changes
+    // are ignored so data removal and the cookie cap do not change while the session is in use.
+    bool enabled = !protect(page.preferences())->filterLinkDecorationByDefaultEnabled();
+    m_lockedScriptWrittenStorageRemovalEnabled = enabled;
+
+    // If the network session does not exist yet, it is created with this value (see parameters()).
+    if (RefPtr networkProcess = networkProcessIfExists())
+        networkProcess->setScriptWrittenStorageRemovalEnabled(m_sessionID, enabled, [] { });
 }
 
 void WebsiteDataStore::removePage(WebPageProxy& page)
 {
     m_pages.remove(page);
 
-    propagateSettingUpdates();
+    propagateSettingUpdates(&page);
 
     updateServiceWorkerInspectability();
 }

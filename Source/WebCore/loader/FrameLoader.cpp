@@ -716,6 +716,7 @@ bool FrameLoader::didOpenURL()
 void FrameLoader::didExplicitOpen()
 {
     m_isComplete = false;
+    broadcastSubresourceCachePolicyIfChanged();
     m_didCallImplicitClose = false;
 
     // Calling document.open counts as committing the first real document load.
@@ -943,6 +944,7 @@ void FrameLoader::didBeginDocument(bool dispatch, LocalDOMWindow* previousWindow
 {
     m_needsToDetachDocument = true;
     m_isComplete = false;
+    broadcastSubresourceCachePolicyIfChanged();
     m_isWaitingForDelegatedBackForwardLoad = false;
     m_delegatedBackForwardLoadDecision = std::nullopt;
     m_didCallImplicitClose = false;
@@ -1101,6 +1103,7 @@ void FrameLoader::checkCompleted()
         return;
 
     m_isComplete = true;
+    broadcastSubresourceCachePolicyIfChanged();
 
     checkCallImplicitClose(); // if we didn't do it before
 
@@ -1431,7 +1434,7 @@ void FrameLoader::updateURLAndHistory(const URL& newURL, RefPtr<SerializedScript
 
 // This does the same kind of work that didOpenURL does, except it relies on the fact
 // that a higher level already checked that the URLs match and the scrolling is the right thing to do.
-void FrameLoader::loadInSameDocument(URL&& url, RefPtr<SerializedScriptValue> stateObject, const SecurityOrigin* requesterOrigin, bool isNewNavigation, NavigationHistoryBehavior historyHandling)
+void FrameLoader::loadInSameDocument(URL&& url, RefPtr<SerializedScriptValue> stateObject, const SecurityOrigin* requesterOrigin, bool isNewNavigation, IsHistoryTraversal isHistoryTraversal, NavigationHistoryBehavior historyHandling)
 {
     FRAMELOADER_RELEASE_LOG(ResourceLoading, "loadInSameDocument: frame load started");
 
@@ -1513,8 +1516,14 @@ void FrameLoader::loadInSameDocument(URL&& url, RefPtr<SerializedScriptValue> st
     m_client->dispatchDidNavigateWithinPage();
     InspectorInstrumentation::didNavigateWithinPage(protect(m_frame));
 
+    // A navigation to the fragment the document is already at is a fragment navigation too
+    // (https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-fragid), but it changes no hash,
+    // so the client only hears about it here. isNewNavigation cannot tell it from a traversal, because it is
+    // also false for a navigation that replaces the current entry, like location.replace("#foo").
+    auto isNavigationToCurrentFragment = isHistoryTraversal == IsHistoryTraversal::No && !hashChange ? IsNavigationToCurrentFragment::Yes : IsNavigationToCurrentFragment::No;
+
     document->statePopped(stateObject ? stateObject.releaseNonNull() : SerializedScriptValue::nullValue());
-    m_client->dispatchDidPopStateWithinPage();
+    m_client->dispatchDidPopStateWithinPage(isNavigationToCurrentFragment);
     
     if (hashChange) {
         document->enqueueHashchangeEvent(oldURL.string(), url.string());
@@ -1552,8 +1561,10 @@ void FrameLoader::completed()
 
 void FrameLoader::started()
 {
-    for (Ref localFrame : inclusiveAncestorFrames<LocalFrame>(m_frame.get()))
+    for (Ref localFrame : inclusiveAncestorFrames<LocalFrame>(m_frame.get())) {
         localFrame->loader().m_isComplete = false;
+        localFrame->loader().broadcastSubresourceCachePolicyIfChanged();
+    }
 }
 
 void FrameLoader::prepareForLoadStart()
@@ -1952,6 +1963,7 @@ void FrameLoader::load(FrameLoadRequest&& request, std::optional<NavigationReque
     loader->setIsContentRuleListRedirect(request.isContentRuleListRedirect());
     loader->setIsRequestFromClientOrUserInput(request.isRequestFromClientOrUserInput());
     loader->setHasCrossOriginRedirect(request.hasCrossOriginRedirect());
+    loader->setAllowFragmentNavigationToCurrentURL(request.allowFragmentNavigationToCurrentURL());
     loader->setIsContinuingLoad(request.shouldTreatAsContinuingLoad());
     loader->setNavigationHistoryBehavior(request.navigationHistoryBehavior());
     RefPtr<const SecurityOrigin> initiatorOrigin;
@@ -2155,7 +2167,19 @@ void FrameLoader::loadWithDocumentLoader(DocumentLoader* loader, FrameLoadType t
 
     const String& httpMethod = loader->request().httpMethod();
 
-    if (!loader->isContinuingLoadAfterProvisionalLoadStarted() && shouldPerformFragmentNavigation(isFormSubmission, httpMethod, policyChecker().loadType(), newURL) && !loader->substituteData().isValid()) {
+    // A load of the URL the document is already at reloads the document, unless whoever requested it asked for a
+    // navigation to its fragment (https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-fragid).
+    auto loadTypeForFragmentNavigationCheck = policyChecker().loadType();
+    bool isFragmentNavigationToCurrentURL = loadTypeForFragmentNavigationCheck == FrameLoadType::Same && loader->allowFragmentNavigationToCurrentURL() == AllowFragmentNavigationToCurrentURL::Yes;
+    if (isFragmentNavigationToCurrentURL)
+        loadTypeForFragmentNavigationCheck = FrameLoadType::Standard;
+
+    if (!loader->isContinuingLoadAfterProvisionalLoadStarted() && shouldPerformFragmentNavigation(isFormSubmission, httpMethod, loadTypeForFragmentNavigationCheck, newURL) && !loader->substituteData().isValid()) {
+        // A navigation to the URL of the current entry replaces it, like in loadURL(). Otherwise the Navigation API
+        // would get a new entry that the session history does not have.
+        if (isFragmentNavigationToCurrentURL && historyHandling == NavigationHistoryBehavior::Auto)
+            historyHandling = NavigationHistoryBehavior::Replace;
+
         RefPtr policyDocumentLoader = m_policyDocumentLoader;
         // A navigation that a listener starts replaces this one.
         if (dispatchNavigateEventForFragmentNavigationFromAnotherProcess(*loader, type, historyHandling).isNotCompleted() || m_policyDocumentLoader != policyDocumentLoader || !frame->page())
@@ -2443,7 +2467,7 @@ void FrameLoader::reload(OptionSet<ReloadOption> options, bool isRequestFromClie
     loadWithDocumentLoader(loader.ptr(), frameLoadTypeForReloadOptions(options), { }, AllowNavigationToInvalidURL::Yes);
 }
 
-void FrameLoader::stopAllLoaders(ClearProvisionalItem clearProvisionalItem, StopLoadingPolicy stopLoadingPolicy)
+void FrameLoader::stopAllLoaders(ClearProvisionalItem clearProvisionalItem, StopLoadingPolicy stopLoadingPolicy, NotifyRemoteChildren notifyRemoteChildren)
 {
     if (m_frame->document() && m_frame->document()->backForwardCacheState() == Document::InBackForwardCache)
         return;
@@ -2473,7 +2497,9 @@ void FrameLoader::stopAllLoaders(ClearProvisionalItem clearProvisionalItem, Stop
 
     for (RefPtr child = frame->tree().firstChild(); child; child = child->tree().nextSibling()) {
         if (RefPtr localChild = dynamicDowncast<LocalFrame>(child.get()))
-            localChild->loader().stopAllLoaders(clearProvisionalItem);
+            localChild->loader().stopAllLoaders(clearProvisionalItem, StopLoadingPolicy::PreventDuringUnloadEvents, notifyRemoteChildren);
+        else if (RefPtr remoteChild = dynamicDowncast<RemoteFrame>(child); remoteChild && notifyRemoteChildren == NotifyRemoteChildren::Yes)
+            remoteChild->client().stopAllLoaders(clearProvisionalItem);
     }
 
     FRAMELOADER_RELEASE_LOG_FORWARDABLE(FrameLoaderStopAllLoaders, (uint64_t)m_provisionalDocumentLoader.get(), (uint64_t)m_documentLoader.get());
@@ -2529,7 +2555,7 @@ void FrameLoader::stopAllLoadersAndCheckCompleteness()
     m_checkingLoadCompleteForDetachment = false;
 }
 
-void FrameLoader::stopForUserCancel(DeferCheckLoadComplete deferCheckLoadComplete, AbortOngoingNavigation abortOngoingNavigation)
+void FrameLoader::stopForUserCancel(DeferCheckLoadComplete deferCheckLoadComplete, AbortOngoingNavigation abortOngoingNavigation, NotifyRemoteChildren notifyRemoteChildren)
 {
     if (m_inStopForBackForwardCache)
         return;
@@ -2538,7 +2564,7 @@ void FrameLoader::stopForUserCancel(DeferCheckLoadComplete deferCheckLoadComplet
 
     {
         SetForScope doNotAbortNavigationAPI { m_doNotAbortNavigationAPI, m_doNotAbortNavigationAPI || abortOngoingNavigation == AbortOngoingNavigation::No };
-        stopAllLoaders();
+        stopAllLoaders(ClearProvisionalItem::Yes, StopLoadingPolicy::PreventDuringUnloadEvents, notifyRemoteChildren);
     }
 
     if (abortOngoingNavigation == AbortOngoingNavigation::Yes && frame->document()->settings().navigationAPIEnabled()) {
@@ -2647,6 +2673,7 @@ void FrameLoader::setState(FrameState newState)
 {
     FrameState oldState = m_state;
     m_state = newState;
+    broadcastSubresourceCachePolicyIfChanged();
     
     if (newState == FrameState::Provisional)
         provisionalLoadStarted();
@@ -3068,6 +3095,7 @@ void FrameLoader::open(CachedFrameBase& cachedFrame)
 
     m_needsToDetachDocument = true;
     m_isComplete = false;
+    broadcastSubresourceCachePolicyIfChanged();
     m_didCallImplicitClose = false;
     setOutgoingReferrer(url);
 
@@ -3164,8 +3192,13 @@ CachePolicy FrameLoader::subresourceCachePolicy(const URL& url) const
     if (m_loadType == FrameLoadType::ReloadFromOrigin)
         return CachePolicy::Reload;
 
-    if (auto* parentFrame = dynamicDowncast<LocalFrame>(m_frame->tree().parent())) {
-        CachePolicy parentCachePolicy = parentFrame->loader().subresourceCachePolicy(url);
+    if (RefPtr parentFrame = m_frame->tree().parent()) {
+        // A parent in another process shares its policy through FrameTreeSyncData.
+        auto parentCachePolicy = CachePolicy::Verify;
+        if (auto* localParent = dynamicDowncast<LocalFrame>(parentFrame))
+            parentCachePolicy = localParent->loader().subresourceCachePolicy(url);
+        else
+            parentCachePolicy = parentFrame->frameTreeSyncData().frameSubresourceCachePolicy;
         if (parentCachePolicy != CachePolicy::Verify)
             return parentCachePolicy;
     }
@@ -3195,6 +3228,19 @@ CachePolicy FrameLoader::subresourceCachePolicy(const URL& url) const
 
     RELEASE_ASSERT_NOT_REACHED();
     return CachePolicy::Verify;
+}
+
+void FrameLoader::broadcastSubresourceCachePolicyIfChanged()
+{
+    if (!m_frame->settings().siteIsolationEnabled())
+        return;
+
+    auto cachePolicy = subresourceCachePolicy(m_documentLoader ? m_documentLoader->url() : URL { });
+    if (cachePolicy == m_broadcastSubresourceCachePolicy)
+        return;
+
+    m_broadcastSubresourceCachePolicy = cachePolicy;
+    m_client->broadcastFrameSubresourceCachePolicyToOtherProcesses(cachePolicy);
 }
 
 void FrameLoader::dispatchDidFailProvisionalLoad(DocumentLoader& provisionalDocumentLoader, const ResourceError& error, WillInternallyHandleFailure willInternallyHandleFailure)
@@ -4165,7 +4211,9 @@ void FrameLoader::continueFragmentScrollAfterNavigationPolicy(const ResourceRequ
     }
 
     bool isRedirect = m_quickRedirectComing || policyChecker().loadType() == FrameLoadType::RedirectWithLockedBackForwardList;
-    loadInSameDocument(URL { request.url() }, nullptr, requesterOrigin, !isRedirect, historyHandling);
+    // A back/forward load to an entry of another document with the URL of this one also gets here.
+    auto isHistoryTraversal = isBackForwardLoadType(policyChecker().loadType()) ? IsHistoryTraversal::Yes : IsHistoryTraversal::No;
+    loadInSameDocument(URL { request.url() }, nullptr, requesterOrigin, !isRedirect, isHistoryTraversal, historyHandling);
 }
 
 #if ENABLE(DOCUMENT_PIP)
@@ -5004,7 +5052,7 @@ void FrameLoader::loadSameDocumentItem(HistoryItem& item)
     history->setCurrentItem(item);
         
     // loadInSameDocument() actually changes the URL and notifies load delegates of a "fake" load
-    loadInSameDocument(URL { item.url() }, item.stateObject(), nullptr, false);
+    loadInSameDocument(URL { item.url() }, item.stateObject(), nullptr, false, IsHistoryTraversal::Yes);
 
     // Restore user view state from the current history item here since we don't do a normal load.
     if (!scrollingSuppressedByNavigationAPI(protect(frame->document()).get()))

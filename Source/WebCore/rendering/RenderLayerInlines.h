@@ -125,14 +125,17 @@ AncestorTraversal traverseAncestorLayers(const RenderLayer& layer, NOESCAPE cons
         bool inContainingBlockChain = true;
 
         switch (positioningBehavior) {
-        case PositionType::Static:
-        case PositionType::Relative:
-        case PositionType::Sticky:
+        case Style::PositionType::Static:
+        case Style::PositionType::Relative:
+        case Style::PositionType::Sticky:
             break;
-        case PositionType::Absolute:
+        case Style::PositionType::Absolute:
+#if ENABLE(SPATIAL_PORTAL)
+        case Style::PositionType::SpatialAbsolute:
+#endif
             inContainingBlockChain = ancestorLayer->renderer().canContainAbsolutelyPositionedObjects();
             break;
-        case PositionType::Fixed:
+        case Style::PositionType::Fixed:
             inContainingBlockChain = ancestorLayer->renderer().canContainFixedPositionObjects();
             break;
         }

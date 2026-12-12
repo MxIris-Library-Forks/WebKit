@@ -313,6 +313,9 @@
 #include "Site.h"
 #include "SleepDisabler.h"
 #include "SocketProvider.h"
+#if ENABLE(SPATIAL_PORTAL)
+#include "SpatialPortalController.h"
+#endif
 #include "SpeculationRules.h"
 #include "SpeculationRulesMatcher.h"
 #include "SpeechRecognition.h"
@@ -814,6 +817,7 @@ void Document::populateDocumentSyncDataForNewlyConstructedDocument(DocumentSyncD
     case DocumentSyncDataType::DocumentURL:
     case DocumentSyncDataType::HasHadUserInteraction:
     case DocumentSyncDataType::HasInjectedUserScript:
+    case DocumentSyncDataType::InitialScaleIgnoringContentSize:
     case DocumentSyncDataType::IsClosing:
     case DocumentSyncDataType::IsAutofocusProcessed:
     case DocumentSyncDataType::UserDidInteractWithPage:
@@ -6077,7 +6081,7 @@ ClonedDocumentType Document::clonedDocumentType() const
     return ClonedDocumentType::Document;
 }
 
-Ref<Node> Document::cloneNodeInternal(Document&, CloningOperation type, CustomElementRegistry* registry) const
+Ref<Node> Document::cloneNodeInternal(Document&, CloningOperation type, CustomElementRegistry*) const
 {
     Ref clone = createCloned(clonedDocumentType(), url(), baseURL(), m_aboutBaseURL, m_documentURI, m_compatibilityMode, m_parserContentPolicy, protect(contextDocument()), protect(securityOriginPolicy()), contentType(), protect(decoder()));
     switch (type) {
@@ -6085,7 +6089,7 @@ Ref<Node> Document::cloneNodeInternal(Document&, CloningOperation type, CustomEl
     case CloningOperation::SelfWithTemplateContent:
         break;
     case CloningOperation::Everything:
-        cloneChildNodes(clone, registry, clone);
+        cloneChildNodes(clone, nullptr, clone);
         break;
     }
     return clone;
@@ -8086,6 +8090,13 @@ void Document::suspend(ReasonForSuspension reason)
     for (Ref element : m_documentSuspensionCallbackElements)
         element->prepareForDocumentSuspension();
 
+#if ENABLE(SPATIAL_PORTAL)
+    for (auto controller : copyToVectorOf<WeakPtr<SpatialPortalController>>(m_spatialPortalControllers)) {
+        if (CheckedPtr checkedController = controller.get())
+            checkedController->prepareForDocumentSuspension();
+    }
+#endif
+
     if (auto viewTransition = m_activeViewTransition)
         viewTransition->skipTransition();
 
@@ -8125,6 +8136,13 @@ void Document::resume(ReasonForSuspension reason)
 
     for (auto element : copyToVectorOf<Ref<Element>>(m_documentSuspensionCallbackElements))
         element->resumeFromDocumentSuspension();
+
+#if ENABLE(SPATIAL_PORTAL)
+    for (auto controller : copyToVectorOf<WeakPtr<SpatialPortalController>>(m_spatialPortalControllers)) {
+        if (CheckedPtr checkedController = controller.get())
+            checkedController->resumeFromDocumentSuspension();
+    }
+#endif
 
     if (CheckedPtr view = renderView())
         view->setIsInWindow(true);
@@ -8166,6 +8184,18 @@ void Document::unregisterForDocumentSuspensionCallbacks(Element& element)
 {
     m_documentSuspensionCallbackElements.remove(element);
 }
+
+#if ENABLE(SPATIAL_PORTAL)
+void Document::registerSpatialPortalController(SpatialPortalController& controller)
+{
+    m_spatialPortalControllers.add(controller);
+}
+
+void Document::unregisterSpatialPortalController(SpatialPortalController& controller)
+{
+    m_spatialPortalControllers.remove(controller);
+}
+#endif
 
 bool Document::requiresUserGestureForAudioPlayback() const
 {
@@ -8501,6 +8531,14 @@ Document* Document::mainFrameDocument() const
     while (HTMLFrameOwnerElement* element = document->ownerElement())
         document = &element->document();
     return document;
+}
+
+bool Document::isTopLevelMediaDocument() const
+{
+    if (!frame())
+        return false;
+
+    return isMediaDocument() && frame()->isMainFrame();
 }
 
 RefPtr<Document> Document::sameOriginTopLevelTraversable() const
@@ -8977,9 +9015,17 @@ void Document::initContentSecurityPolicy()
     if (!m_frame)
         return;
     ASSERT(m_frame->document() != this);
-    RefPtr parentFrame = dynamicDowncast<LocalFrame>(m_frame->tree().parent());
+    RefPtr parentOrProvisionalParent = m_frame->tree().parent();
+    if (!parentOrProvisionalParent)
+        parentOrProvisionalParent = protect(m_frame->loader().client())->provisionalParentFrame();
+    RefPtr parentFrame = dynamicDowncast<LocalFrame>(parentOrProvisionalParent);
     if (parentFrame)
         protect(contentSecurityPolicy())->copyUpgradeInsecureRequestStateFrom(*protect(parentFrame->document()->contentSecurityPolicy()));
+    else if (parentOrProvisionalParent) {
+        Ref syncData = parentOrProvisionalParent->frameTreeSyncData();
+        bool parentUpgradesInsecureRequests = syncData->frameDocumentSecurityPolicy && syncData->frameDocumentSecurityPolicy->hasUpgradeInsecureRequests;
+        protect(contentSecurityPolicy())->inheritUpgradeInsecureRequestStateFromParent(parentUpgradesInsecureRequests, syncData->frameInsecureNavigationRequestsToUpgrade);
+    }
 
     // FIXME: Remove this special plugin document logic. We are stricter than the CSP 3 spec. with regards to plugins: we prefer to
     // inherit the full policy unless the plugin document is opened in a new window. The CSP 3 spec. implies that only plugin documents

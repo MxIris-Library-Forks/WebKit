@@ -411,9 +411,9 @@ public:
     ExceptionOr<Ref<TextTrack>> addTextTrack(const AtomString& kind, const AtomString& label, const AtomString& language);
     ExceptionOr<void> removeTextTrack(TextTrack&);
 
-    AudioTrackList& ensureAudioTracks();
-    TextTrackList& ensureTextTracks();
-    VideoTrackList& ensureVideoTracks();
+    AudioTrackList& ensureAudioTracks() LIFETIME_BOUND;
+    TextTrackList& ensureTextTracks() LIFETIME_BOUND;
+    VideoTrackList& ensureVideoTracks() LIFETIME_BOUND;
     AudioTrackList* audioTracks() const LIFETIME_BOUND { return m_audioTracks.get(); }
     TextTrackList* textTracks() const LIFETIME_BOUND { return m_textTracks.get(); }
     VideoTrackList* videoTracks() const LIFETIME_BOUND { return m_videoTracks.get(); }
@@ -1630,11 +1630,11 @@ inline HTMLMediaElement* MediaElementSession::element() const
 namespace WTF {
 
 template<> struct LogArgument<WebCore::HTMLMediaElement::AutoplayEventPlaybackState> {
-    static String toString(WebCore::HTMLMediaElement::AutoplayEventPlaybackState reason) { return convertEnumerationToString(reason); }
+    static RefPtr<StringImpl> toString(WebCore::HTMLMediaElement::AutoplayEventPlaybackState reason) { return convertEnumerationToString(reason).releaseImpl(); }
 };
 
 template<> struct LogArgument<WebCore::HTMLMediaElement::SpeechSynthesisState> {
-    static String toString(WebCore::HTMLMediaElement::SpeechSynthesisState state) { return convertEnumerationToString(state); }
+    static RefPtr<StringImpl> toString(WebCore::HTMLMediaElement::SpeechSynthesisState state) { return convertEnumerationToString(state).releaseImpl(); }
 };
 
 } // namespace WTF

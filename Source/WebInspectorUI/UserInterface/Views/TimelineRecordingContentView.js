@@ -393,7 +393,7 @@ WI.TimelineRecordingContentView = class TimelineRecordingContentView extends WI.
 
         this.dispatchEventToListeners(WI.ContentView.Event.SelectionPathComponentsDidChange);
 
-        if (this.currentTimelineView === this._overviewTimelineView)
+        if (this.currentTimelineView === this._overviewTimelineView || !this.currentTimelineView.showsSelectedRecordInPathComponents)
             return;
 
         let record = null;
@@ -660,8 +660,10 @@ WI.TimelineRecordingContentView = class TimelineRecordingContentView extends WI.
         if (this._recording.readonly)
             return;
 
-        if (WI.timelineManager.activeRecording === this._recording && WI.timelineManager.isCapturing())
-            WI.timelineManager.stopCapturing();
+        if (WI.timelineManager.activeRecording === this._recording && WI.timelineManager.isCapturing()) {
+            WI.timelineManager.stopCapturingAndResetActiveRecording();
+            return;
+        }
 
         this._recording.reset();
     }
@@ -864,7 +866,12 @@ WI.TimelineRecordingContentView = class TimelineRecordingContentView extends WI.
     {
         let timelineRuler = this._timelineOverview.timelineRuler;
         let entireRangeSelected = timelineRuler.entireRangeSelected;
-        let endTime = this._timelineOverview.selectionStartTime + this._timelineOverview.selectionDuration;
+        let startTime = this._timelineOverview.selectionStartTime;
+        let endTime = startTime + this._timelineOverview.selectionDuration;
+
+        // The ruler's zero time lags the overview's start time until the overview lays out.
+        if (entireRangeSelected && !(timelineView instanceof WI.RenderingFrameTimelineView))
+            startTime = this._timelineOverview.startTime;
 
         if (entireRangeSelected) {
             if (timelineView instanceof WI.RenderingFrameTimelineView)
@@ -883,7 +890,7 @@ WI.TimelineRecordingContentView = class TimelineRecordingContentView extends WI.
             }
         }
 
-        timelineView.startTime = this._timelineOverview.selectionStartTime;
+        timelineView.startTime = startTime;
         timelineView.currentTime = this._currentTime;
         timelineView.endTime = endTime;
     }

@@ -31,7 +31,7 @@
 namespace WTF {
 
 template<typename ValueArg, typename HashArg, typename TraitsArg, typename TableTraitsArg>
-class HashSet final {
+class WTF_OWNER_TYPE HashSet final {
     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(HashSet);
 private:
     using HashFunctions = HashArg;
@@ -234,7 +234,7 @@ private:
 };
 
 struct IdentityExtractor {
-    template<typename T> static const T& extract(const T& t) { return t; }
+    template<typename T> static const T& extract(const T& t LIFETIME_BOUND) { return t; }
 };
 
 template<typename ValueTraits, typename HashFunctions>

@@ -216,7 +216,7 @@ void RenderBox::willBeDestroyed()
     }
 
 #if ENABLE(SPATIAL_PORTAL)
-    if (hasInitializedStyle() && style().spatial() == SpatialType::Portal && !renderTreeBeingDestroyed()) {
+    if (hasInitializedStyle() && style().spatial() == SpatialType::Portal) {
         if (RefPtr element = this->element())
             element->clearSpatialPortalController();
     }
@@ -387,11 +387,10 @@ static void spatialPortalStyleDidChange(Element& element)
 }
 #endif
 
+#if ENABLE(SMART_IMAGE_RESIZER) || ENABLE(SPATIAL_PORTAL)
 void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
 {
     RenderBoxModelObject::styleDidChange(diff, oldStyle);
-
-    updateControlPartAfterStyleChange();
 
     CheckedRef newStyle = style();
 
@@ -400,8 +399,6 @@ void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyl
         view().setSmartImageResizerNeedsUpdate();
 #endif
 
-    if ((oldStyle && !oldStyle->shapeOutside().isNone()) || !style().shapeOutside().isNone())
-        updateShapeOutsideInfoAfterStyleChange(newStyle, oldStyle, diff);
 #if ENABLE(SPATIAL_PORTAL)
     if (RefPtr element = this->element()) {
         auto oldSpatial = oldStyle ? oldStyle->spatial() : SpatialType::None;
@@ -418,6 +415,7 @@ void RenderBox::styleDidChange(Style::Difference diff, const Style::ComputedStyl
     }
 #endif
 }
+#endif
 
 NODELETE static bool hasEquivalentGridPositioningStyle(const Style::ComputedStyle& style, const Style::ComputedStyle& oldStyle)
 {
@@ -1800,7 +1798,7 @@ bool RenderBox::backgroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect) c
 static bool isCandidateForOpaquenessTest(const RenderBox& childBox)
 {
     CheckedRef childStyle = childBox.style();
-    if (childStyle->position() != PositionType::Static && childBox.containingBlock() != childBox.parent())
+    if (childStyle->position() != Style::PositionType::Static && childBox.containingBlock() != childBox.parent())
         return false;
     if (childBox.usedStyle().visibility() != UsedVisibility::Visible)
         return false;
@@ -1841,7 +1839,7 @@ bool RenderBox::foregroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect, u
         childLocalRect.moveBy(-childLocation);
         if (childLocalRect.y() < 0 || childLocalRect.x() < 0) {
             // If there is unobscured area above/left of a static positioned box then the rect is probably not covered.
-            if (childBox->style().position() == PositionType::Static)
+            if (childBox->style().position() == Style::PositionType::Static)
                 return false;
             continue;
         }

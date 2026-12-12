@@ -192,7 +192,11 @@ public:
     // The Metal instance, for the callers that need what only it has.
     ThreadSafeWeakPtr<Instance> weakInstance() const { return m_instance; }
     Adapter& adapter() const final { return m_adapter; }
-#if CPU(X86_64)
+#if PLATFORM(IOS_FAMILY_SIMULATOR) && CPU(ARM64)
+    // MTLSimDevice reports hasUnifiedMemory = NO, even though MTLStorageModeShared is the only
+    // CPU-accessible buffer storage mode on iOS-family simulators.
+    bool hasUnifiedMemory() const { return true; }
+#elif CPU(X86_64)
     bool hasUnifiedMemory() const { return false; }
 #else
     bool hasUnifiedMemory() const { return m_device.hasUnifiedMemory; }
@@ -322,6 +326,8 @@ public:
         return nullptr;
     }
     void removeBufferFromCache(uint64_t address) { m_bufferMap.remove(address); }
+    uint64_t maxTotalBufferSize() const;
+    void didFreeBuffer(uint64_t size) { Ref { m_bufferMemoryTracker }->didFree(size); }
     void addTexture(const Texture&);
     uint32_t appleGPUFamily() const { return m_appleGPUFamily; }
     void setRasterizationMapsForTexture(MTLResourceID, id<MTLRasterizationRateMap> left, id<MTLRasterizationRateMap> right);
@@ -463,6 +469,7 @@ private:
 
     const Ref<Adapter> m_adapter;
     const ThreadSafeWeakPtr<Instance> m_instance;
+    const Ref<BufferMemoryTracker> m_bufferMemoryTracker;
 #if HAVE(COREVIDEO_METAL_SUPPORT)
     RetainPtr<CVMetalTextureCacheRef> m_coreVideoTextureCache;
     mutable RetainPtr<CFTypeRef> m_pixelTransferSession;

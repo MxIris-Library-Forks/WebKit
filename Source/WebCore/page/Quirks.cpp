@@ -1319,7 +1319,7 @@ bool Quirks::needsClaudeSidebarViewportUnitQuirk(Element& element, const Style::
     if (!m_quirksData.isBehaviorEnabled(QuirkBehaviorID::NeedsClaudeSidebarViewportUnitQuirk))
         return false;
 
-    if (style.position() != PositionType::Fixed)
+    if (style.position() != Style::PositionType::Fixed)
         return false;
 
     if (!behaviorAppliesToNode(QuirkBehaviorID::NeedsClaudeSidebarViewportUnitQuirk, &element))
@@ -1360,7 +1360,7 @@ std::optional<Quirks::OpenRiceAdPopupHeight> Quirks::needsOpenRiceAdPopupHeightQ
 }
 
 // amazon.design rdar://175953409
-bool Quirks::needsAmazonDesignMenuViewportUnitQuirk(const Style::ComputedStyle& style, const Style::ComputedStyle& parentStyle) const
+bool Quirks::needsAmazonDesignMenuViewportUnitQuirk(const Element& element, const Style::ComputedStyle& style, const Style::ComputedStyle& parentStyle) const
 {
     QUIRKS_EARLY_RETURN_IF_DISABLED_WITH_VALUE(false);
 
@@ -1370,7 +1370,7 @@ bool Quirks::needsAmazonDesignMenuViewportUnitQuirk(const Style::ComputedStyle& 
     if (style.display() != Style::DisplayType::BlockFlex)
         return false;
 
-    if (!style.usesViewportUnits())
+    if (!element.styleUsesViewportUnits())
         return false;
 
     auto fixedPaddingTop = parentStyle.paddingTop().tryFixed();
@@ -1440,7 +1440,7 @@ std::optional<Quirks::TikTokOverflowingContentQuirkType> Quirks::needsTikTokOver
     if (parentStyle.display() != Style::DisplayType::BlockFlex)
         return { };
 
-    if (parentStyle.position() != PositionType::Fixed)
+    if (parentStyle.position() != Style::PositionType::Fixed)
         return { };
 
     if (!element.hasClass())

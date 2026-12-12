@@ -48,6 +48,10 @@ WI.TimelineManager = class TimelineManager extends WI.Object
 
         this._openConsoleTimeRecords = new WeakMap;
 
+        // For each process key, the top-level records of frame targets in that process that no rendering frame has
+        // covered yet. See `_addBufferedRecordsToRenderingFrame`.
+        this._recordsAwaitingRenderingFrameForProcess = new Map;
+
         // The target that started capturing on its own (with `console.profile()` or auto-capture), if any. The
         // frontend does not start it, since it has already started its own domains, and a target that the frontend
         // started ignores its own `console.profileEnd()`.
@@ -59,7 +63,8 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         this._trackingDomainsForTarget = new Map;
 
         // For each target, the domains of earlier captures whose stops are still expected, oldest first. Each entry says
-        // which capture it belongs to and whether the user stopped waiting for it. Their stops are ignored.
+        // which capture it belongs to and whether the user stopped waiting for it, or cleared it and then restarted. Their
+        // stops are ignored.
         this._previousCaptureTrackingDomainsForTarget = new Map;
 
         // Matches the answer to a stop command with the capture that sent it.
@@ -69,6 +74,8 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         this._trackingStartTimesForTarget = new Map;
 
         this._capturingBecameActive = false;
+        this._resetWhenStopped = false;
+        this._heapSnapshotCapturesByTimestamp = new Map;
         this._autoCaptureTimelineTypes = [];
         this._shouldUpdateAutoCaptureInstrumentsWhenInactive = false;
 
@@ -198,6 +205,18 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         WI.consoleLogViewController.appendConsoleMessage(consoleMessage);
     }
 
+    static _belongsInRenderingFrame(record)
+    {
+        // These are the records that the backend nests under its own rendering frames (see `InspectorTimelineAgent::shouldNestUnder`).
+        switch (record.type) {
+        case WI.TimelineRecord.Type.Layout:
+            return true;
+        case WI.TimelineRecord.Type.Script:
+            return record.eventType !== WI.ScriptTimelineRecord.EventType.ConsoleProfileRecorded;
+        }
+        return false;
+    }
+
     // Public
 
     get capturingState() { return this._capturingState; }
@@ -212,6 +231,7 @@ WI.TimelineManager = class TimelineManager extends WI.Object
 
         this._recordings = [];
         this._activeRecording = null;
+        this._heapSnapshotCapturesByTimestamp.clear();
         this._nextRecordingIdentifier = 1;
 
         this._loadNewRecording();
@@ -342,19 +362,23 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         // _handleProcessLeaderChanged does not start leaders a second time.
         WI.targetManager.electProcessLeadersIfNeeded();
 
+        let clearPending = this._resetWhenStopped;
+        this._resetWhenStopped = false;
+        if (clearPending)
+            this._activeRecording.reset();
+
         if (!this._activeRecording || shouldCreateRecording)
             this._loadNewRecording();
 
         // Capturing can restart while the previous capture is still stopping. Keep that capture's domains apart, so
-        // that their stops are ignored.
-        if (this._capturingState === TimelineManager.CapturingState.Stopping) {
-            const abandoned = false;
-            this._setAsideTrackingDomains(abandoned);
-        }
+        // that their stops are ignored, and, if the capture was cleared, so that its late reports are dropped.
+        if (this._capturingState === TimelineManager.CapturingState.Stopping)
+            this._setAsideTrackingDomains(clearPending);
 
         ++this._captureIdentifier;
         this._programmaticStopTarget = null;
         this._trackingStartTimesForTarget.clear();
+        this._recordsAwaitingRenderingFrameForProcess.clear();
 
         this._updateCapturingState(TimelineManager.CapturingState.Starting);
 
@@ -402,16 +426,26 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         if (this._capturingState !== TimelineManager.CapturingState.Stopping)
             return;
 
-        // Nothing waits for these records anymore, because they are dropped when they arrive.
-        for (let [target, trackingDomains] of this._trackingDomainsForTarget) {
-            if (trackingDomains.has("ScriptProfiler"))
-                this._scriptProfilerRecordsForTarget.delete(target);
-        }
-
         // The targets may still report later, even during the next capture.
         const abandoned = true;
         this._setAsideTrackingDomains(abandoned);
         this._finishStoppingCapturingIfPossible();
+    }
+
+    stopCapturingAndResetActiveRecording()
+    {
+        console.assert(this._enabled);
+
+        console.assert(this.isCapturing(), "TimelineManager is not capturing.");
+        if (!this.isCapturing())
+            return;
+
+        // The capture delivers its remaining records until the stop finishes, so the recording is reset
+        // when the stop finishes, not now.
+        this._resetWhenStopped = true;
+
+        if (this._capturingState !== TimelineManager.CapturingState.Stopping)
+            this.stopCapturing();
     }
 
     async processJSON({filename, json, error})
@@ -447,6 +481,11 @@ WI.TimelineManager = class TimelineManager extends WI.Object
 
         if (this._capturingState === TimelineManager.CapturingState.Starting || this._capturingState === TimelineManager.CapturingState.Active)
             this.stopCapturing();
+
+        // Nothing waits for a cleared capture anymore. Stop waiting for it, which resets its recording, so that what it
+        // still sends (e.g. its last Heap snapshot) is dropped instead of reaching the imported recording.
+        if (this._resetWhenStopped)
+            this.stopWaitingForTargets();
 
         let oldRecording = this._activeRecording;
         if (oldRecording) {
@@ -496,6 +535,12 @@ WI.TimelineManager = class TimelineManager extends WI.Object
     heapSnapshotAdded(timestamp, snapshot)
     {
         if (!this._enabled)
+            return;
+
+        // A snapshot of a Heap capture is parsed in a worker and can arrive after its capture stopped,
+        // so drop it when its recording was cleared in the meantime.
+        let capture = this._heapSnapshotCapturesByTimestamp.take(timestamp);
+        if (capture && capture.recording.resetCount !== capture.resetCount)
             return;
 
         this._addRecord(new WI.HeapAllocationsTimelineRecord(timestamp, snapshot));
@@ -654,6 +699,7 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         if (!this._enabled)
             return;
 
+        // FIXME: <https://webkit.org/b/333956> A record of a cleared capture can still arrive after its domain reported that it stopped.
         if (this._isTrackingDomainAbandoned(target, "Timeline"))
             return;
 
@@ -662,6 +708,7 @@ WI.TimelineManager = class TimelineManager extends WI.Object
             return;
 
         var records = [];
+        let topLevelRecords = [];
 
         // Iterate over the records tree using a stack. Doing this recursively has
         // been known to cause a call stack overflow. https://webkit.org/b/79106
@@ -678,6 +725,8 @@ WI.TimelineManager = class TimelineManager extends WI.Object
                     records.push(record);
                     if (entry.parentRecord)
                         entry.parentRecord.children.push(record);
+                    else
+                        topLevelRecords.push(record);
                 }
 
                 if (recordPayload.children && recordPayload.children.length)
@@ -687,8 +736,16 @@ WI.TimelineManager = class TimelineManager extends WI.Object
                 stack.pop();
         }
 
+        for (let record of topLevelRecords) {
+            if (record.type === WI.TimelineRecord.Type.RenderingFrame)
+                this._addBufferedRecordsToRenderingFrame(target, record);
+            else if (target.type === WI.TargetType.Frame && WI.TimelineManager._belongsInRenderingFrame(record))
+                this._bufferRecordForRenderingFrame(target, record);
+        }
+
         for (var record of records) {
             if (record.type === WI.TimelineRecord.Type.RenderingFrame) {
+                // Only show frames in which work happened.
                 if (!record.children.length)
                     continue;
                 record.setupFrameIndex();
@@ -922,13 +979,28 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         this.capturingStopped(target, "Memory", timestamp);
     }
 
-    // HeapObserver
+    // HeapAllocationsInstrument, HeapObserver
 
-    // These return whether the report belongs to a capture that the user stopped waiting for, so that the
-    // snapshot, which is parsed asynchronously, can be skipped instead of recorded.
-    heapTrackingStarted(target, timestamp)
+    // These return whether the snapshot belongs to a capture that the user stopped waiting for, or cleared and then
+    // restarted, so that the snapshot, which is parsed asynchronously, can be skipped instead of recorded.
+    heapSnapshotTaken(target, timestamp)
     {
         let abandoned = this._isTrackingDomainAbandoned(target, "Heap");
+
+        // A target that failed to start tracking reports that it stopped without a snapshot.
+        if (!abandoned && timestamp !== undefined) {
+            this._heapSnapshotCapturesByTimestamp.set(timestamp, {
+                recording: this._activeRecording,
+                resetCount: this._activeRecording.resetCount,
+            });
+        }
+
+        return abandoned;
+    }
+
+    heapTrackingStarted(target, timestamp)
+    {
+        let abandoned = this.heapSnapshotTaken(target, timestamp);
         this.capturingStarted(target, "Heap", timestamp);
         return abandoned;
     }
@@ -936,7 +1008,7 @@ WI.TimelineManager = class TimelineManager extends WI.Object
     heapTrackingCompleted(target, timestamp)
     {
         // Reporting the stop takes back the abandoned capture's expectation, so decide before it.
-        let abandoned = this._isTrackingDomainAbandoned(target, "Heap");
+        let abandoned = this.heapSnapshotTaken(target, timestamp);
         this.capturingStopped(target, "Heap");
         return abandoned;
     }
@@ -1091,6 +1163,10 @@ WI.TimelineManager = class TimelineManager extends WI.Object
     {
         let previousCapture = {captureIdentifier: this._captureIdentifier, abandoned};
         for (let [target, trackingDomains] of this._trackingDomainsForTarget) {
+            // Nothing waits for these records anymore, because they are dropped when they arrive.
+            if (abandoned && trackingDomains.has("ScriptProfiler"))
+                this._scriptProfilerRecordsForTarget.delete(target);
+
             let previousTrackingDomains = this._previousCaptureTrackingDomainsForTarget.getOrInsertComputed(target, () => new Map);
             for (let domain of trackingDomains.keys())
                 previousTrackingDomains.getOrInsertComputed(domain, () => []).push(previousCapture);
@@ -1161,6 +1237,14 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         }
 
         this._activeRecording.capturingStopped(this._capturingEndTime);
+
+        // These records are already in the recording; they just stay outside of any rendering frame.
+        this._recordsAwaitingRenderingFrameForProcess.clear();
+
+        if (this._resetWhenStopped) {
+            this._resetWhenStopped = false;
+            this._activeRecording.reset();
+        }
 
         this._resetAutoCaptureState();
         this._programmaticStartTarget = null;
@@ -1260,9 +1344,6 @@ WI.TimelineManager = class TimelineManager extends WI.Object
             });
 
         case InspectorBackend.Enum.Timeline.EventType.RenderingFrame:
-            if (!recordPayload.children || !recordPayload.children.length)
-                return null;
-
             return new WI.RenderingFrameTimelineRecord(startTime, endTime, recordPayload.data.name);
 
         case InspectorBackend.Enum.Timeline.EventType.EvaluateScript:
@@ -1553,8 +1634,10 @@ WI.TimelineManager = class TimelineManager extends WI.Object
 
     _recordingReset(event)
     {
-        if (event.target === this._activeRecording)
+        if (event.target === this._activeRecording) {
             this._openConsoleTimeRecords = new WeakMap;
+            this._recordsAwaitingRenderingFrameForProcess.clear();
+        }
     }
 
     _stackTraceFromPayload(target, payload)
@@ -1573,6 +1656,60 @@ WI.TimelineManager = class TimelineManager extends WI.Object
         // Only worry about dead time after the load event.
         if (WI.networkManager.mainFrame && isNaN(WI.networkManager.mainFrame.loadEventTimestamp))
             this._resetAutoRecordingDeadTimeTimeout();
+    }
+
+    _bufferRecordForRenderingFrame(target, record)
+    {
+        // FIXME: <https://webkit.org/b/335641> Processes without a page target (e.g. of cross-origin iframes) never
+        // send rendering frames, so their records stay here until capturing stops.
+        let processKey = WI.TargetManager.processKeyForTarget(target);
+        if (processKey === null || processKey === undefined)
+            return;
+
+        let records = this._recordsAwaitingRenderingFrameForProcess.get(processKey);
+        if (!records) {
+            records = [];
+            this._recordsAwaitingRenderingFrameForProcess.set(processKey, records);
+        }
+        records.push(record);
+    }
+
+    _addBufferedRecordsToRenderingFrame(target, renderingFrameRecord)
+    {
+        // Records of frame targets in the same process (one run loop) become children of the rendering frame that contains
+        // their start time. A rendering frame is only sent once it ends, and the messages of committed targets in one process
+        // arrive in order, so its records have already arrived. Rendering frames don't overlap, so buffered records that start
+        // before this one won't be in a later one either. (A provisional target's messages are held until it commits, so its
+        // records may arrive too late and stay outside of any rendering frame.)
+        let processKey = WI.TargetManager.processKeyForTarget(target);
+        let records = this._recordsAwaitingRenderingFrameForProcess.get(processKey);
+        if (!records)
+            return;
+
+        let remainingRecords = [];
+        let addedChildren = false;
+        for (let record of records) {
+            if (record.startTime < renderingFrameRecord.startTime)
+                continue;
+
+            if (record.startTime > renderingFrameRecord.endTime) {
+                remainingRecords.push(record);
+                continue;
+            }
+
+            console.assert(!record.parent, record);
+            record.parent = renderingFrameRecord;
+            renderingFrameRecord.children.push(record);
+            addedChildren = true;
+        }
+
+        if (addedChildren)
+            renderingFrameRecord.children.sort((a, b) => a.startTime - b.startTime);
+
+        if (remainingRecords.length)
+            this._recordsAwaitingRenderingFrameForProcess.set(processKey, remainingRecords);
+        else
+            this._recordsAwaitingRenderingFrameForProcess.delete(processKey);
     }
 
     _addProcessRecord(target, record)

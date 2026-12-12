@@ -343,6 +343,7 @@
 		07ED19382762769400AF1EC5 /* DisplayCaptureManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 07ED19372762769400AF1EC5 /* DisplayCaptureManager.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		07EE76EC1BE96DB000F89133 /* MockRealtimeVideoSource.h in Headers */ = {isa = PBXBuildFile; fileRef = 07EE76EA1BE96DB000F89133 /* MockRealtimeVideoSource.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		07EE76EF1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.h in Headers */ = {isa = PBXBuildFile; fileRef = 07EE76ED1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.h */; };
+		F5E75E8875D4A974EE5F3D81 /* MockScreenCaptureKit.h in Headers */ = {isa = PBXBuildFile; fileRef = 502BB911A4A97EEC970E7AC9 /* MockScreenCaptureKit.h */; };
 		07F4E93320B3587F002E3803 /* AVAssetMIMETypeCache.h in Headers */ = {isa = PBXBuildFile; fileRef = 07C8AD121D073D630087C5CE /* AVAssetMIMETypeCache.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		07F5CFF52582A51D00662EF5 /* WebMAudioUtilitiesCocoa.h in Headers */ = {isa = PBXBuildFile; fileRef = 07F5CFF42582A4F800662EF5 /* WebMAudioUtilitiesCocoa.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		07F5CFF62582A52900662EF5 /* WebMAudioUtilitiesCocoa.mm in Sources */ = {isa = PBXBuildFile; fileRef = 07F5CFF22582A4F800662EF5 /* WebMAudioUtilitiesCocoa.mm */; };
@@ -5545,6 +5546,7 @@
 		BC97E23A109144950010D361 /* HTMLAllCollection.h in Headers */ = {isa = PBXBuildFile; fileRef = BC97E238109144950010D361 /* HTMLAllCollection.h */; };
 		BC97E413109154FA0010D361 /* JSHTMLAllCollection.h in Headers */ = {isa = PBXBuildFile; fileRef = BC97E411109154FA0010D361 /* JSHTMLAllCollection.h */; };
 		BC9ABA192DED227400F7E52D /* StyleInset.h in Headers */ = {isa = PBXBuildFile; fileRef = BC9ABA162DECC6AE00F7E52D /* StyleInset.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		4EB57C32CF0DFC92DFAC99AC /* StylePositionType.h in Headers */ = {isa = PBXBuildFile; fileRef = EC94DAAC26EF9E159C660739 /* StylePositionType.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BC9ABA1A2DED228100F7E52D /* StyleMargin.h in Headers */ = {isa = PBXBuildFile; fileRef = BC9ABA102DECC1CA00F7E52D /* StyleMargin.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BC9ABA1B2DED228B00F7E52D /* StylePadding.h in Headers */ = {isa = PBXBuildFile; fileRef = BC9ABA122DECC1CA00F7E52D /* StylePadding.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BC9CC61C2E79E4ED00592740 /* TimelineRangeValue.h in Headers */ = {isa = PBXBuildFile; fileRef = BC9CC61B2E79E4ED00592740 /* TimelineRangeValue.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -5744,6 +5746,7 @@
 		BCEA486A097D93020094C9E4 /* RenderHTMLCanvas.h in Headers */ = {isa = PBXBuildFile; fileRef = BCEA482B097D93020094C9E4 /* RenderHTMLCanvas.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BCEA486E097D93020094C9E4 /* RenderDeprecatedFlexibleBox.h in Headers */ = {isa = PBXBuildFile; fileRef = BCEA482F097D93020094C9E4 /* RenderDeprecatedFlexibleBox.h */; };
 		BCEA4876097D93020094C9E4 /* RenderImage.h in Headers */ = {isa = PBXBuildFile; fileRef = BCEA4837097D93020094C9E4 /* RenderImage.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		E4D5A1D12F0C000100DC0001 /* ImageMap.h in Headers */ = {isa = PBXBuildFile; fileRef = E4D5A1D02F0C000100DC0001 /* ImageMap.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BCEA487A097D93020094C9E4 /* RenderLayer.h in Headers */ = {isa = PBXBuildFile; fileRef = BCEA483B097D93020094C9E4 /* RenderLayer.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BCEA4880097D93020094C9E4 /* RenderObject.h in Headers */ = {isa = PBXBuildFile; fileRef = BCEA4841097D93020094C9E4 /* RenderObject.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		BCEA4887097D93020094C9E4 /* RenderThemeMac.h in Headers */ = {isa = PBXBuildFile; fileRef = BCEA4848097D93020094C9E4 /* RenderThemeMac.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -8311,6 +8314,8 @@
 		07EE76EA1BE96DB000F89133 /* MockRealtimeVideoSource.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MockRealtimeVideoSource.h; sourceTree = "<group>"; };
 		07EE76ED1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MockRealtimeVideoSourceCocoa.h; sourceTree = "<group>"; };
 		07EE76EE1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = MockRealtimeVideoSourceCocoa.mm; sourceTree = "<group>"; };
+		502BB911A4A97EEC970E7AC9 /* MockScreenCaptureKit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MockScreenCaptureKit.h; sourceTree = "<group>"; };
+		FC4DB34D8D8F877B7277045A /* MockScreenCaptureKit.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = MockScreenCaptureKit.mm; sourceTree = "<group>"; };
 		07F5CFF22582A4F800662EF5 /* WebMAudioUtilitiesCocoa.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = WebMAudioUtilitiesCocoa.mm; sourceTree = "<group>"; };
 		07F5CFF42582A4F800662EF5 /* WebMAudioUtilitiesCocoa.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WebMAudioUtilitiesCocoa.h; sourceTree = "<group>"; };
 		07FDA6B32E16CA53008482F8 /* MediaSessionManagerInterface.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = MediaSessionManagerInterface.cpp; sourceTree = "<group>"; };
@@ -14433,8 +14438,10 @@
 		71B351F730BEB7CC00D2B2D6 /* AnimationTriggersController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AnimationTriggersController.h; sourceTree = "<group>"; };
 		71C4A2E030C4A2D000D2B2D6 /* TimelineTrigger.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TimelineTrigger.cpp; sourceTree = "<group>"; };
 		71C4A2E130C4A2D000D2B2D6 /* TimelineTrigger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimelineTrigger.h; sourceTree = "<group>"; };
+		71C4A2E230C4A2D000D2B2D6 /* TimelineTrigger.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = TimelineTrigger.idl; sourceTree = "<group>"; };
 		71C4A2E330C4A2D000D2B2D6 /* TimelineTriggerRange.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TimelineTriggerRange.cpp; sourceTree = "<group>"; };
 		71C4A2E430C4A2D000D2B2D6 /* TimelineTriggerRange.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimelineTriggerRange.h; sourceTree = "<group>"; };
+		71C4A2E530C4A2D000D2B2D6 /* TimelineTriggerRange.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = TimelineTriggerRange.idl; sourceTree = "<group>"; };
 		71C4A2E630C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TimelineTriggerRangeInit.h; sourceTree = "<group>"; };
 		71C4A2E730C4A2D000D2B2D6 /* TimelineTriggerRangeInit.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = TimelineTriggerRangeInit.idl; sourceTree = "<group>"; };
 		71B5AB2421F1D9E200376E5C /* PointerCaptureController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PointerCaptureController.h; sourceTree = "<group>"; };
@@ -20376,6 +20383,8 @@
 		BC9ABA102DECC1CA00F7E52D /* StyleMargin.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleMargin.h; sourceTree = "<group>"; };
 		BC9ABA122DECC1CA00F7E52D /* StylePadding.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StylePadding.h; sourceTree = "<group>"; };
 		BC9ABA162DECC6AE00F7E52D /* StyleInset.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleInset.h; sourceTree = "<group>"; };
+		C3B30F9B138E16129822A525 /* StylePositionType.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = StylePositionType.cpp; sourceTree = "<group>"; };
+		EC94DAAC26EF9E159C660739 /* StylePositionType.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StylePositionType.h; sourceTree = "<group>"; };
 		BC9BE3E92CFE1CFF00D8C2CA /* StyleBoxShadow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = StyleBoxShadow.h; sourceTree = "<group>"; };
 		BC9BE3EA2CFE1CFF00D8C2CA /* StyleBoxShadow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = StyleBoxShadow.cpp; sourceTree = "<group>"; };
 		BC9BE3EB2CFE1D1300D8C2CA /* CSSBoxShadow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CSSBoxShadow.h; sourceTree = "<group>"; };
@@ -20948,6 +20957,8 @@
 		BCEA482F097D93020094C9E4 /* RenderDeprecatedFlexibleBox.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = RenderDeprecatedFlexibleBox.h; sourceTree = "<group>"; };
 		BCEA4836097D93020094C9E4 /* RenderImage.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = RenderImage.cpp; sourceTree = "<group>"; };
 		BCEA4837097D93020094C9E4 /* RenderImage.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = RenderImage.h; sourceTree = "<group>"; };
+		E4D5A1D02F0C000100DC0001 /* ImageMap.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ImageMap.h; sourceTree = "<group>"; };
+		E4D5A1D42F0C000100DC0001 /* ImageMap.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ImageMap.cpp; sourceTree = "<group>"; };
 		BCEA483A097D93020094C9E4 /* RenderLayer.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = RenderLayer.cpp; sourceTree = "<group>"; };
 		BCEA483B097D93020094C9E4 /* RenderLayer.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = RenderLayer.h; sourceTree = "<group>"; };
 		BCEA4840097D93020094C9E4 /* RenderObject.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = RenderObject.cpp; sourceTree = "<group>"; };
@@ -28193,6 +28204,8 @@
 				0744ECEC1E0C4AE5000D0944 /* MockAudioCaptureUnit.mm */,
 				07EE76ED1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.h */,
 				07EE76EE1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.mm */,
+				502BB911A4A97EEC970E7AC9 /* MockScreenCaptureKit.h */,
+				FC4DB34D8D8F877B7277045A /* MockScreenCaptureKit.mm */,
 				41103AAA1E39790A00769F14 /* RealtimeIncomingAudioSourceCocoa.cpp */,
 				41103AA91E39790A00769F14 /* RealtimeIncomingAudioSourceCocoa.h */,
 				41CB840025CAB7B00010E2B1 /* RealtimeIncomingVideoSourceCocoa.h */,
@@ -32268,8 +32281,10 @@
 				BC9CC61B2E79E4ED00592740 /* TimelineRangeValue.h */,
 				71C4A2E030C4A2D000D2B2D6 /* TimelineTrigger.cpp */,
 				71C4A2E130C4A2D000D2B2D6 /* TimelineTrigger.h */,
+				71C4A2E230C4A2D000D2B2D6 /* TimelineTrigger.idl */,
 				71C4A2E330C4A2D000D2B2D6 /* TimelineTriggerRange.cpp */,
 				71C4A2E430C4A2D000D2B2D6 /* TimelineTriggerRange.h */,
+				71C4A2E530C4A2D000D2B2D6 /* TimelineTriggerRange.idl */,
 				71C4A2E630C4A2D000D2B2D6 /* TimelineTriggerRangeInit.h */,
 				71C4A2E730C4A2D000D2B2D6 /* TimelineTriggerRangeInit.idl */,
 				7135169D2AE6EF2800718EBE /* ViewTimeline.cpp */,
@@ -39155,6 +39170,8 @@
 			isa = PBXGroup;
 			children = (
 				BC9ABA162DECC6AE00F7E52D /* StyleInset.h */,
+				C3B30F9B138E16129822A525 /* StylePositionType.cpp */,
+				EC94DAAC26EF9E159C660739 /* StylePositionType.h */,
 			);
 			path = position;
 			sourceTree = "<group>";
@@ -42900,6 +42917,8 @@
 				9307F1D50AF2D59000DBA31A /* HitTestResult.cpp */,
 				9307F1D60AF2D59000DBA31A /* HitTestResult.h */,
 				F4DADD362BACC3F3008B398F /* HitTestSource.h */,
+				E4D5A1D42F0C000100DC0001 /* ImageMap.cpp */,
+				E4D5A1D02F0C000100DC0001 /* ImageMap.h */,
 				B51A2F4017D7D5DA0072517A /* ImageQualityController.cpp */,
 				B51A2F3E17D7D3A40072517A /* ImageQualityController.h */,
 				E47CEBC72706EF5100B8D8F5 /* InlineWalker.h */,
@@ -46940,6 +46959,7 @@
 				F55B3DC21251F12D003EF269 /* ImageInputType.h in Headers */,
 				281A941CB72C48E5886C9BC1 /* ImageInputTypeSizing.h in Headers */,
 				089582560E857A7E00F82C83 /* ImageLoader.h in Headers */,
+				E4D5A1D12F0C000100DC0001 /* ImageMap.h in Headers */,
 				BC7F44A80B9E324E00A9D081 /* ImageObserver.h in Headers */,
 				2D5A5931152525D00036EE51 /* ImageOrientation.h in Headers */,
 				F46D5386273D7E460009FA80 /* ImageOverlay.h in Headers */,
@@ -48419,6 +48439,7 @@
 				4A0FFA9E1AAF5E7E0062803B /* MockRealtimeMediaSourceCenter.h in Headers */,
 				07EE76EC1BE96DB000F89133 /* MockRealtimeVideoSource.h in Headers */,
 				07EE76EF1BEA619800F89133 /* MockRealtimeVideoSourceCocoa.h in Headers */,
+				F5E75E8875D4A974EE5F3D81 /* MockScreenCaptureKit.h in Headers */,
 				CDF2B0171820540700F2B424 /* MockSourceBufferPrivate.h in Headers */,
 				CDF2B0191820540700F2B424 /* MockTracks.h in Headers */,
 				5715610C234C1CA1008FC7AB /* MockWebAuthenticationConfiguration.h in Headers */,
@@ -50062,6 +50083,7 @@
 				BC452A4A2ECF977300FD066C /* StylePositionTryFallback.h in Headers */,
 				BC452A492ECF8B3C00FD066C /* StylePositionTryFallbacks.h in Headers */,
 				BC452A482ECF8AEB00FD066C /* StylePositionTryFallbackTactic.h in Headers */,
+				4EB57C32CF0DFC92DFAC99AC /* StylePositionType.h in Headers */,
 				BC6F799B2EC251D40049BA02 /* StylePositionVisibility.h in Headers */,
 				BC675B6E2DEE8BB700AD4D79 /* StylePreferredSize.h in Headers */,
 				BC6A7EB52FDCDCDE00872C12 /* StylePrimitiveData.h in Headers */,

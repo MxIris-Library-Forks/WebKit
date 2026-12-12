@@ -1021,6 +1021,7 @@ fast/forms/select/listbox-click-on-scrollbar.html [ Skip ]
 fast/forms/select/listbox-drag-in-non-multiple.html [ Skip ]
 fast/forms/select/listbox-in-multi-column.html [ Skip ]
 fast/forms/select/optgroup-clicking.html [ Skip ]
+fast/forms/select/select-arrow-keys-writing-modes.html [ Skip ]
 fast/forms/submit-to-blank-multiple-times.html [ Skip ]
 fast/forms/submit-while-you-submit.html [ Skip ]
 fast/forms/textarea-scrolled-endline-caret.html [ Skip ]
@@ -1560,9 +1561,6 @@ imported/w3c/web-platform-tests/css/css-overflow/scrollable-overflow-padding-inp
 imported/w3c/web-platform-tests/css/css-overflow/scrollbar-gutter-root-both-edges.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-overflow/scrollbar-gutter-root.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-overflow/scrollbar-gutter-with-background-gradient.html [ ImageOnlyFailure ]
-
-# Subpixel line positioning
-imported/w3c/web-platform-tests/css/css-overflow/line-clamp/webkit-line-clamp-027.html [ ImageOnlyFailure ]
 
 imported/w3c/web-platform-tests/css/css-scrollbars/scrollbar-width-paint-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-scrollbars/scrollbar-width-paint-002.html [ ImageOnlyFailure ]
@@ -2881,7 +2879,9 @@ accessibility/updating-attribute-in-table-row-crash.html [ Pass ]
 accessibility/url-test.html [ Pass ]
 accessibility/video-element-url-attribute.html [ Pass ]
 [ Release ] accessibility/visible-character-range-basic.html [ Pass ]
+accessibility/visible-character-range-bidi-line-start-hang.html [ Pass ]
 accessibility/visible-character-range-height-changes.html [ Pass ]
+accessibility/visible-character-range-ruby-line-start-hang.html [ Pass ]
 webkit.org/b/306555 accessibility/visible-character-range-vertical-rl.html [ Failure ]
 accessibility/visibility-visible-inside-hidden.html [ Pass ]
 
@@ -6844,6 +6844,7 @@ imported/w3c/web-platform-tests/css/css-counter-styles/gujarati/css3-counter-sty
 imported/w3c/web-platform-tests/css/css-counter-styles/gurmukhi/css3-counter-styles-126.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-counter-styles/kannada/css3-counter-styles-129.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-counter-styles/lower-greek/css3-counter-styles-028.html [ ImageOnlyFailure ]
+imported/w3c/web-platform-tests/css/css-counter-styles/ready-made/counter-urdu.html [ ImageOnlyFailure ]
 
 webkit.org/b/214955 fast/parser/xml-colon-entity.html [ Failure ]
 

@@ -537,7 +537,7 @@ header: <WebCore/ElementTargetingTypes.h>
     Vector<Vector<String>> selectors
     WebCore::FloatRect boundsInRootView
     WebCore::FloatRect boundsInClientCoordinates
-    WebCore::PositionType positionType
+    WebCore::Style::PositionType positionType
     Vector<WebCore::FrameIdentifier> childFrameIdentifiers
     Vector<WebCore::FrameIdentifier> remoteFrameIdentifiers
     HashSet<URL> mediaAndLinkURLs;
@@ -568,15 +568,20 @@ header: <WebCore/ElementTargetingTypes.h>
     bool hasAudibleMedia
     Vector<WebCore::IntSize> largestReplacedContentSizes
     HashSet<URL> mediaAndLinkURLs
+    String renderedText
+    String screenReaderText
 };
 
 header: <WebCore/RenderStyleConstants.h>
-[CustomHeader] enum class WebCore::PositionType : uint8_t {
+[CustomHeader] enum class WebCore::Style::PositionType : uint8_t {
     Static,
     Relative,
     Absolute,
     Sticky,
-    Fixed
+    Fixed,
+#if ENABLE(SPATIAL_PORTAL)
+    SpatialAbsolute,
+#endif
 };
 
 [CustomHeader] struct WebCore::RawFile {
@@ -4535,7 +4540,7 @@ enum class WebCore::TextIndicatorPresentationTransition : uint8_t {
     FadeIn,
 };
 
-[OptionSet] enum class WebCore::TextIndicatorOption : uint16_t {
+[OptionSet] enum class WebCore::TextIndicatorOption : uint32_t {
     RespectTextColor,
     PaintBackgrounds,
     PaintAllContent,
@@ -4552,6 +4557,7 @@ enum class WebCore::TextIndicatorPresentationTransition : uint8_t {
     SkipReplacedContent,
     SnapshotContentAt3xBaseScale,
     IncludeDocumentMarkers,
+    IncludeReplacedContent,
 };
 
 using WebCore::TransferredMessagePort = std::pair<WebCore::MessagePortIdentifier, WebCore::MessagePortIdentifier>;
@@ -5173,6 +5179,7 @@ header: <WebCore/TextExtractionTypes.h>
     std::optional<WebCore::NodeIdentifier> nodeIdentifier;
     std::optional<WebCore::JSHandleIdentifier> targetNodeHandleIdentifier;
     WebCore::FloatSize scrollDelta;
+    Seconds duration;
     bool replaceAll;
     bool scrollToVisible;
 };
@@ -5599,7 +5606,7 @@ enum class WebCore::ModelContextDisablePortal : bool
 };
 #endif
 
-#if PLATFORM(IOS_FAMILY)
+#if PLATFORM(COCOA)
 [Nested] enum class WebCore::InspectorOverlayLabel::Arrow::Direction : uint8_t {
     None,
     Down,
@@ -5681,6 +5688,20 @@ class WebCore::InspectorOverlayLabel {
     Rects,
 };
 
+[Nested] struct WebCore::InspectorOverlayHighlight::ShapeOutside {
+    std::optional<WebCore::FloatQuad> boundingQuad;
+    std::optional<WebCore::Path> marginPath;
+    WebCore::Path shapePath;
+};
+
+[Nested] struct WebCore::InspectorOverlayHighlight::NodeInfo {
+    Vector<WebCore::FloatQuad> quads;
+    std::optional<WebCore::InspectorOverlayHighlight::ShapeOutside> shapeOutside;
+    Vector<WebCore::InspectorOverlayLabel::Content> titleContents;
+    std::optional<WebCore::InspectorOverlayHighlight::GridHighlightOverlay> gridHighlightOverlay;
+    std::optional<WebCore::InspectorOverlayHighlight::FlexHighlightOverlay> flexHighlightOverlay;
+};
+
 header: <WebCore/InspectorOverlay.h>
 [CustomHeader] struct WebCore::InspectorOverlayHighlight {
     WebCore::Color contentColor;
@@ -5694,6 +5715,8 @@ header: <WebCore/InspectorOverlay.h>
     Vector<WebCore::InspectorOverlayHighlight::GridHighlightOverlay> gridHighlightOverlays;
     Vector<WebCore::InspectorOverlayHighlight::FlexHighlightOverlay> flexHighlightOverlays;
     std::optional<WebCore::InspectorOverlayHighlight::RulerData> rulerData;
+    Vector<WebCore::InspectorOverlayHighlight::NodeInfo> nodeInfos;
+    bool showRulers;
 };
 
 #endif
@@ -7461,14 +7484,26 @@ header: <WebCore/PortalTransform.h>
 };
 
 header: <WebCore/PortalTransform.h>
+enum class WebCore::PortalHostedLayerKind : uint8_t {
+    Content,
+    Video,
+    Foreground,
+};
+
+header: <WebCore/PortalTransform.h>
 [CustomHeader] struct WebCore::PortalHostedLayer {
     WebCore::NodeIdentifier nodeID;
     WebCore::NodeIdentifier rootNodeID;
+    WebCore::PortalHostedLayerKind kind;
     WebCore::FloatRect quadRectInChildSpace;
     WebCore::FloatPoint childOriginInPortal;
     WebCore::FloatSize childSize;
     WebCore::TransformationMatrix transform;
     bool isOpaque;
+#if ENABLE(VIDEO)
+    Markable<WebCore::LayerHostingContextIdentifier> videoLayerHostingContextID;
+#endif
+    float cornerRadius;
 #if ENABLE(INTERACTION_REGIONS_IN_EVENT_REGION)
     Vector<WebCore::InteractionRegion> interactionRegions;
 #endif
@@ -7524,6 +7559,7 @@ struct WebCore::DocumentSecurityPolicy {
     std::optional<WebCore::AgentClusterIdentifier> agentClusterIdentifier;
     bool isSandboxedOrigin;
     bool isContentDispositionAttachmentSandboxed;
+    bool hasUpgradeInsecureRequests;
 };
 
 struct WebCore::MessageForTesting {

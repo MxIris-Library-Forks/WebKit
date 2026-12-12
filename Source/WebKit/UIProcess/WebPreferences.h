@@ -67,6 +67,7 @@ public:
 
     void addPage(WebPageProxy&);
     void removePage(WebPageProxy&);
+    bool hasPages() const { return !m_pages.isEmptyIgnoringNullReferences(); }
 
     const WebPreferencesStore& store() const LIFETIME_BOUND { return m_store; }
 
@@ -112,6 +113,7 @@ private:
     static WeakHashSet<WebPreferences>& allPreferences();
 
     void platformInitializeStore();
+    void resetAllInternalDebugFeaturesGenerated();
 
     void applyGlobalOverrides();
     void applyGlobalOverridesAndUpdate();

@@ -2529,16 +2529,19 @@ FloatPoint RenderLayer::perspectiveOrigin() const
     return Style::evaluate<FloatPoint>(style->perspectiveOrigin(), renderer().transformReferenceBoxRect(style).size(), style->usedZoomForLength());
 }
 
-static inline bool isContainerForPositioned(RenderLayer& layer, PositionType position, bool establishesTopLayer)
+static inline bool isContainerForPositioned(RenderLayer& layer, Style::PositionType position, bool establishesTopLayer)
 {
     if (establishesTopLayer)
         return layer.isRenderViewLayer();
 
     switch (position) {
-    case PositionType::Fixed:
+    case Style::PositionType::Fixed:
         return layer.renderer().canContainFixedPositionObjects();
 
-    case PositionType::Absolute:
+    case Style::PositionType::Absolute:
+#if ENABLE(SPATIAL_PORTAL)
+    case Style::PositionType::SpatialAbsolute:
+#endif
         return layer.renderer().canContainAbsolutelyPositionedObjects();
     
     default:
@@ -2564,7 +2567,7 @@ bool RenderLayer::ancestorLayerIsInContainingBlockChain(const RenderLayer& ances
     return false;
 }
 
-RenderLayer* RenderLayer::enclosingAncestorForPosition(PositionType position) const
+RenderLayer* RenderLayer::enclosingAncestorForPosition(Style::PositionType position) const
 {
     auto* curr = parent();
     while (curr && !isContainerForPositioned(*curr, position, establishesTopLayer()))
@@ -3094,14 +3097,14 @@ static inline const RenderLayer* accumulateOffsetTowardsAncestor(const RenderLay
     const auto& renderer = layer->renderer();
     auto position = renderer.style().position();
 
-    if (position == PositionType::Fixed && (!ancestorLayer || ancestorLayer == renderer.view().layer())) {
+    if (position == Style::PositionType::Fixed && (!ancestorLayer || ancestorLayer == renderer.view().layer())) {
         // If the fixed layer's container is the root, just add in the offset of the view. We can obtain this by calling
         // localToAbsolute() on the RenderView.
         location.moveBy(LayoutPoint(renderer.localToAbsolute({ }, MapCoordinatesMode::IsFixed)));
         return ancestorLayer;
     }
 
-    if (position == PositionType::Fixed) {
+    if (position == Style::PositionType::Fixed) {
         // For a fixed layers, we need to walk up to the root to see if there's a fixed position container
         // (e.g. a transformed layer). It's an error to call offsetFromAncestor() across a layer with a transform,
         // so we should always find the ancestor at or before we find the fixed position container, if
@@ -3112,7 +3115,7 @@ static inline const RenderLayer* accumulateOffsetTowardsAncestor(const RenderLay
             if (currLayer == ancestorLayer)
                 foundAncestor = true;
 
-            if (isContainerForPositioned(*currLayer, PositionType::Fixed, layer->establishesTopLayer())) {
+            if (isContainerForPositioned(*currLayer, Style::PositionType::Fixed, layer->establishesTopLayer())) {
                 fixedPositionContainerLayer = currLayer;
                 // A layer that has a transform-related property but not a
                 // transform still acts as a fixed-position container.
@@ -3134,7 +3137,7 @@ static inline const RenderLayer* accumulateOffsetTowardsAncestor(const RenderLay
     }
 
     RenderLayer* parentLayer;
-    if (position == PositionType::Absolute || position == PositionType::Fixed) {
+    if (isOutOfFlowPosition(position)) {
         // Do what enclosingAncestorForPosition() does, but check for ancestorLayer along the way.
         parentLayer = layer->parent();
         bool foundAncestorFirst = false;
@@ -5300,7 +5303,7 @@ RenderLayer::HitLayer RenderLayer::hitTestLayer(RenderLayer* rootLayer, RenderLa
 
     auto offsetFromRoot = offsetFromAncestor(rootLayer);
     // FIXME: We need to correctly hit test the clip-path when we have an inline box too.
-    if (CheckedPtr rendererBox = this->renderBox(); rendererBox && !Paint::BoxHitTester::hitTestClipPath(*rendererBox, hitTestLocation, toLayoutPoint(offsetFromRoot - toLayoutSize(rendererLocation()))))
+    if (CheckedPtr rendererBox = this->renderBox(); rendererBox && !Paint::BoxHitTester::hitTestClipPath(*rendererBox, hitTestLocation, toLayoutPoint(offsetFromRoot)))
         return { };
 
     // Collect the fragments. This will compute the clip rectangles for each layer fragment.
@@ -5851,12 +5854,12 @@ RefPtr<ClipRects> RenderLayer::parentClipRects(const ClipRectsContext& clipRects
     return containerLayer->updateClipRects(clipRectsContext);
 }
 
-NODELETE static inline ClipRect backgroundClipRectForPosition(const ClipRects& parentRects, PositionType position)
+NODELETE static inline ClipRect backgroundClipRectForPosition(const ClipRects& parentRects, Style::PositionType position)
 {
-    if (position == PositionType::Fixed)
+    if (position == Style::PositionType::Fixed)
         return parentRects.fixedClipRect();
 
-    if (position == PositionType::Absolute)
+    if (isAbsoluteOrSpatialAbsolute(position))
         return parentRects.posClipRect();
 
     return parentRects.overflowClipRect();

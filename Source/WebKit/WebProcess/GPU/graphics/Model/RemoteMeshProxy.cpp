@@ -25,6 +25,7 @@
 
 #include "config.h"
 #include "RemoteMeshProxy.h"
+#include <wtf/Borrow.h>
 
 #if ENABLE(GPU_PROCESS)
 
@@ -356,7 +357,7 @@ static std::pair<simd_float4, simd_float4> makeCenterAndExtents(simd_float4 minC
 std::pair<simd_float4, simd_float4> RemoteMeshProxy::mergedCenterAndExtents() const
 {
     ModelBounds merged;
-    for (auto& bounds : m_modelBounds.values()) {
+    for (auto& bounds : borrow(m_modelBounds).values()) {
         merged.minCorner = simd_min(merged.minCorner, bounds.minCorner);
         merged.maxCorner = simd_max(merged.maxCorner, bounds.maxCorner);
     }
@@ -369,11 +370,11 @@ std::pair<simd_float4, simd_float4> RemoteMeshProxy::mergedCenterAndExtents() co
 
 std::optional<std::pair<simd_float4, simd_float4>> RemoteMeshProxy::centerAndExtents(WebCore::NodeIdentifier nodeID) const
 {
-    auto it = m_modelBounds.find(nodeID);
-    if (it == m_modelBounds.end() || it->value.boundsAreEmpty())
+    auto bounds = m_modelBounds.getOptional(nodeID);
+    if (!bounds || bounds->boundsAreEmpty())
         return std::nullopt;
 
-    return makeCenterAndExtents(it->value.minCorner, it->value.maxCorner);
+    return makeCenterAndExtents(bounds->minCorner, bounds->maxCorner);
 }
 
 void RemoteMeshProxy::removeModel(WebCore::NodeIdentifier nodeID)
@@ -811,28 +812,44 @@ void RemoteMeshProxy::updatePortalChildQuads()
     Vector<std::pair<WebCore::NodeIdentifier, WebModel::Float4x4>> changedTransforms;
     HashMap<WebCore::NodeIdentifier, WebModel::Float4x4> transforms;
 
+    auto meshNodeIDForQuad = [&](const PortalChildQuad& quad) -> WebCore::NodeIdentifier {
+        if (quad.kind == WebCore::PortalHostedLayerKind::Content)
+            return quad.nodeID;
+        return m_portalQuadNodeIDs.ensure(PortalQuadKey { quad.nodeID, static_cast<uint8_t>(quad.kind) }, [] {
+            return WebCore::NodeIdentifier::generate();
+        }).iterator->value;
+    };
+
     for (auto& quad : m_portalChildQuads) {
         auto transform = portalChildQuadTransform(quad);
         if (!transform)
             continue;
 
-        auto textureID = portalChildQuadResourceID(quad.nodeID, PortalChildQuadResource::Texture);
-        sources.append(WebModel::PortalContentSource { quad.bufferSet, textureID, quad.isOpaque });
-        transforms.set(quad.nodeID, *transform);
+        auto meshNodeID = meshNodeIDForQuad(quad);
+        auto textureID = portalChildQuadResourceID(meshNodeID, PortalChildQuadResource::Texture);
+        sources.append(WebModel::PortalContentSource {
+            .bufferSet = quad.bufferSet,
+#if ENABLE(VIDEO)
+            .mediaPlayerIdentifier = quad.mediaPlayerIdentifier,
+#endif
+            .textureIdentifier = textureID,
+            .isOpaque = quad.isOpaque,
+        });
+        transforms.set(meshNodeID, *transform);
 
-        auto previous = m_sentPortalChildTransforms.find(quad.nodeID);
+        auto previous = m_sentPortalChildTransforms.find(meshNodeID);
         bool isNew = previous == m_sentPortalChildTransforms.end();
         if (isNew) {
             newMaterials.append(WebModel::UpdateMaterialDescriptor {
                 .materialGraph = WebModel::MaterialGraph { .graphName = portalChildQuadGraphName },
-                .identifier = portalChildQuadResourceID(quad.nodeID, PortalChildQuadResource::Material),
+                .identifier = portalChildQuadResourceID(meshNodeID, PortalChildQuadResource::Material),
                 .portalContentTextureIdentifier = textureID,
             });
-            newMeshes.append({ quad.nodeID, portalChildQuadMeshUpdate(quad.nodeID) });
+            newMeshes.append({ meshNodeID, portalChildQuadMeshUpdate(meshNodeID) });
         }
 
         if (isNew || !(previous->value == *transform))
-            changedTransforms.append({ quad.nodeID, *transform });
+            changedTransforms.append({ meshNodeID, *transform });
     }
 
     Vector<WebCore::NodeIdentifier> removedNodes;
@@ -849,6 +866,9 @@ void RemoteMeshProxy::updatePortalChildQuads()
         textureRemovals.append(portalChildQuadResourceID(nodeID, PortalChildQuadResource::Texture));
     }
 
+    m_portalQuadNodeIDs.removeIf([&](auto& entry) {
+        return !transforms.contains(entry.value);
+    });
     m_sentPortalChildTransforms = WTF::move(transforms);
 
     if (!newMaterials.isEmpty())
@@ -884,13 +904,23 @@ void RemoteMeshProxy::updateSelectedPortalContentTextures()
     Vector<WebModel::TypedResourceId> selectedTextures;
     if (m_selectedPortalChildRootNodeID) {
         auto selectedRoot = *m_selectedPortalChildRootNodeID;
+        auto meshNodeIDForQuad = [&](const PortalChildQuad& quad) -> std::optional<WebCore::NodeIdentifier> {
+            if (quad.kind == WebCore::PortalHostedLayerKind::Content)
+                return quad.nodeID;
+            auto it = m_portalQuadNodeIDs.find(PortalQuadKey { quad.nodeID, static_cast<uint8_t>(quad.kind) });
+            if (it == m_portalQuadNodeIDs.end())
+                return std::nullopt;
+            return it->value;
+        };
         for (auto& quad : m_portalChildQuads) {
-            if (quad.rootNodeID == selectedRoot && quad.nodeID == selectedRoot && m_sentPortalChildTransforms.contains(quad.nodeID))
-                selectedTextures.append(portalChildQuadResourceID(quad.nodeID, PortalChildQuadResource::Texture));
+            auto meshNodeID = meshNodeIDForQuad(quad);
+            if (meshNodeID && quad.rootNodeID == selectedRoot && quad.nodeID == selectedRoot && quad.kind == WebCore::PortalHostedLayerKind::Content && m_sentPortalChildTransforms.contains(*meshNodeID))
+                selectedTextures.append(portalChildQuadResourceID(*meshNodeID, PortalChildQuadResource::Texture));
         }
         for (auto& quad : m_portalChildQuads) {
-            if (quad.rootNodeID == selectedRoot && quad.nodeID != selectedRoot && m_sentPortalChildTransforms.contains(quad.nodeID))
-                selectedTextures.append(portalChildQuadResourceID(quad.nodeID, PortalChildQuadResource::Texture));
+            auto meshNodeID = meshNodeIDForQuad(quad);
+            if (meshNodeID && quad.rootNodeID == selectedRoot && !(quad.nodeID == selectedRoot && quad.kind == WebCore::PortalHostedLayerKind::Content) && m_sentPortalChildTransforms.contains(*meshNodeID))
+                selectedTextures.append(portalChildQuadResourceID(*meshNodeID, PortalChildQuadResource::Texture));
         }
     }
 

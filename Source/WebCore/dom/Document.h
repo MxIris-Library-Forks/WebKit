@@ -306,6 +306,10 @@ class ContentChangeObserver;
 class DOMTimerHoldingTank;
 #endif
 
+#if ENABLE(SPATIAL_PORTAL)
+class SpatialPortalController;
+#endif
+
 #if ENABLE(MODEL_ELEMENT_IMMERSIVE)
 class DocumentImmersive;
 #endif
@@ -773,9 +777,9 @@ public:
     ExtensionStyleSheets* extensionStyleSheetsIfExists() LIFETIME_BOUND { return m_extensionStyleSheets.get(); }
     inline ExtensionStyleSheets& extensionStyleSheets(); // Defined in DocumentInlines.h.
 
-    NODELETE const Style::CustomPropertyRegistry& customPropertyRegistry() const;
-    NODELETE const CSSCounterStyleRegistry& counterStyleRegistry() const;
-    NODELETE CSSCounterStyleRegistry& counterStyleRegistry();
+    NODELETE const Style::CustomPropertyRegistry& customPropertyRegistry() const LIFETIME_BOUND;
+    NODELETE const CSSCounterStyleRegistry& counterStyleRegistry() const LIFETIME_BOUND;
+    NODELETE CSSCounterStyleRegistry& counterStyleRegistry() LIFETIME_BOUND;
     // Returns true the first time a user script with this world, URL and source is recorded for this document.
     // The match patterns and page ID are not part of the identity, so a page-scoped copy and a wider copy of the same script count as one.
     bool recordInjectedUserScript(const DOMWrapperWorld&, const UserScript&);
@@ -1374,6 +1378,7 @@ public:
 
     WEBCORE_EXPORT Document* mainFrameDocument() const;
     bool isTopDocument() const { return mainFrameDocument() == this; }
+    NODELETE bool isTopLevelMediaDocument() const;
 
     RefPtr<Document> sameOriginTopLevelTraversable() const;
 
@@ -1453,6 +1458,11 @@ public:
 
     void registerForDocumentSuspensionCallbacks(Element&);
     void unregisterForDocumentSuspensionCallbacks(Element&);
+
+#if ENABLE(SPATIAL_PORTAL)
+    void registerSpatialPortalController(SpatialPortalController&);
+    void unregisterSpatialPortalController(SpatialPortalController&);
+#endif
 
     void documentWillBecomeInactive();
     void suspend(ReasonForSuspension);
@@ -2605,6 +2615,10 @@ private:
     HashMap<String, Ref<HTMLCanvasElement>> m_cssCanvasElements;
 
     WeakHashSet<Element, WeakPtrImplWithEventTargetData> m_documentSuspensionCallbackElements;
+
+#if ENABLE(SPATIAL_PORTAL)
+    WeakHashSet<SpatialPortalController> m_spatialPortalControllers;
+#endif
 
 #if ENABLE(VIDEO)
     WeakHashSet<HTMLMediaElement> m_mediaElements;

@@ -36,11 +36,11 @@
 namespace WTF {
 
 template<typename T> struct KeyValuePairKeyExtractor {
-    static const typename T::KeyType& extract(const T& p) { return p.key; }
+    static const typename T::KeyType& extract(const T& p LIFETIME_BOUND) { return p.key; }
 };
 
 template<typename KeyArg, typename MappedArg, typename HashArg, typename KeyTraitsArg, typename MappedTraitsArg, typename TableTraitsArg, typename Malloc>
-class HashMap final {
+class WTF_OWNER_TYPE HashMap final {
     WTF_DEPRECATED_MAKE_FAST_ALLOCATED(HashMap);
 private:
     using KeyTraits = KeyTraitsArg;

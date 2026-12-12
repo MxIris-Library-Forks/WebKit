@@ -451,7 +451,7 @@ imported/w3c/web-platform-tests/css/compositing/mix-blend-mode/mix-blend-mode-pa
 imported/w3c/web-platform-tests/css/css-grid/grid-model/grid-container-scrollbar-vertical-lr-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-grid/grid-model/grid-container-scrollbar-vertical-rl-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/clip/clip-rect-scroll.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-position/position-fixed-scroll-nested-fixed.html [ ImageOnlyFailure ]
+imported/w3c/web-platform-tests/css/css-position/position-fixed-scroll-nested-fixed-z-order.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-ui/outline-negative-offset-composited-scroll.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-transforms/transform3d-preserve3d-001.html [ ImageOnlyFailure ]
 
@@ -634,11 +634,7 @@ fast/scrolling/rtl-scrollbars-positioned-intersect-scrollbars.html [ Pass ]
 fast/scrolling/rtl-scrollbars-alternate-body-dir-attr-does-not-update-scrollbar-placement-2.html [ Pass ]
 fast/scrolling/rtl-scrollbars-animation-property.html [ Pass ]
 
-webkit.org/b/307300 [ Debug arm64 ] http/tests/inspector/network/fetch-response-body-304.html [ Pass Timeout ]
 webkit.org/b/307300 [ Debug arm64 ] http/tests/inspector/network/har/har-basic.html [ Pass Timeout ]
-webkit.org/b/307300 [ Debug arm64 ] http/tests/inspector/network/har/har-page-aggressive-gc.html [ Pass Timeout ]
-
-webkit.org/b/167607 [ Debug ] http/tests/inspector/worker/blob-script-with-cross-domain-imported-scripts.html [ Pass Timeout ]
 
 webkit.org/b/160042 accessibility/mac/value-change/value-change-user-info-contenteditable.html [ Pass Failure ]
 
@@ -1232,9 +1228,6 @@ webkit.org/b/325612 [ x86_64 ] http/wpt/webcodecs/webgl-texImage2D-videoFrame-I4
 
 # Corner-shape box-shadow exceeds its fuzzy pixel count on Intel Mac Pro.
 webkit.org/b/332403 [ x86_64 ] compositing/corner-shape-box-shadow-composited.html [ ImageOnlyFailure ]
-
-# Takes about 30 seconds on Intel Macs.
-webkit.org/b/332404 [ x86_64 ] http/wpt/webcodecs/configure-encoder-big-frame-size.html [ Slow ]
 
 # VideoEncoder.isConfigSupported() accepts HEVC configurations that then fail to encode on Intel Macs.
 webkit.org/b/334622 [ x86_64 ] http/wpt/webcodecs/videoEncoder-high-bit-depth.html [ Failure ]
@@ -2237,7 +2230,6 @@ webkit.org/b/303507 [ Sonoma+ Debug ] inspector/audit/basic-error.html [ Timeout
 webkit.org/b/303507 [ Sonoma+ Debug ] inspector/canvas/console-record-offscreen-webgl.html [ Timeout ]
 webkit.org/b/303507 [ Sonoma+ Debug ] inspector/dom/customElementState.html [ Timeout ]
 webkit.org/b/303507 [ Sonoma+ Debug ] inspector/injected-script/observable.html [ Timeout ]
-webkit.org/b/303507 [ Sonoma+ Debug ] inspector/network/intercept-aborted-request.html [ Timeout ]
 webkit.org/b/303507 [ Sonoma+ Debug ] inspector/page/filter-cookies-for-domain.html [ Timeout ]
 
 webkit.org/b/304427 fast/html/HTMLPluginElement-renderer-destroyed-crash.html [ Skip ]
@@ -2755,7 +2747,6 @@ webkit.org/b/324109 [ Tahoe+ Debug ] imported/w3c/web-platform-tests/css/filter-
 
 webkit.org/b/327445 [ Debug arm64 ] imported/w3c/web-platform-tests/content-security-policy/frame-ancestors/frame-ancestors-path-ignored.window.html [ Pass Failure ]
 
-webkit.org/b/319930 [ Release ] media/video-webkit-playsinline.html [ Pass Timeout ]
 webkit.org/b/328134 [ Release ] accessibility/isolated-tree/datetime/time-input-meridiem.html [ Failure ]
 
 webkit.org/b/328278 [ x86_64 ] imported/w3c/web-platform-tests/css/css-images/cross-fade-target-alpha.html [ ImageOnlyFailure ]
@@ -2769,6 +2760,9 @@ webkit.org/b/329900 [ Sequoia+ Debug arm64 ] http/tests/site-isolation/inspector
 
 webkit.org/b/334724 [ Asan ] http/tests/site-isolation/inspector/debugger/pause-holds-cross-process-frames-while-another-frame-is-paused.html [ Slow ]
 webkit.org/b/334724 [ Asan ] http/tests/site-isolation/inspector/debugger/pause-holds-late-joiner-new-process-frame.html [ Slow ]
+webkit.org/b/335285 [ Asan ] http/tests/site-isolation/inspector/page/archive-cross-origin-iframe.html [ Slow ]
+webkit.org/b/335286 [ Asan ] http/tests/site-isolation/inspector/network/reload-with-iframes-single-rows.html [ Slow ]
+webkit.org/b/335286 [ Debug ] http/tests/site-isolation/inspector/network/reload-with-iframes-single-rows.html [ Slow ]
 
 webkit.org/b/329901 [ Sequoia+ Debug arm64 ] http/tests/security/xss-DENIED-xsl-document-securityOrigin.xml [ Pass Failure Timeout ]
 
@@ -2779,3 +2773,46 @@ webkit.org/b/331277 [ Sequoia+ arm64 ] fast/forms/datetimelocal/datetimelocal-ed
 webkit.org/b/298476 [ GoldenGate Debug arm64 ] http/tests/canvas/color-fonts/ctm-sbix-2.html [ Pass Crash ]
 
 webkit.org/b/335185 http/tests/site-isolation/inspector/network/cross-origin-iframe-load-resource.html [ Pass Failure ]
+
+# webkit.org/b/335693 [macOS Debug] ASSERTION FAILED: m_verticalScrollerImpDelegate in ScrollbarsControllerMac::willRemoveVerticalScrollbar when destroying a CachedPage
+[ Debug ] fast/history/page-cache-suspended-audiocontext.html [ Pass Crash ]
+[ Debug ] fast/history/multiple-classes-visited.html [ Pass Crash ]
+
+# Site Isolation enabled by default (webkit.org/b/335051)
+webkit.org/b/335546 imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-popup-navigated-by-non-opener.window.html?cross-site&1-4 [ Skip ]
+webkit.org/b/335546 imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-popup-navigated-by-non-opener.window.html?cross-site&5-last [ Skip ]
+webkit.org/b/335547 [ Debug ] imported/w3c/web-platform-tests/FileAPI/url/sandboxed-iframe.html [ Pass Failure ]
+webkit.org/b/335549 inspector/runtime/execution-context-in-frame-with-failed-load.html [ Failure ]
+webkit.org/b/335549 inspector/runtime/executionContextDestroyed-isolated-world.html [ Failure ]
+webkit.org/b/335550 inspector/heap/gc.html [ Pass Failure ]
+webkit.org/b/335551 inspector/model/source-map-range-mappings.html [ Pass Failure Timeout ]
+webkit.org/b/335551 inspector/debugger/setShouldBlackboxURL-source-map-inner.html [ Pass Timeout ]
+webkit.org/b/335552 imported/w3c/web-platform-tests/html/user-activation/traverse-keeps-own-activation.https.html?store [ Failure ]
+webkit.org/b/335553 imported/w3c/web-platform-tests/html/user-activation/propagation-crossorigin.sub.html [ Pass Failure ]
+webkit.org/b/335554 [ Debug ] http/tests/ipc/provisional-page-forged-provisional-url-message-check.html [ Failure ]
+webkit.org/b/335555 [ Debug ] imported/w3c/web-platform-tests/import-maps/bare-specifiers.sub.html [ Pass Failure ]
+webkit.org/b/335555 [ Debug ] imported/w3c/web-platform-tests/import-maps/data-url-specifiers.sub.html [ Pass Failure ]
+webkit.org/b/332348 imported/w3c/web-platform-tests/html/user-activation/traverse-after-crossorigin-redirect.https.html?no-store [ Failure ]
+webkit.org/b/332348 imported/w3c/web-platform-tests/html/user-activation/traverse-after-crossorigin-redirect.https.html?store [ Failure ]
+webkit.org/b/334578 http/tests/inspector/target/redirect-chain-for-cross-site-redirect.html [ Failure ]
+webkit.org/b/334578 http/tests/inspector/target/redirect-chain-for-cross-site-redirect-with-two-process-swaps.html [ Failure ]
+webkit.org/b/330882 http/tests/inspector/network/fetch-network-data.html [ Failure ]
+webkit.org/b/330882 http/tests/inspector/network/har/har-page.html [ Failure ]
+webkit.org/b/330882 http/tests/inspector/network/har/har-page-aggressive-gc.html [ Failure Timeout ]
+webkit.org/b/327495 http/tests/websocket/tests/hybi/inspector/before-load.html [ Failure ]
+webkit.org/b/327495 http/tests/websocket/tests/hybi/inspector/set-extra-http-headers.html [ Failure ]
+webkit.org/b/327495 webkit.org/b/332480 http/tests/websocket/tests/hybi/inspector/resolveWebSocket.html [ Failure ]
+webkit.org/b/308894 inspector/network/interceptContinue.html [ Failure ]
+webkit.org/b/308894 inspector/network/intercept-aborted-request.html [ Timeout ]
+webkit.org/b/334577 http/tests/inspector/network/clear-non-buffered-resource-data-on-navigate.html [ Failure ]
+webkit.org/b/334580 http/tests/inspector/network/fetch-response-body-304.html [ Failure Timeout ]
+webkit.org/b/312828 http/tests/inspector/network/resource-mime-type.html [ Failure Timeout ]
+webkit.org/b/330867 http/tests/inspector/network/set-extra-http-headers.html [ Failure ]
+webkit.org/b/320122 inspector/network/clear-resource-data-on-navigate.html [ Timeout ]
+webkit.org/b/330883 http/tests/inspector/worker/blob-script-with-cross-domain-imported-scripts.html [ Failure Timeout ]
+webkit.org/b/335528 inspector/css/setEmulatedMediaForPrintStyles.html [ Failure ]
+
+webkit.org/b/335732 [ Debug ] webaudio/audioworklet-exception-handling.html [ Pass Crash Timeout ]
+webkit.org/b/335732 [ Debug ] webaudio/audioworklet-addmodule-document-stop-crash.html [ Pass Crash ]
+webkit.org/b/335732 [ Debug ] webaudio/crashtest/audioworklet-register-processor-after-gc-crash.html [ Pass Crash Timeout ]
+webkit.org/b/335732 [ Debug ] imported/w3c/web-platform-tests/webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-unconnected-outputs.https.window.html [ Pass Crash Failure ]

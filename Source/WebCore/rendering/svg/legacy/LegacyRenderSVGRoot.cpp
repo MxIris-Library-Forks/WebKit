@@ -395,19 +395,6 @@ void LegacyRenderSVGRoot::willBeRemovedFromTree()
     RenderReplaced::willBeRemovedFromTree();
 }
 
-void LegacyRenderSVGRoot::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
-{
-    if (diff == Style::DifferenceResult::Layout)
-        invalidateCachedBoundaries();
-
-    // Box decorations may have appeared/disappeared - recompute status.
-    if (diff == Style::DifferenceResult::Repaint)
-        m_hasBoxDecorations = hasVisibleBoxDecorationStyle();
-
-    RenderReplaced::styleDidChange(diff, oldStyle);
-    SVGResourcesCache::clientStyleChanged(*this, diff, oldStyle, protect(style()));
-}
-
 // RenderBox methods will expect coordinates w/o any transforms in coordinates
 // relative to our borderBox origin. This method gives us exactly that.
 void LegacyRenderSVGRoot::buildLocalToBorderBoxTransform()
@@ -596,7 +583,7 @@ bool LegacyRenderSVGRoot::nodeAtPoint(const HitTestRequest& request, HitTestResu
         // to be able to detect hits on the background of a <div> element. If we'd return true here in the 'Foreground' phase, we are not able
         // to detect these hits anymore.
         LayoutRect boundsRect(accumulatedOffset + location(), borderBoxSize());
-        if (locationInContainer.intersects(boundsRect) && Paint::BoxHitTester::hitTestBorderContour(*this, locationInContainer, accumulatedOffset)) {
+        if (locationInContainer.intersects(boundsRect) && Paint::BoxHitTester::hitTestBorderContour(*this, locationInContainer, boundsRect.location())) {
             updateHitTestResult(result, pointInBorderBox);
             if (result.addNodeToListBasedTestResult(protect(nodeForHitTest()).get(), request, locationInContainer, boundsRect) == HitTestProgress::Stop)
                 return true;

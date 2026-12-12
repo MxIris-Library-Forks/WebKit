@@ -10468,6 +10468,12 @@
                 {
                     "value": "-webkit-sticky",
                     "status": "deprecated"
+                },
+                {
+                    "value": "spatial-absolute",
+                    "status": "in development",
+                    "settings-flag": "propertySettings.spatialPortalEnabled",
+                    "enable-if": "ENABLE_SPATIAL_PORTAL"
                 }
             ],
             "codegen-properties": {
@@ -10476,7 +10482,7 @@
                         "path": ["m_nonInheritedFlags"],
                         "container": "struct",
                         "kind": "enum",
-                        "type": "PositionType"
+                        "type": "Style::PositionType"
                     }
                 },
                 "parser": "<<values>>"

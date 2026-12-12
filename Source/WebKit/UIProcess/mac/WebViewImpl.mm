@@ -95,6 +95,7 @@
 #import "WebEventFactory.h"
 #import "WebFrameProxy.h"
 #import "WebInspectorUIProxy.h"
+#import "WebPageInspectorController.h"
 #import "WebPageMessages.h"
 #import "WebPageProxy.h"
 #import "WebProcessPool.h"
@@ -128,10 +129,13 @@
 #import <WebCore/FontAttributeChanges.h>
 #import <WebCore/FontAttributes.h>
 #import <WebCore/FrameIdentifier.h>
+#import <WebCore/GraphicsContextCG.h>
+#import <WebCore/IOSurface.h>
 #import <WebCore/ImageAdapter.h>
 #import <WebCore/LegacyNSPasteboardTypes.h>
 #import <WebCore/LoaderNSURLExtras.h>
 #import <WebCore/LocalizedStrings.h>
+#import <WebCore/NativeImage.h>
 #import <WebCore/NodeHTMLConverter.h>
 #import <WebCore/NowPlayingInfo.h>
 #import <WebCore/Pasteboard.h>
@@ -687,6 +691,105 @@ static void* keyValueObservingContext = &keyValueObservingContext;
 - (BOOL)isFlipped
 {
     return YES;
+}
+
+@end
+
+@interface WKInspectorFrameHighlightView : NSView
+- (instancetype)initWithFrame:(NSRect)frame page:(WebKit::WebPageProxy&)page;
+- (void)pageGeometryMayHaveChanged;
+@end
+
+@implementation WKInspectorFrameHighlightView {
+    WeakPtr<WebKit::WebPageProxy> _page;
+    std::unique_ptr<WebCore::IOSurface> _surface;
+    std::unique_ptr<WebCore::IOSurface> _spareSurface;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame page:(WebKit::WebPageProxy&)page
+{
+    if (!(self = [super initWithFrame:frame]))
+        return nil;
+
+    _page = page;
+    [self setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+    [self setLayerContentsRedrawPolicy:NSViewLayerContentsRedrawDuringViewResize];
+    return self;
+}
+
+- (BOOL)isFlipped
+{
+    return YES;
+}
+
+- (NSView *)hitTest:(NSPoint)point
+{
+    return nil;
+}
+
+- (BOOL)isAccessibilityElement
+{
+    return NO;
+}
+
+- (BOOL)wantsUpdateLayer
+{
+    return YES;
+}
+
+// Drawn into an IOSurface through its CG context, as web content draws its layers, because the context of
+// drawRect: antialiases the thin dashed lines of grid and flex gaps differently from the page highlight.
+// The surface shown last is kept as a spare and reused once the layer no longer uses it, so a redraw does
+// not allocate a view-sized surface.
+- (void)updateLayer
+{
+    RefPtr page { _page };
+    RetainPtr window { [self window] };
+    if (!page || !window)
+        return;
+
+    auto scale { [window backingScaleFactor] };
+    RetainPtr colorSpace { [window colorSpace] ?: [NSColorSpace sRGBColorSpace] };
+    auto size { WebCore::expandedIntSize(WebCore::FloatSize { [self bounds].size }.scaled(scale)) };
+    auto surface { std::exchange(_spareSurface, nullptr) };
+    if (!surface || surface->size() != size || surface->isInUse())
+        surface = WebCore::IOSurface::create(nullptr, size, WebCore::ColorSpace { [colorSpace CGColorSpace] }, WebCore::IOSurface::Name::LayerBacking);
+    if (!surface)
+        return;
+
+    auto& inspectorController { page->inspectorController() };
+    auto pageGeometry { inspectorController.frameHighlightPageGeometry() };
+    inspectorController.setDrawnFrameHighlightPageGeometry(pageGeometry);
+
+    RetainPtr cgContext { surface->createPlatformContext() };
+    {
+        WebCore::GraphicsContextCG context { cgContext.get() };
+        context.clearRect({ { }, surface->size() });
+        context.translate(0, surface->size().height());
+        context.scale({ static_cast<float>(scale), static_cast<float>(-scale) });
+        context.clip({ { }, pageGeometry.viewportSize });
+
+        WebCore::InspectorOverlay::drawFrameHighlights(context, inspectorController.frameHighlightsForDrawing(), pageGeometry);
+    }
+    CGContextFlush(cgContext.get());
+
+    [[self layer] setContentsScale:scale];
+    [[self layer] setContents:protect(surface->asLayerContents()).get()];
+    _spareSurface = std::exchange(_surface, WTF::move(surface));
+}
+
+- (void)viewDidChangeBackingProperties
+{
+    [super viewDidChangeBackingProperties];
+    _spareSurface = nullptr;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)pageGeometryMayHaveChanged
+{
+    RefPtr page { _page };
+    if (page && page->inspectorController().frameHighlightPageGeometry() != page->inspectorController().drawnFrameHighlightPageGeometry())
+        [self setNeedsDisplay:YES];
 }
 
 @end
@@ -1930,6 +2033,27 @@ void WebViewImpl::removePDFHUD(PDFPluginIdentifier identifier)
 {
     if (RetainPtr hud = _pdfHUDViews.take(identifier))
         [hud removeFromSuperview];
+}
+
+void WebViewImpl::frameInspectorHighlightsDidChange()
+{
+    if (m_page->inspectorController().frameHighlights().isEmpty()) {
+        m_page->inspectorController().setDrawnFrameHighlightPageGeometry(std::nullopt);
+        [std::exchange(m_inspectorFrameHighlightView, nil) removeFromSuperview];
+        return;
+    }
+
+    if (!m_inspectorFrameHighlightView) {
+        m_inspectorFrameHighlightView = adoptNS([[WKInspectorFrameHighlightView alloc] initWithFrame:[m_view.get() bounds] page:m_page.get()]);
+        [m_view.get() addSubview:m_inspectorFrameHighlightView.get() positioned:NSWindowAbove relativeTo:m_layerHostingView.get()];
+    }
+
+    [m_inspectorFrameHighlightView setNeedsDisplay:YES];
+}
+
+void WebViewImpl::frameInspectorHighlightPageGeometryMayHaveChanged()
+{
+    [m_inspectorFrameHighlightView pageGeometryMayHaveChanged];
 }
 
 void WebViewImpl::removeAllPDFHUDs()
@@ -3261,6 +3385,13 @@ void WebViewImpl::centerSelectionInVisibleArea()
 void WebViewImpl::selectionDidChange()
 {
     Ref page = m_page.get();
+
+#if HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
+    if (page->editorState().triggeredBySelectionGeometryChange) {
+        [m_textSelectionController selectionDidChange];
+        return;
+    }
+#endif
 
     updateFontManagerIfNeeded();
     if (!m_isHandlingAcceptedCandidate)
@@ -5080,6 +5211,94 @@ void WebViewImpl::startWindowDrag()
     [protect(window()) performWindowDragWithEvent:m_lastMouseDownEvent.get()];
 }
 
+#if HAVE(APPKIT_DRAG_LIFT_PLATTER)
+
+struct LiftedDragImage {
+    RetainPtr<NSImage> image;
+    NSRect frame;
+};
+
+static std::optional<LiftedDragImage> liftedDragImage(const WebCore::TextIndicator& textIndicator, NSView *view)
+{
+    RefPtr contentImage = textIndicator.contentImage();
+    if (!contentImage)
+        return std::nullopt;
+
+    // The rects come from the web process, so a platter that couldn't be on screen isn't drawn.
+    auto textBoundingRect = textIndicator.textBoundingRectInRootViewCoordinates();
+    NSRect bounds = [view bounds];
+    if (!NSContainsRect(NSInsetRect(bounds, -NSWidth(bounds), -NSHeight(bounds)), textBoundingRect))
+        return std::nullopt;
+
+    WebCore::FloatRect textBoundsInBoundingRectCoordinates { { }, textBoundingRect.size() };
+    Vector<WebCore::FloatRect> textRects;
+    for (auto rect : textIndicator.textRectsInBoundingRectCoordinates()) {
+        if (rect.isEmpty() || !textBoundsInBoundingRectCoordinates.contains(rect))
+            return std::nullopt;
+        rect.moveBy(textBoundingRect.location());
+        textRects.append(rect);
+    }
+
+    // The platter is shaped from one rect per line, as NSTextView's is, but the indicator has one per text box.
+    std::ranges::sort(textRects, { }, [](const auto& rect) {
+        return rect.y();
+    });
+    Vector<WebCore::FloatRect> lineRects;
+    for (auto& rect : textRects) {
+        // Boxes on one line overlap by at least half the shorter one, even in different fonts.
+        if (!lineRects.isEmpty()) {
+            auto& lineRect = lineRects.last();
+            if (std::min(lineRect.maxY(), rect.maxY()) - rect.y() >= std::min(lineRect.height(), rect.height()) / 2) {
+                lineRect.unite(rect);
+                continue;
+            }
+        }
+        lineRects.append(rect);
+    }
+
+    RetainPtr lineRectValues = createNSArray(lineRects, [](const auto& rect) {
+        return [NSValue valueWithRect:rect];
+    });
+    RetainPtr platterPath = [NSTextSelectionManager _liftBackgroundPathForRects:lineRectValues.get() inView:view];
+    // -bounds raises on an empty path.
+    if ([platterPath isEmpty])
+        return std::nullopt;
+
+    // The path's bounds are aligned to the view's backing, so they can frame the image without resampling it.
+    NSRect platterFrame = [platterPath bounds];
+    RetainPtr toPlatter = [NSAffineTransform transform];
+    [toPlatter translateXBy:-NSMinX(platterFrame) yBy:-NSMinY(platterFrame)];
+    [platterPath transformUsingAffineTransform:toPlatter.get()];
+
+    auto backgroundColor = textIndicator.estimatedBackgroundColor();
+    RetainPtr platterColor = backgroundColor.isVisible() ? cocoaColor(backgroundColor) : nullptr;
+    // A page background that isn't opaque is drawn over NSTextView's fallback color, as the page is over the window.
+    bool fillsTextBackground = !backgroundColor.isOpaque();
+    RetainPtr textImage = adoptNS([[NSImage alloc] initWithCGImage:contentImage->platformImage().get() size:textBoundingRect.size()]);
+    NSRect textFrame = NSOffsetRect(textBoundingRect, -NSMinX(platterFrame), -NSMinY(platterFrame));
+
+    // The image may be drawn after the view's appearance changes, and the fallback color is dynamic.
+    RetainPtr appearance = [view effectiveAppearance];
+    RetainPtr image = [NSImage imageWithSize:platterFrame.size flipped:YES drawingHandler:makeBlockPtr([appearance, platterPath, platterColor, fillsTextBackground, textImage, textFrame](NSRect) {
+        [appearance performAsCurrentDrawingAppearance:^{
+            if (fillsTextBackground) {
+                [NSColor.textBackgroundColor setFill];
+                [platterPath fill];
+            }
+            if (platterColor) {
+                [platterColor setFill];
+                [platterPath fill];
+            }
+            [textImage drawInRect:textFrame fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        }];
+        return YES;
+    }).get()];
+
+    return LiftedDragImage { WTF::move(image), platterFrame };
+}
+
+#endif // HAVE(APPKIT_DRAG_LIFT_PLATTER)
+
 void WebViewImpl::startDrag(const WebCore::DragItem& item, ShareableBitmap::Handle&& dragImageHandle, const std::optional<WebCore::FrameIdentifier>& frameID)
 {
     auto dragImageAsBitmap = ShareableBitmap::create(WTF::move(dragImageHandle));
@@ -5120,6 +5339,15 @@ void WebViewImpl::startDrag(const WebCore::DragItem& item, ShareableBitmap::Hand
         cancelDrag();
         return;
     }
+
+#if HAVE(APPKIT_DRAG_LIFT_PLATTER)
+    if (RefPtr textIndicator = item.textIndicator; textIndicator && [gestureController activeDragGestureRecognizer]) {
+        if (auto liftedImage = liftedDragImage(*textIndicator, protector.get())) {
+            dragNSImage = WTF::move(liftedImage->image);
+            draggingFrame = liftedImage->frame;
+        }
+    }
+#endif
 
     auto startDraggingSessionWithItems = makeBlockPtr([weakThis = WeakPtr { *this }, promisedAttachmentInfo = item.promisedAttachmentInfo, dragNSImage, draggingFrame, isImageDrag, canUseFilePromiseForImageDrag, pasteboard, lastMouseDownEvent = m_lastMouseDownEvent, frameID](NSArray<NSDraggingItem *> *adjustedItems) {
         BEGIN_BLOCK_OBJC_EXCEPTIONS

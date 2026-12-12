@@ -577,6 +577,26 @@ class TestCheckStyle(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_outcome(result=FAILURE, state_string='check-webkit-style (failure)')
         return self.run_step()
 
+    @defer.inlineCallbacks
+    def test_warnings(self):
+        self.setup_step(CheckStyle())
+        self.setProperty('try-codebase', 'internal')
+        self.setProperty('platform', 'mac')
+        self.setProperty('configuration', 'debug')
+
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        command=['python3', 'Tools/Scripts/check-webkit-style'],
+                        )
+            .log('stdio', stdout='WARNING: File exempt from style guide. Skipping: "Source/ThirdParty/foo.c"\nTotal errors found: 0 in 1 files\n')
+            .exit(0),
+        )
+        self.expect_outcome(result=WARNINGS, state_string='check-webkit-style (warnings)')
+        self.expect_property('warnings-count', 1)
+        yield self.run_step()
+        self.assertIn('warnings (1)', self.get_nth_step(0).logs)
+
     def test_failures_with_style_issues(self):
         self.setup_step(CheckStyle())
         self.setProperty('try-codebase', 'internal')
@@ -633,6 +653,46 @@ Total errors found: 8 in 48 files''')
         )
         self.expect_outcome(result=FAILURE, state_string='check-webkit-style (failure)')
         return self.run_step()
+
+    @defer.inlineCallbacks
+    def test_failures_with_style_issues_no_stdio_log(self):
+        self.setup_step(CheckStyle())
+        self.setProperty('platform', 'mac')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('sensitive', True)
+
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        command=['python3', 'Tools/Scripts/check-webkit-style'],
+                        )
+            .update('stderr', 'ERROR: Source/WebCore/layout/FloatingContext.cpp:36:  Code inside a namespace should not be indented.  [whitespace/indent] [4]\n')
+            .update('stderr', 'ERROR: Source/WebCore/layout/LayoutContext.cpp:60:  Tab found; better to use spaces  [whitespace/tab] [1]\n')
+            .update('stdout', 'Total errors found: 2 in 5 files\n')
+            .exit(1),
+        )
+        self.expect_outcome(result=FAILURE, state_string='2 style errors')
+        yield self.run_step()
+        self.assertNotIn('stdio', self.get_nth_step(0).logs)
+
+    @defer.inlineCallbacks
+    def test_no_style_issues_no_stdio_log(self):
+        self.setup_step(CheckStyle())
+        self.setProperty('platform', 'mac')
+        self.setProperty('configuration', 'debug')
+        self.setProperty('sensitive', True)
+
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        command=['python3', 'Tools/Scripts/check-webkit-style'],
+                        )
+            .update('stdout', 'Total errors found: 0 in 6 files\n')
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='check-webkit-style')
+        yield self.run_step()
+        self.assertNotIn('stdio', self.get_nth_step(0).logs)
 
 
 class TestRunBindingsTests(BuildStepMixinAdditions, unittest.TestCase):
@@ -14108,6 +14168,29 @@ class TestInstallHooks(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_outcome(result=SUCCESS, state_string='Installed hooks to checkout')
         return self.run_step()
 
+    def test_experiments_remote(self):
+        self.setup_step(InstallHooks())
+        self.setProperty('github.head.repo.full_name', 'JonWBedard/WebKit-experiments')
+        self.setProperty('project', 'WebKit/WebKit-experiments')
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        timeout=30,
+                        log_environ=False,
+                        command=['git', 'config', 'include.path', '../metadata/git_config_extension'])
+            .log('stdio', stdout='Unexpected failure').exit(0),
+            ExpectShell(workdir='wkdir',
+                        timeout=30,
+                        log_environ=False,
+                        command=[
+                            'python3', 'Tools/Scripts/git-webkit',
+                            'install-hooks', 'pre-push', '--mode', 'no-radar',
+                            '--level', 'github.com:JonWBedard/WebKit-experiments=1',
+                        ])
+            .log('stdio', stdout='Unexpected failure').exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='Installed hooks to checkout')
+        return self.run_step()
+
     def test_failure(self):
         self.setup_step(InstallHooks())
         self.setProperty('github.head.repo.full_name', 'JonWBedard/WebKit')
@@ -14639,6 +14722,40 @@ class TestValidateChangeContent(BuildStepMixinAdditions, unittest.TestCase):
         expected_files = ', '.join(f'F{index}.cpp' for index in range(10))
         self.expect_outcome(result=FAILURE, state_string=f'Found git conflict markers in {expected_files} (and 2 more)')
         return self.run_step()
+
+    @defer.inlineCallbacks
+    def test_no_markers_no_stdio_log(self):
+        self.configure_pull_request(ValidateChangeContent())
+        self.setProperty('sensitive', True)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        command=['git', '-c', 'color.ui=false', 'diff', 'remotes/origin/main...HEAD'],
+                        )
+            .update('stdout', DIFF_NO_MARKERS)
+            .exit(0),
+        )
+        self.expect_outcome(result=SUCCESS, state_string='No conflict markers found')
+        yield self.run_step()
+        self.assertNotIn('stdio', self.get_nth_step(0).logs)
+
+    @defer.inlineCallbacks
+    def test_conflict_markers_found_no_stdio_log(self):
+        self.configure_pull_request(ValidateChangeContent())
+        self.setProperty('sensitive', True)
+        self.expectRemoteCommands(
+            ExpectShell(workdir='wkdir',
+                        log_environ=False,
+                        command=['git', '-c', 'color.ui=false', 'diff', 'remotes/origin/main...HEAD'],
+                        )
+            .update('stdout', DIFF_WITH_MARKERS)
+            .exit(0),
+        )
+        self.expect_outcome(result=FAILURE, state_string='Found git conflict markers in foo.cpp')
+        yield self.run_step()
+        stdio = self.get_nth_step(0).logs['stdio'].stdout
+        self.assertIn('Source/WebCore/foo.cpp:12', stdio)
+        self.assertNotIn('int y', stdio)
 
     def test_uses_base_ref_and_remote_properties(self):
         self.setup_step(ValidateChangeContent())
@@ -15699,7 +15816,7 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_outcome(result=FAILURE, state_string='Failed to canonicalize commit')
         return self.run_step()
 
-    def test_failure_rebase_conflict(self):
+    def run_rebase_conflict(self, stdio_log=True):
         self.setup_step(Canonicalize())
         self.setProperty('github.number', '1234')
         self.setProperty('github.base.ref', 'main')
@@ -15707,6 +15824,8 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
         self.setProperty('owners', ['webkit-commit-queue'])
         self.setProperty('remote', 'origin')
         self.setProperty('build_summary', 'Ignored pre-existing failure: test.html')
+        if not stdio_log:
+            self.setProperty('sensitive', True)
 
         self.expectRemoteCommands(
             ExpectShell(
@@ -15729,12 +15848,22 @@ class TestCanonicalize(BuildStepMixinAdditions, unittest.TestCase):
                 log_environ=False,
                 env=self.ENV,
                 command=['git', 'pull', 'origin', 'main', '--rebase'],
-            ).exit(1)
-            .log('stdio', stdout='CONFLICT (content): Merge conflict in Source/WebCore/platform/ScrollingEffectsController.h\n'),
+            ).update('stdout', 'CONFLICT (content): Merge conflict in Source/WebCore/platform/ScrollingEffectsController.h\n')
+            .exit(1),
         )
         self.expect_outcome(result=FAILURE, state_string='Failed to canonicalize commit')
         self.expect_property('build_summary', '')
         return self.run_step()
+
+    @defer.inlineCallbacks
+    def test_failure_rebase_conflict(self):
+        yield self.run_rebase_conflict()
+        self.assertIn('stdio', self.get_nth_step(0).logs)
+
+    @defer.inlineCallbacks
+    def test_no_stdio_log(self):
+        yield self.run_rebase_conflict(stdio_log=False)
+        self.assertNotIn('stdio', self.get_nth_step(0).logs)
 
     def test_failure_changes_already_landed(self):
         self.setup_step(Canonicalize())

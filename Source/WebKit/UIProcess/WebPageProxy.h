@@ -979,6 +979,11 @@ public:
     void frameDidPauseForDebugger(IPC::Connection&, WebCore::FrameIdentifier);
     void frameDidContinueForDebugger(IPC::Connection&, WebCore::FrameIdentifier);
     void debuggerDidPause(IPC::Connection&);
+#if PLATFORM(MAC)
+    void showFrameInspectorHighlight(IPC::Connection&, WebCore::FrameIdentifier, WebCore::InspectorOverlayHighlight&&);
+    void hideFrameInspectorHighlight(IPC::Connection&, WebCore::FrameIdentifier);
+    RetainPtr<NSDictionary> frameInspectorHighlightsForTesting() const;
+#endif
 
     void getAllFrames(CompletionHandler<void(std::optional<FrameTreeNodeData>&&)>&&);
     void getAllFrameTreesForSiteIsolationTesting(CompletionHandler<void(Vector<FrameTreeNodeData>&&)>&&);
@@ -1357,6 +1362,10 @@ public:
     void selectTextWithGranularityAtPoint(std::optional<WebCore::FrameIdentifier>, WebCore::IntPoint, WebCore::TextGranularity, bool isInteractingWithFocusedElement, CompletionHandler<void(bool preventedByPage)>&&);
     void updateSelectionWithTouches(WebCore::IntPoint, SelectionTouch, bool baseIsStart, CompletionHandler<void(const WebCore::IntPoint&, SelectionTouch, OptionSet<SelectionFlags>)>&&);
     void updateSelectionWithTouch(WebCore::IntPoint, SelectionTouch, bool baseIsStart, CompletionHandler<void(bool selectionFlipped)>&&);
+#endif
+
+#if PLATFORM(MAC)
+    void setWantsSelectionGeometryUpdates(bool);
 #endif
 
 #if ENABLE(UI_SIDE_COMPOSITING)
@@ -1786,6 +1795,9 @@ public:
 #endif
 
     void windowScreenDidChange(WebCore::PlatformDisplayID);
+#if PLATFORM(MAC)
+    void displayNominalFramesPerSecondDidChange();
+#endif
     std::optional<WebCore::PlatformDisplayID> displayID() const { return m_displayID; }
 
     void setUseFixedLayout(bool);
@@ -2635,6 +2647,7 @@ public:
     void decidePolicyForNavigationActionSync(IPC::Connection&, NavigationActionData&&, CompletionHandler<void(PolicyDecision&&)>&&);
     void decidePolicyForResponseShared(Ref<WebProcessProxy>&&, WebCore::PageIdentifier, FrameInfoData&&, std::optional<WebCore::NavigationIdentifier>, const WebCore::ResourceResponse&, const WebCore::ResourceRequest&, bool canShowMIMEType, String&& downloadAttribute, CompletionHandler<void(PolicyDecision&&)>&&);
     void startURLSchemeTaskShared(IPC::Connection&, Ref<WebProcessProxy>&&, WebCore::PageIdentifier, URLSchemeTaskParameters&&);
+    void loadSynchronousURLSchemeTaskShared(IPC::Connection&, Ref<WebProcessProxy>&&, WebCore::PageIdentifier, URLSchemeTaskParameters&&, CompletionHandler<void(const WebCore::ResourceResponse&, const WebCore::ResourceError&, Vector<uint8_t>&&)>&&);
     void loadDataWithNavigationShared(Ref<WebProcessProxy>&&, WebCore::PageIdentifier, API::Navigation&, Ref<WebCore::SharedBuffer>&&, const String& MIMEType, const String& encoding, const String& baseURL, API::Object* userData, WebCore::ShouldTreatAsContinuingLoad, std::optional<NavigatingToAppBoundDomain>, RefPtr<API::WebsitePolicies>&&, WebCore::ShouldOpenExternalURLsPolicy, WebCore::SessionHistoryVisibility);
     void loadAlternateHTMLWithNavigationShared(Ref<WebProcessProxy>&&, WebCore::PageIdentifier, API::Navigation&, BrowsingContextGroup&);
     void loadRequestWithNavigationShared(Ref<WebProcessProxy>&&, WebCore::PageIdentifier, API::Navigation&, WebCore::ResourceRequest&&, WebCore::ShouldOpenExternalURLsPolicy, WebCore::NavigationUpgradeToHTTPSBehavior, API::Object* userData, WebCore::ShouldTreatAsContinuingLoad, std::optional<NavigatingToAppBoundDomain>, RefPtr<API::WebsitePolicies>&&, std::optional<NetworkResourceLoadIdentifier> existingNetworkResourceLoadIdentifierToResume, MonotonicTime originalNavigationStartTime);
@@ -3240,7 +3253,6 @@ public:
     void resolveNetworkInterception(const WebCore::ScopedResourceLoaderIdentifier&, Inspector::NetworkInterceptOwner, Inspector::NetworkInterceptionPhase, Inspector::NetworkInterceptionResolution&&);
 
     void hitTestAtPoint(WebCore::FrameIdentifier, WebCore::FloatPoint, API::ContentWorld&, CompletionHandler<void(std::expected<std::optional<JSHandleInfo>, HitTestAtPointError>&&, WebHitTestResultData&&)>&&);
-    void convertRectToMainFrameCoordinates(WebCore::FloatRect, std::optional<WebCore::FrameIdentifier>, CompletionHandler<void(std::optional<WebCore::FloatRect>)>&&);
 
 #if HAVE(SPATIAL_TRACKING_LABEL)
     void setDefaultSpatialTrackingLabel(const String&);
@@ -3375,7 +3387,7 @@ public:
     void browsingContextGroupDidAddRemotePage();
     void willDestroyRemotePage(RemotePageProxy&);
 
-    void stopAllURLSchemeTasks(WebProcessProxy* = nullptr);
+    void stopAllURLSchemeTasks(WebProcessProxy* = nullptr, std::optional<WebCore::PageIdentifier> = std::nullopt);
 
 #if PLATFORM(IOS_FAMILY) && ENABLE(DEVICE_ORIENTATION)
     NODELETE RefPtr<WebDeviceOrientationUpdateProviderProxy> webDeviceOrientationUpdateProviderProxy();
@@ -3457,6 +3469,8 @@ private:
     enum class ShouldTakeBackgroundActivities : bool { No, Yes };
     void updateThrottleState(ShouldTakeBackgroundActivities = ShouldTakeBackgroundActivities::Yes);
     void updateHiddenPageThrottlingAutoIncreases();
+
+    void sendDisplayToWebProcesses();
 
     bool suspendCurrentPageIfPossible(API::Navigation&, const ProvisionalPageProxy&, RefPtr<WebFrameProxy>&& mainFrame);
     RefPtr<WebBackForwardListItem> backForwardItemForCachingOutgoingDocument(API::Navigation&);
@@ -3683,7 +3697,7 @@ private:
     };
 
     void launchProcess(const WebCore::Site&, ProcessLaunchReason);
-    void swapToProvisionalPage(Ref<ProvisionalPageProxy>&&, bool isBrowsingContextGroupSwitch);
+    void swapToProvisionalPage(Ref<ProvisionalPageProxy>&&, bool isBrowsingContextGroupSwitch, WebBackForwardListItem* historyItemToUpdate);
     void finishAttachingToWebProcess(const WebCore::Site&, ProcessLaunchReason);
 
     RefPtr<API::Navigation> launchProcessForReload();
@@ -3926,10 +3940,10 @@ private:
 #if ENABLE(WRITING_TOOLS)
     void removeTextAnimationsForProcess(const WebProcessProxy&);
 #endif
-    void coalesceSubframeProcessTerminationEvent(ProcessTerminationReason);
+    void coalesceSubframeProcessTerminationEvent(ProcessID, ProcessTerminationReason);
     void notifyClientOfCoalescedSubframeTerminationEvent(unsigned terminationEventIdentifier);
-    void notifyClientOfMainFrameProcessTerminationEvent(ProcessTerminationReason);
-    void notifyClientOfProcessTermination(ProcessTerminationReason, ProcessTerminationScope);
+    void notifyClientOfMainFrameProcessTerminationEvent(ProcessID, ProcessTerminationReason);
+    void notifyClientOfProcessTermination(ProcessID, ProcessTerminationReason, ProcessTerminationScope);
     void tryReloadAfterProcessTermination();
     void maybeReloadAfterCrashWhenVisible();
     bool hasMainFrameNavigationInFlight() const;
@@ -4070,7 +4084,8 @@ private:
 #endif
 
     void dispatchLoadEventToFrameOwnerElement(WebCore::FrameIdentifier);
-    void addResourceTimingFromSubframe(WebCore::FrameIdentifier parentFrameID, WebCore::ResourceTiming&&);
+    void renderFallbackContentInFrameOwnerElement(IPC::Connection&, WebCore::FrameIdentifier);
+    void addResourceTimingFromSubframe(IPC::Connection&, WebCore::FrameIdentifier childFrameID, WebCore::ResourceTiming&&);
 
 #if ENABLE(EXTENSION_MEDIA_CAPABILITIES)
     void setMediaCapability(RefPtr<MediaCapability>&&);
@@ -4102,6 +4117,9 @@ private:
     void setOffscreenCanvasPlaceholderLayer(IPC::Connection&, WebCore::PlaceholderRenderingContextIdentifier, std::optional<WebCore::PlatformLayerIdentifier>);
 #endif
     void postMessageToRemote(IPC::Connection&, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& sourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& targetOrigin, const WebCore::MessageWithMessagePorts&, std::optional<WebCore::UserGestureTokenData>&&);
+    void postMessageToRemoteAndNotifyWhenDispatched(IPC::Connection&, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& sourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& targetOrigin, const WebCore::MessageWithMessagePorts&, std::optional<WebCore::UserGestureTokenData>&&, CompletionHandler<void()>&&);
+    void postMessageToRemoteInternal(IPC::Connection&, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& sourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& targetOrigin, const WebCore::MessageWithMessagePorts&, std::optional<WebCore::UserGestureTokenData>&&, CompletionHandlerCallingScope&& didDispatch);
+    void sendRemotePostMessage(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, const std::optional<WebCore::SecurityOriginData>& targetOrigin, const WebCore::MessageWithMessagePorts&, const std::optional<WebCore::UserGestureTokenData>&, CompletionHandlerCallingScope&& didDispatch);
     void renderTreeAsTextForTesting(WebCore::FrameIdentifier, uint64_t baseIndent, OptionSet<WebCore::RenderAsTextFlag>, CompletionHandler<void(String&&)>&&);
     void layerTreeAsTextForTesting(WebCore::FrameIdentifier, uint64_t baseIndent, OptionSet<WebCore::LayerTreeAsTextOptions>, CompletionHandler<void(String&&)>&&);
     void dispatchCrossOriginBeforeUnloadCheckForFrame(IPC::Connection&, WebCore::FrameIdentifier, IPC::Untrusted<WebCore::SecurityOriginData>&&);
@@ -4141,7 +4159,7 @@ private:
     bool shouldUseOverrideHardwareConcurrency(const URL&) const;
 
     void setAllowsLayoutViewportHeightExpansion(bool);
-    void setBrowsingContextGroup(BrowsingContextGroup&);
+    void setBrowsingContextGroup(BrowsingContextGroup&, WebBackForwardListItem* historyItemToUpdate);
 
 #if ENABLE(VIDEO)
     void showCaptionDisplaySettings(WebCore::HTMLMediaElementIdentifier, const WebCore::ResolvedCaptionDisplaySettingsOptions&, CompletionHandler<void(std::expected<void, WebCore::ExceptionData>&&)>&&);
@@ -4205,6 +4223,7 @@ private:
     void updateFrameProcessForSite(WebFrameProxy&, const API::Navigation&, const WebCore::Site&, const WebCore::Site& mainFrameSite);
     void loadAlternateHTMLInProcessForNavigation(WebFrameProxy& mainFrame, API::Navigation&);
     void cancelPendingAlternateHTMLLoad();
+    bool isAlternateHTMLNavigationForFailingProvisionalLoad(std::optional<WebCore::NavigationIdentifier>, const WebProcessProxy&) const;
 
     Ref<WebProcessProxy> processForTheFrameItem(WebBackForwardListFrameItem&) const;
     Ref<FrameState> copyFrameStateForBackForwardNavigation(WebBackForwardListFrameItem&) const;
@@ -4248,7 +4267,7 @@ private:
     RefPtr<API::Navigation> m_failingProvisionalLoadNavigation;
     RefPtr<API::Navigation> m_pendingAlternateHTMLNavigation;
     bool m_allowsLoadingAlternateHTMLForFailingProvisionalLoadURL { true };
-    bool m_isLoadingAlternateHTMLStringForFailingProvisionalLoad { false };
+    std::optional<WebCore::NavigationIdentifier> m_alternateHTMLNavigationIDForFailingProvisionalLoad;
 
     bool m_isCallingCreateNewPage { false };
 
@@ -4360,6 +4379,7 @@ private:
 
 #if PLATFORM(MAC)
     bool m_acceptsFirstMouse { false };
+    bool m_wantsSelectionGeometryUpdates { false };
     double m_overflowHeightForTopScrollEdgeEffect { 0 };
 #if ENABLE(SCROLL_POCKET_IN_FULLSCREEN)
     bool m_windowIsInNativeFullScreen { false };

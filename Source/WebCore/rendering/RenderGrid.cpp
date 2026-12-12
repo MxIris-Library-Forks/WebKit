@@ -152,15 +152,6 @@ bool RenderGrid::selfAlignmentChangedFromStretch(LogicalBoxAxis containingAxis, 
         && selfAlignmentForGridItem(gridItem, containingAxis, newStyle, StretchingMode::Normal).position() != ItemPosition::Stretch;
 }
 
-void RenderGrid::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
-{
-    RenderBlock::styleDidChange(diff, oldStyle);
-    if (!oldStyle || diff != Style::DifferenceResult::Layout)
-        return;
-
-    m_intrinsicLogicalHeightsForRowSizingFirstPass.reset();
-}
-
 SubgridDidChange RenderGrid::subgridDidChange(const Style::ComputedStyle& oldStyle) const
 {
     if (oldStyle.gridTemplateRows().subgrid != style().gridTemplateRows().subgrid
@@ -2042,7 +2033,15 @@ static std::optional<LayoutUnit> stackingAxisBaselineForGridLanes(const RenderGr
 
 std::optional<LayoutUnit> RenderGrid::firstLineBaseline() const
 {
-    if ((isWritingModeRoot() && !isFlexItem()) || !currentGrid().hasGridItems() || shouldApplyLayoutContainment())
+    if ((isWritingModeRoot() && !isFlexItem()) || shouldApplyLayoutContainment())
+        return { };
+
+    if (m_gridLayout) {
+        ASSERT(m_hasGridFormattingContextLayout.value_or(false));
+        return m_gridLayout->firstLineBaseline();
+    }
+
+    if (!currentGrid().hasGridItems())
         return { };
 
     if (hasStackingAxisRows())
@@ -2072,7 +2071,15 @@ std::optional<LayoutUnit> RenderGrid::firstLineBaseline() const
 
 std::optional<LayoutUnit> RenderGrid::lastLineBaseline() const
 {
-    if (isWritingModeRoot() || !currentGrid().hasGridItems() || shouldApplyLayoutContainment())
+    if (isWritingModeRoot() || shouldApplyLayoutContainment())
+        return { };
+
+    if (m_gridLayout) {
+        ASSERT(m_hasGridFormattingContextLayout.value_or(false));
+        return m_gridLayout->lastLineBaseline();
+    }
+
+    if (!currentGrid().hasGridItems())
         return { };
 
     if (hasStackingAxisRows())

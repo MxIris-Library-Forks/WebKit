@@ -155,7 +155,6 @@ enum class OverscrollBehavior : uint8_t;
 enum class PaginationMode : uint8_t;
 enum class PaintBehavior : uint32_t;
 enum class PointerEvents : uint8_t;
-enum class PositionType : uint8_t;
 enum class PrintColorAdjust : bool;
 enum class PseudoId : uint8_t;
 enum class RubyPosition : uint8_t;
@@ -416,6 +415,7 @@ enum class DisplayType : uint8_t;
 enum class GridTrackSizingDirection : bool;
 enum class ImageOrientation : bool;
 enum class PositionTryOrder : uint8_t;
+enum class PositionType : uint8_t;
 enum class Resize : uint8_t;
 enum class SVGGlyphOrientationVertical : uint8_t;
 enum class ScrollBehavior : bool;
@@ -482,9 +482,6 @@ public:
     bool deletionHasBegun() const { return m_deletionHasBegun; }
 #endif
 
-    inline bool usesViewportUnits() const;
-    inline void setUsesViewportUnits();
-
     inline InsideLink insideLink() const;
     inline void setInsideLink(InsideLink);
 
@@ -502,15 +499,6 @@ public:
 
     inline bool lastChildState() const;
     inline void setLastChildState();
-
-    inline bool hasExplicitlyInheritedProperties() const;
-    inline void setHasExplicitlyInheritedProperties();
-
-    inline bool disallowsFastPathInheritance() const;
-    inline void setDisallowsFastPathInheritance();
-
-    inline bool hasDisplayAffectedByAnimations() const;
-    inline void setHasDisplayAffectedByAnimations();
 
     inline bool transformStyleForcedToFlat() const;
     inline void setTransformStyleForcedToFlat(bool);
@@ -815,10 +803,7 @@ public:
         PREFERRED_TYPE(UnicodeBidi) unsigned unicodeBidi : 3;
         unsigned textDecorationLine : TextDecorationLineBits; // Text decorations defined *only* by this element. PREFERRED_TYPE elided to avoid header inclusion.
 
-        PREFERRED_TYPE(bool) unsigned usesViewportUnits : 1;
-        PREFERRED_TYPE(bool) unsigned hasExplicitlyInheritedProperties : 1; // Explicitly inherits a non-inherited property.
         PREFERRED_TYPE(bool) unsigned hasAuthorHighlightColors : 1; // Highlight pseudo-element color or background-color comes from the author origin.
-        PREFERRED_TYPE(bool) unsigned disallowsFastPathInheritance : 1;
         PREFERRED_TYPE(bool) unsigned hasZeroEffectiveBorderWidths : 1; // Maintained by the border setters.
         PREFERRED_TYPE(bool) unsigned hasZeroPadding : 1; // Maintained by the padding setters.
         PREFERRED_TYPE(BorderRadiusPercentageBasis) unsigned borderRadiusPercentageBasis : 1;

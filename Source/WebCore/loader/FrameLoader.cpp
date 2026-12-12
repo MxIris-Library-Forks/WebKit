@@ -91,7 +91,6 @@
 #include "HTMLIFrameElement.h"
 #include "HTMLInputElement.h"
 #include "HTMLNames.h"
-#include "HTMLObjectElement.h"
 #include "HTMLParserIdioms.h"
 #include "HTTPHeaderNames.h"
 #include "HTTPHeaderValues.h"
@@ -2808,13 +2807,14 @@ void FrameLoader::commitProvisionalLoad()
         // The cached Document is not installed in the frame until cachedPage->restore() below.
         Ref restoredDocument = *cachedPage->document();
         CheckedPtr restoredContentSecurityPolicy = restoredDocument->contentSecurityPolicy();
+        bool hasUpgradeInsecureRequests = restoredContentSecurityPolicy && restoredContentSecurityPolicy->upgradeInsecureRequests();
         dispatchDidCommitLoad(BackForwardCacheCommitData {
             cachedPage->cachedMainFrame()->hasInsecureContent(),
             cachedPage->cachedMainFrame()->usedLegacyTLS(),
             cachedPage->cachedMainFrame()->wasPrivateRelayed(),
             restoredDocument->identifier(),
             restoredDocument->securityOrigin().data(),
-            DocumentSecurityPolicy { restoredDocument->crossOriginEmbedderPolicy(), restoredDocument->crossOriginOpenerPolicy(), restoredDocument->isSecureContext() ? IsSecureContext::Yes : IsSecureContext::No, restoredDocument->agentClusterIdentifier(), restoredDocument->isSandboxed(SandboxFlag::Origin), restoredDocument->shouldEnforceContentDispositionAttachmentSandbox() },
+            DocumentSecurityPolicy { restoredDocument->crossOriginEmbedderPolicy(), restoredDocument->crossOriginOpenerPolicy(), restoredDocument->isSecureContext() ? IsSecureContext::Yes : IsSecureContext::No, restoredDocument->agentClusterIdentifier(), restoredDocument->isSandboxed(SandboxFlag::Origin), restoredDocument->shouldEnforceContentDispositionAttachmentSandbox(), hasUpgradeInsecureRequests },
             restoredContentSecurityPolicy ? restoredContentSecurityPolicy->insecureNavigationRequestsToUpgrade() : HashSet<SecurityOriginData> { },
             restoredDocument->isPluginDocument()
         });
@@ -4156,10 +4156,8 @@ void FrameLoader::receivedMainResourceError(const ResourceError& error, LoadWill
     // FIXME: Don't want to do this if an entirely new load is going, so should check
     // that both data sources on the frame are either this or nil.
     stop();
-    if (loadWillContinueInAnotherProcess == LoadWillContinueInAnotherProcess::No && m_client->shouldFallBack(error)) {
-        if (RefPtr owner = dynamicDowncast<HTMLObjectElement>(frame->ownerElement()))
-            owner->renderFallbackContent();
-    }
+    if (loadWillContinueInAnotherProcess == LoadWillContinueInAnotherProcess::No && m_client->shouldFallBack(error))
+        frame->renderFallbackContentInOwnerElement();
 
     if (m_state == FrameState::Provisional && m_provisionalDocumentLoader) {
         if (m_submittedFormURL == m_provisionalDocumentLoader->originalRequestCopy().url())
@@ -4456,25 +4454,22 @@ bool FrameLoader::dispatchBeforeUnloadEvent(Chrome& chrome, FrameLoader* frameLo
     // We should only display the beforeunload dialog for an iframe if its SecurityOrigin matches all
     // ancestor frame SecurityOrigins up through the navigating FrameLoader.
     if (frameLoaderBeingNavigated != this) {
-        RefPtr parentFrame = dynamicDowncast<LocalFrame>(m_frame->tree().parent());
-        while (parentFrame) {
-            RefPtr parentDocument = parentFrame->document();
-            if (!parentDocument)
+        RefPtr ancestor = m_frame->tree().parent();
+        for (; ancestor; ancestor = ancestor->tree().parent()) {
+            RefPtr ancestorOrigin = ancestor->frameDocumentSecurityOrigin();
+            if (!ancestorOrigin)
                 return true;
-            if (RefPtr document = m_frame->document(); !document || !protect(document->securityOrigin())->isSameOriginDomain(protect(parentDocument->securityOrigin()))) {
+            if (RefPtr frameDocument = m_frame->document(); !frameDocument || !protect(frameDocument->securityOrigin())->isSameOriginDomain(*ancestorOrigin)) {
                 document->addConsoleMessage(MessageSource::Security, MessageLevel::Error, "Blocked attempt to show beforeunload confirmation dialog on behalf of a frame with different security origin. Protocols, domains, and ports must match."_s);
                 return true;
             }
-            
-            if (&parentFrame->loader() == frameLoaderBeingNavigated)
+
+            if (RefPtr localAncestor = dynamicDowncast<LocalFrame>(*ancestor); localAncestor && &localAncestor->loader() == frameLoaderBeingNavigated)
                 break;
-            
-            parentFrame = dynamicDowncast<LocalFrame>(parentFrame->tree().parent());
         }
-        
+
         // The navigatingFrameLoader should always be in our ancestory.
-        ASSERT(parentFrame);
-        ASSERT(&parentFrame->loader() == frameLoaderBeingNavigated);
+        ASSERT(ancestor);
     }
 
     frameLoaderBeingNavigated->m_currentNavigationHasShownBeforeUnloadConfirmPanel = true;

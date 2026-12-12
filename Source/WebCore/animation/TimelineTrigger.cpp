@@ -26,6 +26,7 @@
 #include "config.h"
 #include "TimelineTrigger.h"
 
+#include "AnimationTriggersController.h"
 #include "Document.h"
 #include "DocumentTimeline.h"
 #include "NodeDocument.h"
@@ -52,11 +53,44 @@ Ref<TimelineTrigger> TimelineTrigger::create(const Styleable& declaringStyleable
     return adoptRef(*new TimelineTrigger(declaringStyleable));
 }
 
+ExceptionOr<Ref<TimelineTrigger>> TimelineTrigger::create(Document& document, Vector<TimelineTriggerRangeInit>&& rangeInits)
+{
+    // FIXME: support multiple ranges.
+    if (rangeInits.size() > 1)
+        return Exception { ExceptionCode::TypeError, "Multiple ranges are not supported."_s };
+
+    Vector<Ref<TimelineTriggerRange>> ranges;
+    for (auto& rangeInit : rangeInits) {
+        auto range = TimelineTriggerRange::create(document, WTF::move(rangeInit));
+        if (range.hasException())
+            return range.releaseException();
+        ranges.append(range.releaseReturnValue());
+    }
+
+    Ref trigger = adoptRef(*new TimelineTrigger(WTF::move(ranges)));
+    document.ensureAnimationTriggersController().addScriptOriginatedTrigger(trigger);
+    return trigger;
+}
+
 TimelineTrigger::TimelineTrigger(const Styleable& declaringStyleable)
     : m_declaringStyleable(declaringStyleable)
     , m_activationRange(defaultRange())
     , m_activeRange(defaultRange())
 {
+}
+
+TimelineTrigger::TimelineTrigger(Vector<Ref<TimelineTriggerRange>>&& ranges)
+    : m_activationRange(defaultRange())
+    , m_activeRange(defaultRange())
+    , m_ranges(WTF::move(ranges))
+{
+    if (m_ranges.isEmpty())
+        return;
+
+    Ref range = m_ranges.first();
+    m_timeline = range->timeline();
+    m_activationRange = range->activationRange();
+    m_activeRange = range->activeRange();
 }
 
 void TimelineTrigger::setSource(const Style::SingleAnimationTimeline& source)

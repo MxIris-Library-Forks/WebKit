@@ -865,7 +865,7 @@ static void addBrowsingContextControllerMethodStubsIfNeeded()
     preferences->setAttachmentElementEnabled(!![_configuration _attachmentElementEnabled]);
     preferences->setAttachmentWideLayoutEnabled(!![_configuration _attachmentWideLayoutEnabled]);
 
-#if ENABLE(DATA_DETECTION) && PLATFORM(IOS_FAMILY)
+#if ENABLE(DATA_DETECTION)
     preferences->setDataDetectorTypes(fromWKDataDetectorTypes([_configuration dataDetectorTypes]).toRaw());
 #endif
 #if ENABLE(WIRELESS_PLAYBACK_TARGET)
@@ -1334,11 +1334,10 @@ static void addBrowsingContextControllerMethodStubsIfNeeded()
     _page->hitTestAtPoint(frame ? frame->_frameInfo->frameInfoData().frameID : mainFrame->frameID(), point, protect(contentWorld ? *contentWorld->_contentWorld : API::ContentWorld::pageContentWorldSingleton()), [completionHandler = makeBlockPtr(completionHandler), page = WeakPtr { _page.get() }](auto&& jsHandleInfo, auto&& hitTestResultData) mutable {
         if (!jsHandleInfo)
             return completionHandler(nil, nsErrorFromHitTestAtPointError(jsHandleInfo.error()).get());
-        RefPtr<API::JSHandle> jsHandle;
-        if (*jsHandleInfo)
-            jsHandle = API::JSHandle::create(WTF::move(**jsHandleInfo));
+        if (!*jsHandleInfo)
+            return completionHandler(nil, nil);
         RefPtr protectedPage = page.get();
-        completionHandler(wrapper(API::HitTestResult::create(hitTestResultData, protectedPage.get(), WTF::move(jsHandle))).get(), nil);
+        completionHandler(wrapper(API::HitTestResult::create(hitTestResultData, protectedPage.get(), API::JSHandle::create(WTF::move(**jsHandleInfo)))).get(), nil);
     });
 #else
     UNUSED_PARAM(point);
@@ -5118,15 +5117,7 @@ static RetainPtr<NSArray> wkTextManipulationErrors(NSArray<_WKTextManipulationIt
 
 - (void)_convertRect:(CGRect)rect fromFrame:(WKFrameInfo *)frame toMainFrameCoordinates:(void (^)(CGRect, NSError *error))completionHandler
 {
-    if (!frame)
-        [NSException raise:NSInternalInconsistencyException format:@"frame must be non-null"];
-
-    _page->convertRectToMainFrameCoordinates(rect, frame->_frameInfo->frameInfoData().frameID, [completionHandler = makeBlockPtr(completionHandler)](std::optional<WebCore::FloatRect> result) {
-        if (result)
-            completionHandler(*result, nil);
-        else
-            completionHandler({ }, unknownError().get());
-    });
+    completionHandler(CGRectZero, adoptNS([[NSError alloc] initWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil]).get());
 }
 
 - (void)_hitTestAtPoint:(CGPoint)point inFrameCoordinateSpace:(WKFrameInfo *)frame completionHandler:(void (^)(_WKJSHandle *, NSError *))completionHandler

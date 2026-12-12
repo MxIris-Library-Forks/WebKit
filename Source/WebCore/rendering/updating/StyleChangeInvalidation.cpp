@@ -28,11 +28,13 @@
 
 #include "AXObjectCache.h"
 #include "AnchorPositionEvaluator.h"
+#include "AutoTableLayout.h"
 #include "ContainerNodeInlines.h"
 #include "ContentVisibilityDocumentState.h"
 #include "Document.h"
 #include "ElementInlines.h"
 #include "EventHandler.h"
+#include "FixedTableLayout.h"
 #include "HTMLInputElement.h"
 #include "HTMLMediaElement.h"
 #include "HTMLModelElement.h"
@@ -41,8 +43,11 @@
 #include "InlineWalker.h"
 #include "LayoutIntegrationBoxTreeUpdater.h"
 #include "LayoutIntegrationLineLayout.h"
+#include "LegacyRenderSVGModelObject.h"
 #include "LegacyRenderSVGPath.h"
+#include "LegacyRenderSVGResourceContainer.h"
 #include "LegacyRenderSVGResourceFilterPrimitive.h"
+#include "LegacyRenderSVGRoot.h"
 #include "LocalFrame.h"
 #include "LocalFrameViewInlines.h"
 #include "LocalFrameViewLayoutContext.h"
@@ -66,8 +71,12 @@
 #include "RenderLayerCompositor.h"
 #include "RenderLayerModelObject.h"
 #include "RenderLayerScrollableArea.h"
+#include "RenderListBox.h"
 #include "RenderListItem.h"
 #include "RenderMathMLBlock.h"
+#include "RenderMathMLOperator.h"
+#include "RenderMathMLRoot.h"
+#include "RenderMathMLToken.h"
 #include "RenderMedia.h"
 #include "RenderMediaInlines.h"
 #include "RenderMenuList.h"
@@ -76,8 +85,17 @@
 #include "RenderObjectInlines.h"
 #include "RenderObjectNode.h"
 #include "RenderReplaced.h"
+#include "RenderSVGBlock.h"
+#include "RenderSVGGradientStop.h"
+#include "RenderSVGInline.h"
 #include "RenderSVGPath.h"
 #include "RenderSVGResourceFilterPrimitive.h"
+#include "RenderSVGResourceGradient.h"
+#include "RenderSVGShape.h"
+#include "RenderSVGText.h"
+#include "RenderScrollbar.h"
+#include "RenderScrollbarPart.h"
+#include "RenderScrollbarTheme.h"
 #include "RenderTable.h"
 #include "RenderTableCell.h"
 #include "RenderTableCol.h"
@@ -97,6 +115,7 @@
 #include "SVGNames.h"
 #include "SVGPathElement.h"
 #include "SVGRenderSupport.h"
+#include "SVGResourcesCache.h"
 #include "ScrollAnchoringController.h"
 #include "ScrollableArea.h"
 #include "ScrollbarsController.h"
@@ -209,7 +228,7 @@ void StyleChangeInvalidation::invalidateBeforeChange(const Style::ComputedStyle&
             } else
                 box->scheduleLayout(protect(box->markContainingBlocksForLayout()));
 
-            if (oldStyle->position() != PositionType::Static && newStyle.hasOutOfFlowPosition())
+            if (oldStyle->position() != Style::PositionType::Static && newStyle.hasOutOfFlowPosition())
                 protect(box->parent())->setChildNeedsLayout();
         }
 
@@ -295,6 +314,14 @@ void StyleChangeInvalidation::invalidateBeforeChange(const Style::ComputedStyle&
 
 void StyleChangeInvalidation::invalidateAfterChange(const Style::ComputedStyle* oldStyle)
 {
+    updateControlPart();
+    updateShapeOutside(oldStyle);
+    updateTableLayout(oldStyle);
+    updateMenuListOptionsWidth(oldStyle);
+    invalidateSVGCachedGeometry(oldStyle);
+#if ENABLE(MATHML)
+    invalidateMathMLGlyphs(oldStyle);
+#endif
     invalidateTextControlInnerRenderers();
     restyleAnonymousChildren(oldStyle);
     invalidateLayout(oldStyle);
@@ -315,6 +342,90 @@ void StyleChangeInvalidation::invalidateAfterChange(const Style::ComputedStyle* 
 #endif
     updateImageClients(oldStyle);
 }
+
+void StyleChangeInvalidation::updateControlPart()
+{
+    if (CheckedPtr box = dynamicDowncast<RenderBox>(m_renderer))
+        box->updateControlPartAfterStyleChange();
+}
+
+void StyleChangeInvalidation::updateShapeOutside(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr box = dynamicDowncast<RenderBox>(m_renderer);
+    if (!box)
+        return;
+    CheckedRef newStyle = box->style();
+    if ((oldStyle && !oldStyle->shapeOutside().isNone()) || !newStyle->shapeOutside().isNone())
+        box->updateShapeOutsideInfoAfterStyleChange(newStyle, oldStyle, m_diff);
+}
+
+void StyleChangeInvalidation::updateTableLayout(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr table = dynamicDowncast<RenderTable>(m_renderer);
+    if (!table)
+        return;
+    CheckedRef newStyle = table->style();
+
+    auto zoom = newStyle->usedZoomForLength();
+    // In the collapsed border model, there is no cell spacing.
+    bool collapseBorders = table->collapseBorders();
+    table->setBorderSpacing(LayoutUnit { collapseBorders ? 0 : Style::evaluate<float>(newStyle->borderHorizontalSpacing(), zoom) }, LayoutUnit { collapseBorders ? 0 : Style::evaluate<float>(newStyle->borderVerticalSpacing(), zoom) });
+
+    bool oldFixedTableLayout = oldStyle && oldStyle->isFixedTableLayout();
+    if (table->hasTableLayout() && newStyle->isFixedTableLayout() == oldFixedTableLayout)
+        return;
+
+    // According to the CSS2 spec, you only use fixed table layout if an explicit width is specified on the table. Auto width implies auto table layout.
+    if (newStyle->isFixedTableLayout()) {
+        table->setTableLayout(makeUnique<FixedTableLayout>(table.get()));
+        return;
+    }
+    auto invalidateAllTableCellsContentLogicalWidths = [&] {
+        if (!table->hasTableLayout())
+            return;
+        // Fixed table layout sets min/max preferred widths to clean without actually computing them (see FixedTableLayout::calcWidthArray).
+        for (CheckedRef section : childrenOfType<RenderTableSection>(*table)) {
+            for (CheckedPtr row = section->firstRow(); row; row = row->nextRow()) {
+                for (CheckedPtr cell = row->firstCell(); cell; cell = cell->nextCell())
+                    cell->invalidateContentLogicalWidths();
+            }
+        }
+    };
+    invalidateAllTableCellsContentLogicalWidths();
+    table->setTableLayout(makeUnique<AutoTableLayout>(table.get()));
+}
+
+void StyleChangeInvalidation::updateMenuListOptionsWidth(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr menuList = dynamicDowncast<RenderMenuList>(m_renderer);
+    if (!menuList)
+        return;
+    if (oldStyle && oldStyle->fontCascadeEqual(protect(menuList->style())))
+        return;
+    menuList->updateOptionsWidth();
+    menuList->setOptionsChanged(false);
+}
+
+#if ENABLE(MATHML)
+void StyleChangeInvalidation::invalidateMathMLGlyphs(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    if (CheckedPtr mathOperator = dynamicDowncast<RenderMathMLOperator>(renderer)) {
+        mathOperator->resetMathOperator();
+        mathOperator->resetStretchSize();
+        // MathML displaystyle can affect isLargeOperatorInDisplayStyle()
+        if (oldStyle && mathOperator->style().mathStyle() != oldStyle->mathStyle() && !mathOperator->isAnonymous())
+            mathOperator->updateTokenContent();
+        return;
+    }
+    if (CheckedPtr token = dynamicDowncast<RenderMathMLToken>(renderer)) {
+        token->setMathVariantGlyphDirty();
+        return;
+    }
+    if (CheckedPtr root = dynamicDowncast<RenderMathMLRoot>(renderer))
+        root->resetRadicalOperator();
+}
+#endif
 
 void StyleChangeInvalidation::invalidateTextControlInnerRenderers()
 {
@@ -409,6 +520,45 @@ void StyleChangeInvalidation::restyleAnonymousChildren(const Style::ComputedStyl
         blockFlow->updateStylesForColumnChildren(oldStyle);
 }
 
+void StyleChangeInvalidation::invalidateSVGCachedGeometry(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    CheckedRef newStyle = renderer->style();
+
+    auto invalidateLegacyBoundariesAndTransform = [&] {
+        if (m_diff != Style::DifferenceResult::Layout || renderer->pageSettings().layerBasedSVGEngineEnabled)
+            return;
+        if (!is<LegacyRenderSVGModelObject>(renderer) && !is<LegacyRenderSVGRoot>(renderer) && !is<RenderSVGInline>(renderer) && !is<RenderSVGBlock>(renderer))
+            return;
+        renderer->invalidateCachedBoundaries();
+
+        auto transformChanged = [&] {
+            if (is<LegacyRenderSVGModelObject>(renderer))
+                return newStyle->affectsTransform() || (oldStyle && oldStyle->affectsTransform());
+            if (!is<RenderSVGText>(renderer))
+                return false;
+            if (!oldStyle)
+                return newStyle->affectsTransform();
+            return oldStyle->affectsTransform() != newStyle->affectsTransform()
+                || oldStyle->transform() != newStyle->transform()
+                || oldStyle->translate() != newStyle->translate()
+                || oldStyle->scale() != newStyle->scale()
+                || oldStyle->rotate() != newStyle->rotate()
+                || oldStyle->offsetPath() != newStyle->offsetPath();
+        };
+        if (transformChanged())
+            renderer->setNeedsTransformUpdate();
+    };
+    invalidateLegacyBoundariesAndTransform();
+
+    // Box decorations may have appeared/disappeared - recompute status.
+    if (CheckedPtr legacyRoot = dynamicDowncast<LegacyRenderSVGRoot>(renderer); legacyRoot && m_diff == Style::DifferenceResult::Repaint)
+        legacyRoot->setHasBoxDecorations(legacyRoot->hasVisibleBoxDecorationStyle());
+
+    if (CheckedPtr shape = dynamicDowncast<RenderSVGShape>(renderer); shape && oldStyle && m_diff == Style::DifferenceResult::Layout)
+        shape->setNeedsShapeUpdate();
+}
+
 void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldStyle)
 {
     CheckedRef renderer = m_renderer;
@@ -467,7 +617,7 @@ void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldSt
     auto invalidateStaticPositionForDisplayChange = [&] {
         if (!box->isOutOfFlowPositioned() || oldStyle->originalDisplay().isBlockType() == newStyle->originalDisplay().isBlockType())
             return;
-        if (CheckedPtr ancestor = RenderObject::containingBlockForPositionType(PositionType::Static, *box)) {
+        if (CheckedPtr ancestor = RenderObject::containingBlockForPositionType(Style::PositionType::Static, *box)) {
             ancestor->setNeedsLayout();
             ancestor->setOutOfFlowChildNeedsStaticPositionLayout();
         }
@@ -616,6 +766,8 @@ void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldSt
         CheckedPtr grid = dynamicDowncast<RenderGrid>(*box);
         if (!grid || m_diff != Style::DifferenceResult::Layout)
             return;
+
+        grid->clearIntrinsicLogicalHeightsForRowSizingFirstPass();
 
         auto hasDifferentTrackSizes = [&newStyle, &oldStyle](Style::GridTrackSizingDirection direction) {
             return newStyle->gridTemplateList(direction).sizes != oldStyle->gridTemplateList(direction).sizes;
@@ -959,6 +1111,35 @@ void StyleChangeInvalidation::invalidateSVGResources(const Style::ComputedStyle*
     CheckedRef renderer = m_renderer;
     CheckedRef newStyle = renderer->style();
 
+    auto updateLegacySVGResourcesCache = [&] {
+        if (renderer->pageSettings().layerBasedSVGEngineEnabled)
+            return;
+        if (!is<LegacyRenderSVGModelObject>(renderer) && !is<LegacyRenderSVGRoot>(renderer) && !is<RenderSVGBlock>(renderer) && !(is<RenderSVGInline>(renderer) && !renderer->isAnonymous()))
+            return;
+        SVGResourcesCache::clientStyleChanged(renderer, m_diff, oldStyle, newStyle);
+        if (CheckedPtr path = dynamicDowncast<LegacyRenderSVGPath>(renderer); path && !path->shouldGenerateMarkerPositions())
+            path->clearMarkerPositions();
+    };
+    updateLegacySVGResourcesCache();
+
+    auto invalidateGradient = [&] {
+        CheckedPtr stop = dynamicDowncast<RenderSVGGradientStop>(renderer);
+        if (!stop || m_diff == Style::DifferenceResult::Equal)
+            return;
+        // <stop> elements should only be allowed to make renderers under gradient elements
+        // but I can imagine a few cases we might not be catching, so let's not crash if our parent isn't a gradient.
+        RefPtr gradient = stop->gradientElement();
+        CheckedPtr gradientRenderer = gradient ? gradient->renderer() : nullptr;
+        if (!gradientRenderer)
+            return;
+        if (CheckedPtr resourceGradient = dynamicDowncast<RenderSVGResourceGradient>(*gradientRenderer)) {
+            resourceGradient->invalidateGradient();
+            return;
+        }
+        downcast<LegacyRenderSVGResourceContainer>(*gradientRenderer).removeAllClientsFromCacheAndMarkForInvalidation();
+    };
+    invalidateGradient();
+
     SVGRenderSupport::styleChanged(renderer, oldStyle);
 
     auto updateReferencedSVGResources = [&] {
@@ -1001,6 +1182,23 @@ void StyleChangeInvalidation::updateScrollbars(const Style::ComputedStyle* oldSt
             layer->updateScrollbarSteps();
     };
     updateScrollbarSteps();
+
+    auto updateListBoxScrollbarOrientation = [&] {
+        CheckedPtr listBox = dynamicDowncast<RenderListBox>(*layerModelObject);
+        if (!listBox || !listBox->hasScrollbar() || oldStyle->writingMode() == newStyle->writingMode())
+            return;
+        listBox->setHasScrollbar(listBox->scrollbarOrientationForWritingMode());
+    };
+    updateListBoxScrollbarOrientation();
+
+    auto invalidateScrollbarPart = [&] {
+        CheckedPtr scrollbarPart = dynamicDowncast<RenderScrollbarPart>(*layerModelObject);
+        if (!scrollbarPart || scrollbarPart->part() == NoPart || m_diff < Style::DifferenceResult::Repaint)
+            return;
+        if (RefPtr scrollbar = scrollbarPart->scrollbar())
+            scrollbar->theme().invalidatePart(*scrollbar, scrollbarPart->part());
+    };
+    invalidateScrollbarPart();
 
     CheckedPtr box = dynamicDowncast<RenderBox>(*layerModelObject);
     CheckedPtr layer = layerModelObject->layer();

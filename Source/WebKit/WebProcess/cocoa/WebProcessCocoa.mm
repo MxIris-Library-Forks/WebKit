@@ -54,6 +54,7 @@
 #import "WebProcessDataStoreParameters.h"
 #import "WebProcessMessages.h"
 #import "WebProcessProxyMessages.h"
+#import "WebScriptSourceProfiler.h"
 #import "WebSleepDisablerClient.h"
 #import "WebSystemSoundDelegate.h"
 #import "WebsiteDataStoreParameters.h"
@@ -431,6 +432,13 @@ static void setVideoDecoderBehaviors(OptionSet<VideoDecoderBehavior> videoDecode
 
 void WebProcess::platformInitializeWebProcess(WebProcessCreationParameters& parameters)
 {
+#if ENABLE(SCRIPT_SOURCE_PROFILING)
+    if (parameters.isScriptSourceProfilingEnabled) {
+        installWebScriptSourceProfiler();
+        RELEASE_LOG(Process, "WebProcess::platformInitializeWebProcess: installed the script source profiler");
+    }
+#endif
+
 #if ENABLE(WEBASSEMBLY_DEBUGGER) && ENABLE(REMOTE_INSPECTOR)
     // Set JSC options early, before any VM creation
     if (parameters.shouldEnableWebAssemblyDebugger) [[unlikely]] {
@@ -917,7 +925,7 @@ RetainPtr<NSDictionary> WebProcess::additionalStateForDiagnosticReport() const
         }
         [stateDictionary setObject:jsObjectCounts.get() forKey:@"JavaScript Object Counts"];
     }
-    auto pageLoadTimes = createNSArray(m_pageMap.values(), [] (auto& page) -> id {
+    auto pageLoadTimes = createNSArray(borrow(m_pageMap).values(), [](auto& page) -> id {
         if (page->usesEphemeralSession())
             return nil;
 
@@ -1066,7 +1074,7 @@ static NSURL *origin(WebPage& page)
 static Vector<String> activePagesOrigins(const HashMap<PageIdentifier, Ref<WebPage>>& pageMap)
 {
     Vector<String> origins;
-    for (auto& page : pageMap.values()) {
+    for (auto& page : borrow(pageMap).values()) {
         if (page->usesEphemeralSession())
             continue;
 
@@ -1261,7 +1269,7 @@ void WebProcess::scrollerStylePreferenceChanged(bool useOverlayScrollbars)
 
     downcast<ScrollbarThemeMac>(theme).preferencesChanged();
     
-    for (auto& page : m_pageMap.values()) {
+    for (auto& page : borrow(m_pageMap).values()) {
         RefPtr corePage = page->corePage();
         if (!corePage)
             continue;
@@ -1350,7 +1358,7 @@ void WebProcess::setMediaAccessibilityPreferences(WebCore::CaptionUserPreference
     WebCore::CaptionUserPreferencesMediaAF::setCachedCaptionDisplayMode(captionDisplayMode);
     WebCore::CaptionUserPreferencesMediaAF::setCachedPreferredLanguages(preferredLanguages);
 
-    for (auto& pageGroup : m_pageGroupMap.values()) {
+    for (auto& pageGroup : borrow(m_pageGroupMap).values()) {
         if (RefPtr captionPreferences = pageGroup->corePageGroup()->captionPreferences())
             captionPreferences->captionPreferencesChanged();
     }
@@ -1360,7 +1368,7 @@ void WebProcess::setMediaAccessibilityPreferredLanguages(const Vector<String>& p
 {
     WebCore::CaptionUserPreferencesMediaAF::setCachedPreferredLanguages(preferredLanguages);
 
-    for (auto& pageGroup : m_pageGroupMap.values()) {
+    for (auto& pageGroup : borrow(m_pageGroupMap).values()) {
         if (RefPtr captionPreferences = pageGroup->corePageGroup()->captionPreferences())
             captionPreferences->captionPreferencesChanged();
     }
@@ -1370,7 +1378,7 @@ void WebProcess::setMediaAccessibilityPreferredCaptionDisplayMode(WebCore::Capti
 {
     WebCore::CaptionUserPreferencesMediaAF::setCachedCaptionDisplayMode(captionDisplayMode);
 
-    for (auto& pageGroup : m_pageGroupMap.values()) {
+    for (auto& pageGroup : borrow(m_pageGroupMap).values()) {
         if (RefPtr captionPreferences = pageGroup->corePageGroup()->captionPreferences())
             captionPreferences->captionPreferencesChanged();
     }
@@ -1380,7 +1388,7 @@ void WebProcess::setMediaAccessibilityPreferredCaptionDisplayMode(WebCore::Capti
 void WebProcess::updatePageAccessibilitySettings()
 {
 #if ENABLE(ACCESSIBILITY_ANIMATION_CONTROL) || ENABLE(ACCESSIBILITY_VIDEO_AUTOPLAY_CONTROL) || ENABLE(ACCESSIBILITY_NON_BLINKING_CURSOR)
-    for (auto& page : m_pageMap.values()) {
+    for (auto& page : borrow(m_pageMap).values()) {
 #if ENABLE(ACCESSIBILITY_ANIMATION_CONTROL)
         page->updateImageAnimationEnabled();
 #endif
@@ -1480,7 +1488,7 @@ void WebProcess::handlePreferenceChange(const String& domain, const String& key,
 
 void WebProcess::accessibilitySettingsDidChange()
 {
-    for (auto& page : m_pageMap.values())
+    for (auto& page : borrow(m_pageMap).values())
         page->accessibilitySettingsDidChange();
 }
 #endif
@@ -1543,7 +1551,7 @@ void WebProcess::setScreenProperties(WebCore::ScreenProperties&& properties)
 #endif
 
     WebCore::PlatformScreen::updateSingletonProperties(WTF::move(properties));
-    for (auto& page : m_pageMap.values())
+    for (auto& page : borrow(m_pageMap).values())
         page->screenPropertiesDidChange(affectsStyle);
 #if PLATFORM(MAC)
     updatePageScreenProperties();
@@ -1631,13 +1639,13 @@ void WebProcess::systemWillPowerOn()
 
 void WebProcess::systemWillSleep()
 {
-    for (auto& page : m_pageMap.values())
+    for (auto& page : borrow(m_pageMap).values())
         page->processSystemWillSleep();
 }
 
 void WebProcess::systemDidWake()
 {
-    for (auto& page : m_pageMap.values())
+    for (auto& page : borrow(m_pageMap).values())
         page->processSystemDidWake();
 }
 #endif
@@ -1728,6 +1736,13 @@ void WebProcess::getNotifyStateForTesting(const String& name, CompletionHandler<
 
 #endif
 
+#if ENABLE(SCRIPT_SOURCE_PROFILING) && ENABLE(IPC_TESTING_API)
+void WebProcess::flushScriptSourceProfilerForTesting(CompletionHandler<void()>&& completionHandler)
+{
+    flushWebScriptSourceProfilerForTesting(WTF::move(completionHandler));
+}
+#endif
+
 void WebProcess::registerAdditionalFonts(AdditionalFonts&& fonts)
 {
     RetainPtr<NSMutableArray> fontURLs = [NSMutableArray array];
@@ -1784,7 +1799,7 @@ void WebProcess::initializeAccessibility(Vector<SandboxExtension::Handle>&& hand
 
     // Now that the accessibility server is registered, send any deferred
     // remote tokens so the UI process can resolve the remote elements.
-    for (auto& webPage : m_pageMap.values())
+    for (auto& webPage : borrow(m_pageMap).values())
         webPage->sendAccessibilityTokenIfNeeded();
 
     for (auto& extension : extensions)

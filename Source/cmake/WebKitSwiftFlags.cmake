@@ -219,13 +219,23 @@ function(webkit_add_swift_compiler_version_options)
     # Treat these warnings as errors only from Swift 6.4, as CommonBase.xcconfig does for SDKs that ship it. Swift 6.3
     # lacks the `@diagnose` attribute that silences intended DeprecatedDeclaration and UnusedImportAccess warnings,
     # needs `var` bindings in some places (rdar://170907318), and warns about declarations it can't import in headers
-    # WebKit can't change, such as the MSVC C++ library's <span>.
+    # WebKit can't change, such as the MSVC C++ library's <span>. Swift 6.3 doesn't recognize ImplicitStrongCapture.
     if (CMAKE_Swift_COMPILER_VERSION VERSION_GREATER_EQUAL 6.4)
         webkit_add_swift_options(
             "-Werror ClangDeclarationImport"
             "-Werror DeprecatedDeclaration"
+            "-Werror ImplicitStrongCapture"
             "-Werror UnusedImportAccess"
             "-Werror VariableNeverMutated"
+        )
+    endif ()
+
+    # Treat these warnings as errors only from Swift 6.5, as CommonBase.xcconfig does for SDKs that ship it.
+    # Earlier Swift versions don't recognize these diagnostic groups and would emit UnknownWarningGroup warnings.
+    if (CMAKE_Swift_COMPILER_VERSION VERSION_GREATER_EQUAL 6.5)
+        webkit_add_swift_options(
+            "-Werror PublicImportOfProjectInternalModule"
+            "-Werror UnstableGlobalActorShared"
         )
     endif ()
 endfunction()

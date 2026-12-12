@@ -40,21 +40,6 @@ oY6V/ODyNFzbMOIJct2IHbiUf4aaoI6Khm30OcKovDlA+lame0EUE7Zns7XmZOi2JQoglzlV7YOl
 jq3mNhQIq6z+Js/yoLwjxBvSKKROIDHQ4RpOJ+Ryzzyn1Dupiq3Khx2ypYrL6g==
 '''
 
-[[legacy]]
-classes = [
-    "CTEmojiImageAsset",
-    "CTEmojiImageStrike",
-]
-selectors = [
-    { name = "alignmentInset", class = "?" },
-    { name = "cgImage", class = "?" },
-    { name = "initWithContentIdentifier:shortDescription:strikeImages:", class = "?" },
-    { name = "initWithImage:alignmentInset:provenanceInfo:", class = "?" },
-    { name = "provenance", class = "?" },
-    { name = "strikes", class = "?" },
-]
-requires = ["ENABLE_MULTI_REPRESENTATION_HEIC"]
-
 # This is SPI, but it's marked as public on 26.x releases due to rdar://148943382.
 [[legacy]]
 selectors = [
@@ -97,35 +82,20 @@ classes = [
     "AVPlayerController",
     "AVSystemController",
     "AVTouchBarMediaSelectionOption",
-    "CABackdropLayer",
-    "CAFilter",
-    "CALayerHost",
     "LSBundleProxy",
-    "MCProfileConnection",
     "RVItem",
     "RVSelection",
     "SBSStatusBarStyleOverridesAssertion",
     "SBSStatusBarStyleOverridesCoordinator",
-    "SOAuthorization",
-    "SOAuthorizationHints",
     "STDynamicActivityAttributionPublisher",
     "UITextEffectsWindow",
-    "VKCImageAnalysis",
-    "VKCImageAnalysisInteraction",
-    "VKCImageAnalysisOverlayView",
-    "VKCImageAnalyzer",
-    "VKCImageAnalyzerRequest",
     "__AVPlayerLayerView",
 ]
 selectors = [
-    { name = "_attributedStringForRange:", class = "?" },
     { name = "_disambiguated_due_to_CIImage_colorWithCGColor:", class = "?" },
     { name = "_htmlDocumentFragmentString:documentAttributes:subresources:", class = "?" },
     { name = "_isHostedInAnotherProcess", class = "?" },
-    { name = "_performAsDataOwner:block:", class = "?" },
     { name = "_setIgnoreAppSupportedOrientations:", class = "?" },
-    { name = "_setMaximumRecognitionDuration:", class = "?" },
-    { name = "_standardMarkerAttributesForAttributes:", class = "?" },
     { name = "acquireWithHandler:invalidationHandler:", class = "?" },
     { name = "assertionWithStatusBarStyleOverrides:forPID:exclusive:showsWhenForeground:", class = "?" },
     { name = "attributeKeys", class = "?" },
@@ -135,7 +105,6 @@ selectors = [
     { name = "currentTimeStamp", class = "?" },
     { name = "currentValue", class = "AVValueTiming" },
     { name = "document:attachment:forURL:", class = "?" },
-    { name = "filterWithType:", class = "?" },
     { name = "fontWithFamilyName:traits:size:", class = "?" },
     { name = "highlightRange", class = "?" },
     { name = "initWithPlayerLayerView:", class = "?" },
@@ -144,16 +113,11 @@ selectors = [
     { name = "optionID", class = "?" },
     { name = "pictureInPicturePlayerLayerView", class = "?" },
     { name = "processContentKeyRequestInitializationData:options:", class = "?" },
-    { name = "regionBeingDrawn", class = "?" },
-    { name = "reloadValueForKeyPath:", class = "?" },
     { name = "revealRangeAtIndex:selectedRanges:shouldUpdateSelection:", class = "?" },
     { name = "setAllowsHitTesting:", class = "?" },
     { name = "setAttribute:forKey:error:", class = "?" },
-    { name = "setDetectMultipleUtterances:", class = "?" },
     { name = "setHeaderLevel:", class = "?" },
-    { name = "setNeedsLayoutOnGeometryChange:", class = "?" },
     { name = "setRegisteredStyleOverrides:reply:", class = "?" },
-    { name = "setThumbstickUserIntentHandler:", class = "?" },
     { name = "setVideoView:", class = "?" },
     { name = "sharedAVSystemController", class = "?" },
     { name = "sharedTextEffectsWindowForWindowScene:", class = "?" },
@@ -202,7 +166,5 @@ symbols = [
     "VTRestrictVideoDecoders",
     "VTSelectAndCreateVideoDecoderInstance",
     "_CFRunLoopSetPerCalloutAutoreleasepoolEnabled",
-    "vk_cgImageRemoveBackground",
-    "vk_cgImageRemoveBackgroundWithDownsizing",
     "CFStringGetRangeOfCharacterClusterAtIndex",
 ]

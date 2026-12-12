@@ -142,7 +142,8 @@ void UIDelegate::setDelegate(id<WKUIDelegate> delegate)
     m_delegateMethods.webViewRunJavaScriptTextInputPanelWithPromptDefaultTextInitiatedByFrameCompletionHandler = [delegate respondsToSelector:@selector(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:)];
     m_delegateMethods.webViewRequestStorageAccessPanelUnderFirstPartyCompletionHandler = [delegate respondsToSelector:@selector(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:completionHandler:)];
     m_delegateMethods.webViewRequestStorageAccessPanelForDomainUnderCurrentDomainForQuirkDomainsCompletionHandler = [delegate respondsToSelector:@selector(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:forQuirkDomains:completionHandler:)];
-    m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandler = [delegate respondsToSelector:@selector(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)];
+    m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandler = [delegate respondsToSelector:@selector(webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)];
+    m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandlerSPI = [delegate respondsToSelector:@selector(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)];
     m_delegateMethods.webViewRequestGeolocationPermissionForOriginDecisionHandlerSPI = [delegate respondsToSelector:@selector(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)];
     m_delegateMethods.webViewRequestGeolocationPermissionForOriginDecisionHandler = [delegate respondsToSelector:@selector(webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:)];
     m_delegateMethods.webViewRequestGeolocationPermissionForFrameDecisionHandler = [delegate respondsToSelector:@selector(_webView:requestGeolocationPermissionForFrame:decisionHandler:)];
@@ -161,6 +162,8 @@ void UIDelegate::setDelegate(id<WKUIDelegate> delegate)
     m_delegateMethods.showWebView = [delegate respondsToSelector:@selector(_showWebView:)];
     m_delegateMethods.webViewRunModal = [delegate respondsToSelector:@selector(_webViewRunModal:)];
     m_delegateMethods.webViewDidScroll = [delegate respondsToSelector:@selector(_webViewDidScroll:)];
+    m_delegateMethods.webViewWillBeginMagnification = [delegate respondsToSelector:@selector(_webViewWillBeginMagnification:)];
+    m_delegateMethods.webViewDidEndMagnificationWithScaleScrollPositionContentSize = [delegate respondsToSelector:@selector(_webView:didEndMagnificationWithScale:scrollPosition:contentSize:)];
     m_delegateMethods.webViewDidNotHandleWheelEvent = [delegate respondsToSelector:@selector(_webView:didNotHandleWheelEvent:)];
     m_delegateMethods.webViewSetResizable = [delegate respondsToSelector:@selector(_webView:setResizable:)];
     m_delegateMethods.webViewGetWindowFrameWithCompletionHandler = [delegate respondsToSelector:@selector(_webView:getWindowFrameWithCompletionHandler:)];
@@ -655,7 +658,8 @@ void UIDelegate::UIClient::didResignInputElementStrongPasswordAppearance(WebPage
 bool UIDelegate::UIClient::canRunBeforeUnloadConfirmPanel() const
 {
     auto* uiDelegate = m_uiDelegate.get();
-    return uiDelegate && uiDelegate->m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandler;
+    return uiDelegate && (uiDelegate->m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandler
+        || uiDelegate->m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandlerSPI);
 }
 
 void UIDelegate::UIClient::runBeforeUnloadConfirmPanel(WebPageProxy& page, WTF::String&& message, WebFrameProxy*, FrameInfoData&& frameInfo, Function<void(bool)>&& completionHandler)
@@ -664,7 +668,8 @@ void UIDelegate::UIClient::runBeforeUnloadConfirmPanel(WebPageProxy& page, WTF::
     if (!uiDelegate)
         return completionHandler(false);
 
-    if (!uiDelegate->m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandler) {
+    bool usesAPI = uiDelegate->m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandler;
+    if (!usesAPI && !uiDelegate->m_delegateMethods.webViewRunBeforeUnloadConfirmPanelWithMessageInitiatedByFrameCompletionHandlerSPI) {
         completionHandler(false);
         return;
     }
@@ -675,13 +680,20 @@ void UIDelegate::UIClient::runBeforeUnloadConfirmPanel(WebPageProxy& page, WTF::
         return;
     }
 
-    auto checker = CompletionHandlerCallChecker::create(delegate.get(), @selector(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:));
-    [delegate _webView:uiDelegate->m_webView.get().get() runBeforeUnloadConfirmPanelWithMessage:message.createNSString().get() initiatedByFrame:wrapper(API::FrameInfo::create(WTF::move(frameInfo))).get() completionHandler:makeBlockPtr([completionHandler = WTF::move(completionHandler), checker = WTF::move(checker)] (BOOL result) mutable {
+    auto checker = CompletionHandlerCallChecker::create(delegate.get(), usesAPI ? @selector(webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:) : @selector(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:));
+    auto block = makeBlockPtr([completionHandler = WTF::move(completionHandler), checker = WTF::move(checker)](BOOL result) mutable {
         if (checker->completionHandlerHasBeenCalled())
             return;
         completionHandler(result);
         checker->didCallCompletionHandler();
-    }).get()];
+    });
+    RetainPtr frame = wrapper(API::FrameInfo::create(WTF::move(frameInfo)));
+    if (usesAPI) {
+        [delegate webView:uiDelegate->m_webView.get().get() runBeforeUnloadConfirmPanelWithMessage:message.createNSString().get() initiatedByFrame:frame.get() completionHandler:makeBlockPtr([block = WTF::move(block)](WKBeforeUnloadConfirmResult result) {
+            block(result == WKBeforeUnloadConfirmResultLeave);
+        }).get()];
+    } else
+        [delegate _webView:uiDelegate->m_webView.get().get() runBeforeUnloadConfirmPanelWithMessage:message.createNSString().get() initiatedByFrame:frame.get() completionHandler:block.get()];
 }
 
 void UIDelegate::UIClient::exceededDatabaseQuota(WebPageProxy*, WebFrameProxy*, API::SecurityOrigin* securityOrigin, const WTF::String& databaseName, const WTF::String& displayName, unsigned long long currentQuota, unsigned long long currentOriginUsage, unsigned long long currentUsage, unsigned long long expectedUsage, Function<void (unsigned long long)>&& completionHandler)
@@ -1094,6 +1106,32 @@ void UIDelegate::UIClient::pageDidScroll(WebPageProxy*)
         return;
     
     [delegate _webViewDidScroll:uiDelegate->m_webView.get().get()];
+}
+
+void UIDelegate::UIClient::willBeginMagnification(WebPageProxy&)
+{
+    RefPtr uiDelegate = m_uiDelegate;
+    if (!uiDelegate || !uiDelegate->m_delegateMethods.webViewWillBeginMagnification)
+        return;
+
+    RetainPtr delegate = uiDelegatePrivate();
+    if (!delegate)
+        return;
+
+    [delegate _webViewWillBeginMagnification:uiDelegate->m_webView.get()];
+}
+
+void UIDelegate::UIClient::didEndMagnification(WebPageProxy&, double scale, WebCore::FloatPoint scrollPosition, WebCore::FloatSize contentSize)
+{
+    RefPtr uiDelegate = m_uiDelegate;
+    if (!uiDelegate || !uiDelegate->m_delegateMethods.webViewDidEndMagnificationWithScaleScrollPositionContentSize)
+        return;
+
+    RetainPtr delegate = uiDelegatePrivate();
+    if (!delegate)
+        return;
+
+    [delegate _webView:uiDelegate->m_webView.get() didEndMagnificationWithScale:scale scrollPosition:scrollPosition contentSize:contentSize];
 }
 
 void UIDelegate::UIClient::didNotHandleWheelEvent(WebPageProxy*, const NativeWebWheelEvent& event)

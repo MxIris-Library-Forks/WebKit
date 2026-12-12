@@ -40,6 +40,7 @@
 #include "DocumentTimeline.h"
 #include "DocumentView.h"
 #include "EventTarget.h"
+#include "HTMLAreaElement.h"
 #include "HTMLBodyElement.h"
 #include "HTMLInputElement.h"
 #include "HTMLMeterElement.h"
@@ -267,6 +268,7 @@ void TreeResolver::resetStyleForNonRenderedDescendants(Element& subtreeRoot)
             if (element->needsStyleRecalc()) {
                 element->resetComputedStyle();
                 element->resetStyleRelations();
+                element->resetStyleResolutionFlags();
                 element->setHasValidStyle();
             }
         }
@@ -293,6 +295,16 @@ static bool affectsRenderedSubtree(Element& element, const Style::ComputedStyle&
     if (element.renderOrDisplayContentsStyle())
         return true;
     if (element.rendererIsNeeded(newStyle))
+        return true;
+    return false;
+}
+
+static bool keepsDisplayNoneStyle(const Element& element)
+{
+    if (element.hasDisplayNone())
+        return true;
+    // RenderTreeUpdater transfers the outline of a focused <area> to its image for the focus ring.
+    if (is<HTMLAreaElement>(element))
         return true;
     return false;
 }
@@ -364,7 +376,7 @@ auto TreeResolver::resolveElement(Element& element, const Style::ComputedStyle* 
 
     if (!affectsRenderedSubtree(element, *update.style)) {
         styleable.setLastStyleChangeEventStyle(nullptr);
-        if (update.style->display() == DisplayType::None && element.hasDisplayNone())
+        if (update.style->display() == DisplayType::None && keepsDisplayNoneStyle(element))
             return { WTF::move(update), DescendantsToResolve::None };
         return { };
     }
@@ -1060,8 +1072,7 @@ ElementUpdate TreeResolver::createAnimatedElementUpdate(ResolvedStyle&& resolved
             timeline->styleOriginatedAnimationsWereCreated();
     }
 
-    if (animationsAffectedDisplay)
-        newStyle->setHasDisplayAffectedByAnimations();
+    styleable.setHasDisplayAffectedByAnimations(animationsAffectedDisplay);
 
     bool shouldRecompositeLayer = animationImpact.contains(AnimationImpact::RequiresRecomposite) || element->styleResolutionShouldRecompositeLayer();
 
@@ -1112,6 +1123,19 @@ std::unique_ptr<Style::ComputedStyle> TreeResolver::resolveAfterChangeStyleForNo
     return resolveAgainInDifferentContext(resolvedStyle, styleable, parentStyle, PropertyCascade::normalPropertyTypes(), { }, resolutionContext);
 }
 
+bool TreeResolver::hasPositionOptions(Element& element) const
+{
+    if (m_positionOptions.isEmpty())
+        return false;
+    auto hasOptions = [&](std::optional<PseudoElementIdentifier> identifier) {
+        return m_positionOptions.contains(Styleable { element, identifier });
+    };
+    return hasOptions({ })
+        || hasOptions(PseudoElementIdentifier { PseudoElementType::Before })
+        || hasOptions(PseudoElementIdentifier { PseudoElementType::After })
+        || hasOptions(PseudoElementIdentifier { PseudoElementType::Backdrop });
+}
+
 std::unique_ptr<Style::ComputedStyle> TreeResolver::resolveAgainInDifferentContext(const ResolvedStyle& resolvedStyle, const Styleable& styleable, const Style::ComputedStyle& parentStyle, OptionSet<PropertyCascade::PropertyType> properties, std::optional<BuilderPositionTryFallback>&& positionTryFallback, const ResolutionContext& resolutionContext)
 {
     ASSERT(resolvedStyle.matchResult);
@@ -1140,6 +1164,9 @@ std::unique_ptr<Style::ComputedStyle> TreeResolver::resolveAgainInDifferentConte
     };
 
     styleBuilder.applyAllProperties();
+
+    if (styleBuilder.state().positionTryFallback())
+        commitElementResolutionFlags(styleable.element, *newStyle, styleBuilder.state().elementResolutionFlags());
 
     if (newStyle->display() == DisplayType::None)
         return nullptr;
@@ -1313,10 +1340,10 @@ auto TreeResolver::determineResolutionType(const Element& element, const Style::
                 return false;
             if (!parentChanges.contains(Change::FastPathInherited))
                 return false;
-            if (!existingStyle || existingStyle->disallowsFastPathInheritance())
+            if (!existingStyle || element.styleDisallowsFastPathInheritance())
                 return false;
             // Some non-inherited property changed along with a fast-path property and we may need to inherit it too.
-            if (parentChanges.contains(Change::NonInherited) && existingStyle->hasExplicitlyInheritedProperties())
+            if (parentChanges.contains(Change::NonInherited) && element.styleHasExplicitlyInheritedProperties())
                 return false;
             return true;
         };
@@ -1325,7 +1352,7 @@ auto TreeResolver::determineResolutionType(const Element& element, const Style::
     case DescendantsToResolve::All:
         return ResolutionType::Full;
     case DescendantsToResolve::ChildrenWithExplicitInherit:
-        if (!existingStyle || existingStyle->hasExplicitlyInheritedProperties())
+        if (!existingStyle || element.styleHasExplicitlyInheritedProperties())
             return ResolutionType::Full;
         return { };
     };
@@ -1484,8 +1511,11 @@ void TreeResolver::resolveComposedTree()
         if (resolutionType) {
             element->resetComputedStyle();
 
-            if (*resolutionType == ResolutionType::Full)
+            if (*resolutionType == ResolutionType::Full) {
                 element->resetStyleRelations();
+                if (!hasPositionOptions(element))
+                    element->resetStyleResolutionFlags();
+            }
 
             if (element->hasCustomStyleResolveCallbacks())
                 element->willRecalcStyle(parent.changes);

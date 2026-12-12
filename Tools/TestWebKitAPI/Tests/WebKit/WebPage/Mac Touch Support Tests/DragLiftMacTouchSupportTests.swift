@@ -71,7 +71,7 @@ extension MacTouchSupportTests {
 
         let page: WebPage = {
             var configuration = WebPage.Configuration()
-            configuration.siteIsolationEnabled = true
+            configuration.enableSiteIsolation()
             return WebPage(configuration: configuration)
         }()
 
@@ -565,7 +565,300 @@ extension MacTouchSupportTests.DragLift {
         let events = try await dragAndContextMenuEvents()
         #expect(events == ["dragstart", "dragend"])
     }
+
+    @Test(.enabled(if: appKitOffersTouchDragsOfSelections, "Needs AppKit to offer WebKit the touch drag of a selection"))
+    func liftedSelectionIsDrawnOnAPlatterInThePageBackgroundColor() async throws {
+        let html = """
+            <body style="background-color: yellow;">
+            <div id="div" style="font-size: 30px; color: blue;">\(Self.text)</div>
+            </body>
+            """
+        try await page.load(html: html).wait()
+        try await selectCrazy()
+
+        let crazyBounds = try await screenBoundsOfText("crazy")
+        let crazyViewBounds = try await viewBoundsOfText("crazy")
+
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1) {
+            await recap.play { composer in
+                composer.humanTap(at: crazyBounds.center, for: .seconds(0.5))
+            }
+        }
+
+        #expect(drags.gestureNames == ["NSTextSelectionManager.DragPress"])
+        let item = try #require(drags.first?.items.first)
+        try expectPlatter(item, around: crazyViewBounds, color: Self.yellow, textColor: Self.blue)
+    }
+
+    @Test(.enabled(if: appKitOffersTouchDragsOfSelections, "Needs AppKit to offer WebKit the touch drag of a selection"))
+    func liftedSelectionThatWouldBeIllegibleOnThePlatterKeepsItsBackground() async throws {
+        // A gradient is a background image, so the platter's color comes from the page instead: white, like the text.
+        let html = """
+            <body style="background-color: white;">
+            <div id="div" style="font-size: 30px; color: white; background-image: linear-gradient(black, black);">\(Self.text)</div>
+            </body>
+            """
+        try await page.load(html: html).wait()
+        try await selectCrazy()
+
+        let crazyBounds = try await screenBoundsOfText("crazy")
+        let crazyViewBounds = try await viewBoundsOfText("crazy")
+
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1) {
+            await recap.play { composer in
+                composer.humanTap(at: crazyBounds.center, for: .seconds(0.5))
+            }
+        }
+
+        let item = try #require(drags.first?.items.first)
+        try expectPlatter(item, around: crazyViewBounds, color: Self.white, textColor: Self.white)
+        let image = try #require(item.image)
+        #expect(middleRowColors(of: image).contains { compareColors($0, Self.black, tolerance: 0.1) })
+    }
+
+    @Test(.enabled(if: appKitOffersTouchDragsOfSelections, "Needs AppKit to offer WebKit the touch drag of a selection"))
+    func liftedSelectionWithAnImageIncludesOnlyWhatIsSelected() async throws {
+        let baseURL = try #require(Bundle.testResources.resourceURL)
+        let html = """
+            <body style="background-color: yellow;">
+            <div style="font-size: 30px; color: blue;">
+            <span id="before">Not selected</span> <span id="first">first</span> <img id="image" src="400x400-green.png" width="30" height="30"><br>
+            <span id="last">last</span> not selected
+            </div>
+            </body>
+            """
+        try await page.load(html: html, baseURL: baseURL).wait()
+        try await page.callJavaScript {
+            """
+            const first = document.getElementById("first").firstChild;
+            const last = document.getElementById("last").firstChild;
+            getSelection().setBaseAndExtent(first, 0, last, last.length);
+            """
+        }
+        await page.waitForNextPresentationUpdate()
+
+        let firstBounds = try await screenBounds(ofElementWithID: "first")
+        let imageViewBounds = try await viewBounds(ofElementWithID: "image")
+        let beforeViewBounds = try await viewBounds(ofElementWithID: "before")
+
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1) {
+            await recap.play { composer in
+                composer.humanTap(at: firstBounds.center, for: .seconds(0.5))
+            }
+        }
+
+        #expect(drags.gestureNames == ["NSTextSelectionManager.DragPress"])
+        let item = try #require(drags.first?.items.first)
+        let image = try #require(item.image)
+        let imageCenter = CGPoint(x: imageViewBounds.midX - item.frame.minX, y: imageViewBounds.midY - item.frame.minY)
+        #expect(compareColors(pixelColor(of: image, at: imageCenter), Self.green, tolerance: 0.02))
+        // The words before the selection share its first line, but aren't lifted with it.
+        let beforeTheSelection = CGPoint(x: beforeViewBounds.midX - item.frame.minX, y: beforeViewBounds.minY + 6 - item.frame.minY)
+        #expect(try #require(pixelColor(of: image, at: beforeTheSelection)).alphaComponent == 0)
+    }
+
+    @Test
+    func touchDraggedLinkIsLiftedOnAPlatter() async throws {
+        let html = """
+            <body style="background-color: yellow;">
+            <a id="link" href="https://webkit.org" style="font-size: 30px; color: blue;">WebKit Link</a>
+            \(Self.recordLinkBoundsAtDragStart)
+            </body>
+            """
+        try await page.load(html: html).wait()
+
+        let linkBounds = try await screenBounds(ofElementWithID: "link")
+        let drags = try await recordingTouchDrag(from: linkBounds.center)
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        let linkViewBounds = try await linkViewBoundsAtDragStart()
+        let item = try #require(drags.first?.items.first)
+        try expectPlatter(item, around: linkViewBounds, color: Self.yellow, textColor: Self.blue)
+    }
+
+    @Test
+    func touchDraggedLinkOnTwoLinesIsLiftedOnAPlatterShapedToItsLines() async throws {
+        let html = """
+            <body style="background-color: yellow;">
+            <div style="font-size: 30px;">Some text <a id="link" href="https://webkit.org" style="color: blue;">a <b id="bold">bold</b> link<br>on <i>two</i> lines</a></div>
+            \(Self.recordLinkBoundsAtDragStart)
+            </body>
+            """
+        try await page.load(html: html).wait()
+
+        let boldBounds = try await screenBounds(ofElementWithID: "bold")
+        let drags = try await recordingTouchDrag(from: boldBounds.center)
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        let linkViewBounds = try await linkViewBoundsAtDragStart()
+        let item = try #require(drags.first?.items.first)
+        #expect(item.frame.insetBy(dx: 8, dy: 4).contains(linkViewBounds))
+        // The link's first line starts after "Some text", so the platter has nothing in its top left corner.
+        let image = try #require(item.image)
+        let beforeTheLink = try #require(pixelColor(of: image, at: CGPoint(x: 16, y: 12)))
+        #expect(beforeTheLink.alphaComponent == 0)
+    }
+
+    @Test
+    func touchDraggedImageIsFullyOpaque() async throws {
+        try await loadHTMLWithImage()
+
+        let imageBounds = try await screenBounds(ofElementWithID: "image")
+        let drags = try await recordingTouchDrag(from: imageBounds.center)
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        let image = try #require(drags.first?.items.first?.image)
+        let center = try #require(pixelColor(of: image, at: CGPoint(x: image.size.width / 2, y: image.size.height / 2)))
+        #expect(center.alphaComponent > 0.95)
+    }
+
+    @Test
+    func mouseDraggedImageIsStillDimmed() async throws {
+        try await loadHTMLWithImage()
+
+        let imageViewBounds = try await viewBounds(ofElementWithID: "image")
+        let items = try await withStandInMouseDrag(at: imageViewBounds.center) {}
+
+        let image = try #require(items.first?.image)
+        let center = try #require(pixelColor(of: image, at: CGPoint(x: image.size.width / 2, y: image.size.height / 2)))
+        #expect(abs(center.alphaComponent - 0.75) < 0.05)
+    }
 }
+
+#if HAVE_APPKIT_DRAG_CONTEXT_MENU_PROVIDER
+extension MacTouchSupportTests.DragLift {
+    @Test
+    func holdingStillOnLinkLiftsItAtTheMediumPress() async throws {
+        try await page.load(html: Self.linkHTML).wait()
+        let linkBounds = try await screenBounds(ofElementWithID: "link")
+
+        // Perfectly still, so that only the drag press itself can start the drag.
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1) {
+            await recap.play { composer in
+                composer.drag(withStart: linkBounds.center, end: linkBounds.center, duration: .seconds(0.6))
+            }
+        }
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        let gestureState = try #require(drags.gestureStates.first)
+        #expect(gestureState == .began || gestureState == .changed)
+    }
+
+    @Test
+    func holdingStillOnImageLiftsItAtTheMediumPress() async throws {
+        try await loadHTMLWithImage()
+        let imageBounds = try await screenBounds(ofElementWithID: "image")
+
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1) {
+            await withMockedImageAnalyzer(response: .success(.init(lines: [])), after: .zero) {
+                await recap.play { composer in
+                    composer.drag(withStart: imageBounds.center, end: imageBounds.center, duration: .seconds(0.6))
+                }
+            }
+        }
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        let gestureState = try #require(drags.gestureStates.first)
+        #expect(gestureState == .began || gestureState == .changed)
+    }
+
+    @Test
+    func holdingStillOnDraggableElementDoesNotLiftIt() async throws {
+        let html = #"<div id="draggable" draggable="true" style="width: 200px; height: 100px; background: blue;"></div>"#
+        try await page.load(html: html).wait()
+        let draggableBounds = try await screenBounds(ofElementWithID: "draggable")
+
+        // Only links and images lift at the medium press; other draggable content still waits for the touch to move.
+        let drags = try await recordingGestureDrags {
+            await recap.play { composer in
+                composer.drag(withStart: draggableBounds.center, end: draggableBounds.center, duration: .seconds(0.6))
+            }
+        }
+        await page.waitForPendingMouseEvents()
+
+        #expect(drags.count == 0)
+    }
+
+    @Test
+    func holdingStillOnLinkPresentsItsMenuOnceTheDragDwells() async throws {
+        try await page.load(html: Self.linkHTML).wait()
+        try await recordDragAndContextMenuEvents()
+        let linkBounds = try await screenBounds(ofElementWithID: "link")
+
+        var presentedMenus: RecordedMenuPresentations?
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1, startingRealDrags: true) {
+            presentedMenus = try await recordingMenuPresentations(expectingAtLeast: 1) {
+                await recap.play { composer in
+                    composer.humanTap(at: linkBounds.center, for: .seconds(2))
+                }
+                try await waitForDragEnd()
+            }
+        }
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        // The drag's menu, and not the long press's as well.
+        #expect(presentedMenus?.count == 1)
+        #expect(presentedMenus?.menusPresentedByDrags.count == 1)
+        let menu = try #require(presentedMenus?.menus.first)
+        #expect(containsItem(withIdentifier: _WKMenuItemIdentifierOpenLink, in: menu))
+        let events = try await dragAndContextMenuEvents()
+        #expect(events == ["dragstart", "contextmenu", "dragend"])
+    }
+
+    @Test
+    func draggingLinkAwayBeforeTheDwellDoesNotAskForItsMenu() async throws {
+        try await page.load(html: Self.linkHTML).wait()
+        try await recordDragAndContextMenuEvents()
+        let linkBounds = try await screenBounds(ofElementWithID: "link")
+        let moveEnd = CGPoint(x: linkBounds.center.x + 200, y: linkBounds.center.y + 150)
+
+        // Still moving once the dwell would have elapsed, so a dwell that movement didn't cancel would show its menu.
+        var presentedMenus: RecordedMenuPresentations?
+        let drags = try await recordingGestureDrags(expectingAtLeast: 1, startingRealDrags: true) {
+            presentedMenus = try await recordingMenuPresentations {
+                await recap.play { composer in
+                    composer.drag(withStart: linkBounds.center, end: moveEnd, duration: .seconds(1), tapAndWait: .seconds(0.45))
+                }
+                try await waitForDragEnd()
+            }
+        }
+
+        #expect(drags.gestureNames == ["WKDragPressGesture"])
+        #expect(presentedMenus?.count == 0)
+        let events = try await dragAndContextMenuEvents()
+        #expect(events == ["dragstart", "dragend"])
+    }
+
+    @Test
+    func declinedLinkDragPresentsLongPressMenu() async throws {
+        let html = """
+            \(Self.linkHTML)
+            <script>
+            document.addEventListener("dragstart", event => event.preventDefault());
+            </script>
+            """
+        try await page.load(html: html).wait()
+        let linkBounds = try await screenBounds(ofElementWithID: "link")
+
+        var presentedMenus: RecordedMenuPresentations?
+        let drags = try await recordingGestureDrags {
+            presentedMenus = try await recordingMenuPresentations(expectingAtLeast: 1) {
+                await recap.play { composer in
+                    composer.humanTap(at: linkBounds.center, for: .seconds(2))
+                }
+            }
+        }
+        await page.waitForPendingMouseEvents()
+
+        #expect(drags.count == 0)
+        #expect(presentedMenus?.count == 1)
+        #expect(presentedMenus?.menusPresentedByDrags.isEmpty == true)
+        let menu = try #require(presentedMenus?.menus.first)
+        #expect(containsItem(withIdentifier: _WKMenuItemIdentifierOpenLink, in: menu))
+        #expect(try await contextMenuEventCount() == 1)
+    }
+}
+#endif // HAVE_APPKIT_DRAG_CONTEXT_MENU_PROVIDER
 
 extension MacTouchSupportTests.DragLiftWithSiteIsolation {
     @Test
@@ -640,6 +933,22 @@ extension MacTouchSupportTests.DragLiftWithSiteIsolation {
 }
 
 extension MacTouchSupportTests.DragLift {
+    private static let yellow = NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1)
+    private static let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+    private static let green = NSColor(srgbRed: 0, green: 128.0 / 255, blue: 0, alpha: 1)
+    private static let white = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    private static let black = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+
+    // The touch pans the page until the drag starts, so a test measures the link then.
+    private static let recordLinkBoundsAtDragStart = """
+        <script>
+        document.addEventListener("dragstart", () => {
+            const bounds = document.getElementById("link").getBoundingClientRect();
+            window.linkBoundsAtDragStart = [bounds.x, bounds.y, bounds.width, bounds.height];
+        });
+        </script>
+        """
+
     private static let linkHTML = """
         <a id="link" href="https://webkit.org" style="font-size: 30px; display: block;">WebKit Link</a>
         <script>
@@ -675,6 +984,63 @@ extension MacTouchSupportTests.DragLift {
     // The page isn't scrolled or inset, and the view is flipped, so viewport coordinates are view coordinates.
     private func viewBounds(ofElementWithID id: String) async throws -> CGRect {
         CGRect(try await page.callJavaScript(JavaScriptMessages.BoundingClientRect(elementID: id)))
+    }
+
+    private func viewBoundsOfText(_ text: String) async throws -> CGRect {
+        let range = try #require(Self.text.utf16Range(of: text))
+        return CGRect(try await page.callJavaScript(JavaScriptMessages.BoundingClientRect(in: "div", range: range)))
+    }
+
+    private func linkViewBoundsAtDragStart() async throws -> CGRect {
+        let bounds = try await page.callJavaScript(returning: [Double].self) { "return window.linkBoundsAtDragStart ?? [];" }
+        try #require(bounds.count == 4, "The page saw the link's dragstart")
+        return CGRect(x: bounds[0], y: bounds[1], width: bounds[2], height: bounds[3])
+    }
+
+    private func loadHTMLWithImage() async throws {
+        let baseURL = try #require(Bundle.testResources.resourceURL)
+        let html = #"<img id="image" src="400x400-green.png" style="display: block; margin: 50px;">"#
+        try await page.load(html: html, baseURL: baseURL).wait()
+    }
+
+    // Moves before the long press would present a menu; the mock spares an image's drag press the wait for Live Text.
+    private func recordingTouchDrag(from point: CGPoint) async throws -> RecordedGestureDrags {
+        let end = CGPoint(x: point.x + 100, y: point.y + 100)
+        return try await recordingGestureDrags(expectingAtLeast: 1) {
+            await withMockedImageAnalyzer(response: .success(.init(lines: [])), after: .zero) {
+                await recap.play { composer in
+                    composer.drag(withStart: point, end: end, duration: .seconds(0.5), tapAndWait: .seconds(0.5))
+                }
+            }
+        }
+    }
+
+    // AppKit pads the platter by 12 points beside the content, 7 above it and 8 below, and rounds its corners by 12.
+    private func expectPlatter(
+        _ item: RecordedGestureDrags.Item,
+        around contentBounds: CGRect,
+        color: NSColor,
+        textColor: NSColor,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        #expect(item.frame.insetBy(dx: 8, dy: 4).contains(contentBounds), sourceLocation: sourceLocation)
+        #expect(item.frame.width < contentBounds.width + 40, sourceLocation: sourceLocation)
+        #expect(item.frame.height < contentBounds.height + 30, sourceLocation: sourceLocation)
+
+        let image = try #require(item.image, sourceLocation: sourceLocation)
+        let padding = try #require(pixelColor(of: image, at: CGPoint(x: 4, y: image.size.height / 2)), sourceLocation: sourceLocation)
+        #expect(compareColors(padding, color, tolerance: 0.02), sourceLocation: sourceLocation)
+        let corner = try #require(pixelColor(of: image, at: .zero), sourceLocation: sourceLocation)
+        #expect(corner.alphaComponent == 0, sourceLocation: sourceLocation)
+
+        #expect(middleRowColors(of: image).contains { compareColors($0, textColor, tolerance: 0.1) }, sourceLocation: sourceLocation)
+    }
+
+    private func middleRowColors(of image: NSImage) -> [NSColor] {
+        stride(from: 12.0, to: image.size.width - 12, by: 1)
+            .compactMap {
+                pixelColor(of: image, at: CGPoint(x: $0, y: image.size.height / 2))
+            }
     }
 
     private func containsItem(withIdentifier identifier: String, in menu: NSMenu) -> Bool {
@@ -755,7 +1121,7 @@ extension MacTouchSupportTests.DragLift {
             wrapping: { originalImplementation in
                 let original = unsafe unsafeBitCast(originalImplementation, to: OriginalBeginDraggingSession.self)
                 let beginDraggingSession: BeginDraggingSession = { view, items, gesture, source in
-                    recorded.record(gesture)
+                    recorded.record(gesture, items: items.compactMap { $0 as? NSDraggingItem })
                     if refusingDrags {
                         return nil
                     }
@@ -789,7 +1155,7 @@ extension MacTouchSupportTests.DragLift {
             completion?()
         }
         let popUpMenu: PopUpMenu = { menu, _, _ in
-            recorded.record(menu)
+            recorded.record(menu, presentedByDrag: true)
         }
         let popUpContextMenuWithEvent: PopUpContextMenuWithEvent = { _, menu, _, _ in
             recorded.record(menu)
@@ -854,12 +1220,17 @@ extension MacTouchSupportTestSuite {
     }
 
     // A stand-in session doesn't end by itself, so the drag stays the page's current one until `body` returns.
-    fileprivate func withStandInMouseDrag(at point: CGPoint, during body: @MainActor () async throws -> Void) async throws {
+    @discardableResult
+    fileprivate func withStandInMouseDrag(
+        at point: CGPoint,
+        during body: @MainActor () async throws -> Void
+    ) async throws -> [RecordedGestureDrags.Item] {
         typealias BeginDraggingSession = @MainActor @convention(block) (NSView, NSArray, NSEvent, AnyObject) -> NSDraggingSession
 
         let standInSession = StandInDraggingSession()
-        let beginDraggingSession: BeginDraggingSession = { _, _, _, _ in
+        let beginDraggingSession: BeginDraggingSession = { _, items, _, _ in
             standInSession.began = true
+            standInSession.items = items.compactMap { ($0 as? NSDraggingItem).map(RecordedGestureDrags.Item.init) }
             return standInSession.session
         }
 
@@ -886,6 +1257,7 @@ extension MacTouchSupportTestSuite {
             draggingSource.draggingSession?(standInSession.session, endedAt: .zero, operation: [])
         }
         try await body()
+        return standInSession.items
     }
 }
 
@@ -914,11 +1286,12 @@ private final class RequestSentFlag {
     var sent = false
 }
 
-/// A drag session that stands in for AppKit's, and whether it has begun.
+/// A drag session that stands in for AppKit's, whether it has begun, and the items it began with.
 @MainActor
 private final class StandInDraggingSession {
     let session = NSDraggingSession()
     var began = false
+    var items: [RecordedGestureDrags.Item] = []
 }
 
 /// Holds the context menus the page proposes until each one is released.
@@ -948,19 +1321,46 @@ private final class MenuHoldingUIDelegate: NSObject, WKUIDelegate {
     }
 }
 
-/// The gesture-driven drags begun while recording, and the state and name of each one's gesture.
+/// The gesture-driven drags begun while recording.
 @MainActor
 private final class RecordedGestureDrags {
-    private(set) var gestureStates: [NSGestureRecognizer.State] = []
-    private(set) var gestureNames: [String?] = []
+    struct Item {
+        let frame: CGRect
+        let image: NSImage?
 
-    var count: Int {
-        gestureStates.count
+        @MainActor
+        init(_ draggingItem: NSDraggingItem) {
+            frame = draggingItem.draggingFrame
+            image = draggingItem.imageComponents?.first { $0.key == .icon }?.contents as? NSImage
+        }
     }
 
-    func record(_ gesture: NSGestureRecognizer) {
-        gestureStates.append(gesture.state)
-        gestureNames.append(gesture.name)
+    struct Drag {
+        let gestureState: NSGestureRecognizer.State
+        let gestureName: String?
+        let items: [Item]
+    }
+
+    private(set) var drags: [Drag] = []
+
+    var count: Int {
+        drags.count
+    }
+
+    var first: Drag? {
+        drags.first
+    }
+
+    var gestureStates: [NSGestureRecognizer.State] {
+        drags.map(\.gestureState)
+    }
+
+    var gestureNames: [String?] {
+        drags.map(\.gestureName)
+    }
+
+    func record(_ gesture: NSGestureRecognizer, items: [NSDraggingItem]) {
+        drags.append(Drag(gestureState: gesture.state, gestureName: gesture.name, items: items.map(Item.init)))
     }
 }
 
@@ -968,13 +1368,18 @@ private final class RecordedGestureDrags {
 @MainActor
 private final class RecordedMenuPresentations {
     private(set) var menus: [NSMenu] = []
+    // An NSDragContextMenuController presents its menu through a different NSMenu method than a long press does.
+    private(set) var menusPresentedByDrags: [NSMenu] = []
 
     var count: Int {
         menus.count
     }
 
-    func record(_ menu: NSMenu) {
+    func record(_ menu: NSMenu, presentedByDrag: Bool = false) {
         menus.append(menu)
+        if presentedByDrag {
+            menusPresentedByDrags.append(menu)
+        }
     }
 }
 

@@ -74,7 +74,7 @@ RetainPtr<NSDictionary> GPUProcess::additionalStateForDiagnosticReport() const
     auto stateDictionary = adoptNS([[NSMutableDictionary alloc] initWithCapacity:1]);
     if (!m_webProcessConnections.isEmpty()) {
         auto webProcessConnectionInfo = adoptNS([[NSMutableDictionary alloc] initWithCapacity:m_webProcessConnections.size()]);
-        for (auto& identifierAndConnection : m_webProcessConnections) {
+        for (auto& identifierAndConnection : borrow(m_webProcessConnections)) {
             auto& [webProcessIdentifier, connection] = identifierAndConnection;
             auto& backendMap = connection->remoteRenderingBackendMap();
             if (backendMap.isEmpty())
@@ -82,7 +82,7 @@ RetainPtr<NSDictionary> GPUProcess::additionalStateForDiagnosticReport() const
 
             auto stateInfo = adoptNS([[NSMutableDictionary alloc] initWithCapacity:backendMap.size()]);
             // FIXME: Log some additional diagnostic state on RemoteRenderingBackend.
-            [webProcessConnectionInfo setObject:stateInfo.get() forKey:webProcessIdentifier.loggingString().createNSString().get()];
+            [webProcessConnectionInfo setObject:stateInfo.get() forKey:createNSString(webProcessIdentifier.loggingString()).get()];
         }
 
         if ([webProcessConnectionInfo count])

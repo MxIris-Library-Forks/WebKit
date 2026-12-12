@@ -48,6 +48,9 @@
 #include "FrameSelection.h"
 #include "GraphicsLayer.h"
 #include "HTMLModelElement.h"
+#if ENABLE(VIDEO)
+#include "HTMLVideoElement.h"
+#endif
 #include "IntersectionObserver.h"
 #include "IntersectionObserverCallback.h"
 #include "IntersectionObserverEntry.h"
@@ -293,7 +296,9 @@ private:
 
 SpatialPortalController::SpatialPortalController(Element& element)
     : m_portalElement(element)
+    , m_document(element.document())
 {
+    protect(element.document())->registerSpatialPortalController(*this);
 #if ENABLE(MODEL_PROCESS)
     if (RefPtr page = element.document().page())
         m_page = *page;
@@ -302,7 +307,15 @@ SpatialPortalController::SpatialPortalController(Element& element)
 
 SpatialPortalController::~SpatialPortalController()
 {
-    ASSERT(!m_handlesGesture);
+    m_isBeingDestroyed = true;
+
+    if (RefPtr document = std::exchange(m_document, nullptr))
+        document->unregisterSpatialPortalController(*this);
+
+    if (m_handlesGesture) {
+        m_portalAction = PortalActionKind::None;
+        updateGestureHandling();
+    }
 
     m_intersectionObserver = nullptr;
     m_visibilityChangeClient = nullptr;
@@ -312,15 +325,23 @@ SpatialPortalController::~SpatialPortalController()
 
 void SpatialPortalController::prepareForRemoval()
 {
+    RefPtr element = m_portalElement;
+    RefPtr document = std::exchange(m_document, nullptr);
+    bool isTearingDown = m_isBeingDestroyed || !element || !document || document->renderTreeState() == Document::RenderTreeState::BeingDestroyed;
+
+    if (document)
+        document->unregisterSpatialPortalController(*this);
+
 #if ENABLE(CONNECTED_VOLUMETRIC_SCENE)
-    if (RefPtr element = m_portalElement.get())
+    if (element)
         ElementVolumetricScene::exitVolumetricScene(*element);
 #endif
 
     m_portalAction = PortalActionKind::None;
     updateGestureHandling();
 
-    hostedPromotedChildrenDidChange();
+    if (!isTearingDown)
+        hostedPromotedChildrenDidChange();
     m_promotedChildren.clear();
 #if ENABLE(MODEL_ELEMENT_ENVIRONMENT_MAP)
     if (m_environmentMapLoader)
@@ -328,6 +349,42 @@ void SpatialPortalController::prepareForRemoval()
 #endif
 
     stopObservingPortalVisibility();
+}
+
+void SpatialPortalController::prepareForDocumentSuspension()
+{
+    if (m_isSuspended)
+        return;
+    m_isSuspended = true;
+
+    if (!m_modelPlayer)
+        return;
+
+    for (auto& entry : m_hostedModels)
+        saveChildState(entry.key, entry.value, /* onSuspend */ true);
+
+    deleteModelPlayer();
+}
+
+void SpatialPortalController::resumeFromDocumentSuspension()
+{
+    if (!m_isSuspended)
+        return;
+    m_isSuspended = false;
+
+    RefPtr element = m_portalElement;
+    if (!element)
+        return;
+
+    // Defer model backing creation until after CachedPage::restore() finishes so
+    // synchronous GPUProcess IPC does not block navigation completion.
+    element->document().eventLoop().queueTask(TaskSource::ModelElement, [weakThis = WeakPtr { *this }] {
+        CheckedPtr controller = weakThis;
+        if (!controller || controller->m_isSuspended || controller->m_isBeingDestroyed)
+            return;
+        controller->pushPromotedChildrenToPlayer();
+        controller->loadChildModelsIfReady();
+    });
 }
 
 HTMLModelElement* SpatialPortalController::hostedModelElement(NodeIdentifier nodeID) const
@@ -527,6 +584,9 @@ void SpatialPortalController::portalVisibilityChanged()
 
 void SpatialPortalController::documentVisibilityChanged()
 {
+    if (m_isSuspended)
+        return;
+
 #if ENABLE(CONNECTED_VOLUMETRIC_SCENE)
     if (RefPtr element = m_portalElement.get())
         ElementVolumetricScene::documentVisibilityDidChange(*element);
@@ -646,7 +706,19 @@ void SpatialPortalController::setPortalAction(PortalActionKind kind)
 void SpatialPortalController::updatePromotedChildren(Vector<PortalPromotedChild>&& children)
 {
     bool isUnchanged = std::ranges::equal(m_promotedChildren, children, [](auto& a, auto& b) {
-        return a.nodeID == b.nodeID && a.rootNodeID == b.rootNodeID && a.layer.get() == b.layer.get() && a.quadRectInChildSpace == b.quadRectInChildSpace && a.childOriginInPortal == b.childOriginInPortal && a.childSize == b.childSize && a.transform == b.transform;
+        return a.nodeID == b.nodeID
+            && a.rootNodeID == b.rootNodeID
+            && a.kind == b.kind
+            && a.layer.get() == b.layer.get()
+            && a.quadRectInChildSpace == b.quadRectInChildSpace
+            && a.childOriginInPortal == b.childOriginInPortal
+            && a.childSize == b.childSize
+            && a.transform == b.transform
+#if ENABLE(VIDEO)
+            && a.videoMediaPlayerIdentifier == b.videoMediaPlayerIdentifier
+            && a.videoLayerHostingContextID == b.videoLayerHostingContextID
+#endif
+            && a.cornerRadius == b.cornerRadius;
     });
     if (isUnchanged)
         return;
@@ -732,10 +804,14 @@ void SpatialPortalController::hostedPromotedChildrenDidChange()
 void SpatialPortalController::notifySelectionProjectionChanged()
 {
     RefPtr element = m_portalElement;
-    if (!element)
+    if (m_isBeingDestroyed)
         return;
 
-    RefPtr frame = element->document().frame();
+    RefPtr document = m_document;
+    if (!element || !document || document->renderTreeState() == Document::RenderTreeState::BeingDestroyed)
+        return;
+
+    RefPtr frame = document->frame();
     if (!frame)
         return;
 
@@ -956,7 +1032,7 @@ std::optional<Vector<PortalHostedLayerSelection>> SpatialPortalController::compu
 
     auto findPromotedChild = [&](NodeIdentifier nodeID) -> const PortalPromotedChild* {
         auto index = m_promotedChildren.findIf([&](const auto& item) {
-            return item.rootNodeID == selectedRootNodeID && item.nodeID == nodeID;
+            return item.rootNodeID == selectedRootNodeID && item.nodeID == nodeID && item.kind == PortalHostedLayerKind::Content;
         });
         return index != notFound ? &m_promotedChildren[index] : nullptr;
     };
@@ -1261,6 +1337,9 @@ TransformationMatrix SpatialPortalController::transformForPromotedChild(RenderLa
 
 void SpatialPortalController::pushPromotedChildrenToPlayer()
 {
+    if (m_isSuspended || m_isBeingDestroyed)
+        return;
+
     if (m_promotedChildren.isEmpty()) {
         if (RefPtr player = m_modelPlayer)
             player->setPortalPromotedChildren({ });
@@ -1288,6 +1367,13 @@ bool SpatialPortalController::refreshPromotedChildTransforms()
         CheckedPtr promotedChild = layerForNode(child.rootNodeID);
         if (!layer || !promotedChild)
             continue;
+
+#if ENABLE(VIDEO)
+        if (child.kind == PortalHostedLayerKind::Video) {
+            if (RefPtr video = dynamicDowncast<HTMLVideoElement>(layer->renderer().element()); video && !video->paused() && !video->ended())
+                isAnimating = true;
+        }
+#endif
 
         auto transform = transformForHostedLayer(*layer, *promotedChild, &isAnimating);
         if (!transform || *transform == child.transform)
@@ -1469,7 +1555,7 @@ void SpatialPortalController::updateGestureHandling()
         cancelGesture();
 
 #if ENABLE(GPU_PROCESS_MODEL) || ENABLE(TOUCH_EVENTS)
-    if (RefPtr element = m_portalElement.get()) {
+    if (RefPtr element = m_portalElement; element && !m_isBeingDestroyed) {
         if (!m_eventListener)
             lazyInitialize(m_eventListener, SpatialPortalEventListener::create(*this));
 
@@ -1621,11 +1707,10 @@ void SpatialPortalController::endStageModeInteraction()
 void SpatialPortalController::deleteModelPlayer()
 {
     bool hadModelPlayer = !!m_modelPlayer;
-    if (m_modelPlayer) {
+    if (RefPtr player = std::exchange(m_modelPlayer, nullptr)) {
         cancelGesture();
         if (RefPtr provider = m_modelPlayerProvider.get())
-            provider->deleteModelPlayer(*m_modelPlayer);
-        m_modelPlayer = nullptr;
+            provider->deleteModelPlayer(*player);
     }
     for (auto& hostedModel : m_hostedModels.values()) {
         hostedModel.loadedModel = nullptr;
@@ -1642,7 +1727,7 @@ void SpatialPortalController::deleteModelPlayer()
     m_needsVolumetricSceneReconnection = false;
 #endif
 
-    if (hadModelPlayer)
+    if (hadModelPlayer && !m_isBeingDestroyed)
         hostedPromotedChildrenDidChange();
 }
 

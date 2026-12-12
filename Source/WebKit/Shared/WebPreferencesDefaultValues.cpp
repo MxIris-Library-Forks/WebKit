@@ -411,6 +411,10 @@ bool defaultSearchInputResultsAttributeEnabled()
 
 bool defaultSiteIsolationEnabled()
 {
+#if PLATFORM(MAC) || PLATFORM(IOS)
+    if (isRunningTest(applicationBundleIdentifier()))
+        return true;
+#endif
 #if ENABLE(SITE_ISOLATION_BY_DEFAULT)
 #if PLATFORM(MAC)
     if (WTF::MacApplication::isSafariWebApp())
@@ -600,6 +604,15 @@ bool defaultWebTransportEnabled()
         && canLoad_Network_nw_connection_abort_writes()
         && canLoad_Network_nw_http_fields_access_value_by_name();
     return hasEverythingNeeded;
+#else
+    return false;
+#endif
+}
+
+bool defaultExemptAllowlistedCookiesFromItp()
+{
+#if ENABLE(EXEMPT_ALLOWLISTED_STORAGE_FROM_ITP)
+    return true;
 #else
     return false;
 #endif

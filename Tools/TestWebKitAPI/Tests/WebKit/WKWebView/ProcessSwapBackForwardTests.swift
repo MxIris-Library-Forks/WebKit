@@ -495,6 +495,361 @@ struct ProcessSwapBackForwardTests {
         }
     }
 
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "Intentionally uses a custom process pool")
+    #endif
+    @Test(arguments: [false, true], [false, true])
+    func navigateBackToItemReplacedThroughCOOPSwap(siteIsolationEnabled: Bool, includingCOEP: Bool) async throws {
+        var isolatedHeaderFields = ["Content-Type": "text/html", "Cross-Origin-Opener-Policy": "same-origin"]
+        if includingCOEP {
+            isolatedHeaderFields["Cross-Origin-Embedder-Policy"] = "require-corp"
+        }
+        var server = try HTTPServer(protocol: .https) {
+            Route("/source.html") {
+                "foo"
+            }
+
+            Route("/isolated.html", headerFields: isolatedHeaderFields) {
+                "<script>addEventListener('pageshow', event => { if (event.persisted) window.wasPersisted = true })</script>"
+            }
+
+            Route("/other.html") {
+                "bar"
+            }
+        }
+
+        try await server.run { serverConfiguration in
+            let processPool = WKProcessPool.processSwapping()
+            let configuration = WKWebViewConfiguration()
+            configuration.processPool = processPool
+            configuration.enableCrossOriginOpenerAndEmbedderPolicies()
+            let (webView, navigationDelegate) = webViewAndDelegate(
+                configuration: configuration,
+                frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+                siteIsolationEnabled: siteIsolationEnabled
+            )
+            let isolatedURL = serverConfiguration.address.appending(path: "isolated.html")
+
+            webView.load(URLRequest(url: serverConfiguration.address.appending(path: "source.html")))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            let sourceProcessIdentifier = webView._webProcessIdentifier
+
+            webView.startEvaluatingJavaScript("location.replace('/isolated.html')", withUserGesture: false)
+            try await navigationDelegate.waitForDidFinishNavigation()
+
+            let isolatedProcessIdentifier = webView._webProcessIdentifier
+            #expect(isolatedProcessIdentifier != sourceProcessIdentifier)
+            if includingCOEP {
+                #expect(processPool.crossOriginIsolatedProcessIdentifiers.contains(isolatedProcessIdentifier))
+            }
+            #expect(webView._committedURL?.absoluteString == isolatedURL.absoluteString)
+            #expect(webView.backForwardList.backList.isEmpty)
+
+            webView.load(URLRequest(url: serverConfiguration.address.appending(path: "other.html")))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            #expect(webView._webProcessIdentifier != isolatedProcessIdentifier)
+
+            webView.goBack()
+            try await navigationDelegate.waitForDidFinishNavigation()
+            #expect(webView._webProcessIdentifier == isolatedProcessIdentifier)
+            #expect(webView._committedURL?.absoluteString == isolatedURL.absoluteString)
+            #expect(try await webView.callJavaScript(returning: Bool.self) { "return !!window.wasPersisted" })
+        }
+    }
+
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "Intentionally uses a custom process pool")
+    #endif
+    @Test(arguments: [false, true])
+    func loadHTMLStringAfterCrossOriginIsolatedPagePreservesHistoryItemGroup(siteIsolationEnabled: Bool) async throws {
+        var server = try HTTPServer(protocol: .https) {
+            Route("/isolated.html", headerFields: Self.crossOriginIsolation) {
+                "isolated"
+            }
+
+            Route("/other.html") {
+                "other"
+            }
+        }
+
+        try await server.run { serverConfiguration in
+            let processPool = WKProcessPool.processSwapping()
+            let configuration = WKWebViewConfiguration()
+            configuration.processPool = processPool
+            configuration.enableCrossOriginOpenerAndEmbedderPolicies()
+            let (webView, navigationDelegate) = webViewAndDelegate(
+                configuration: configuration,
+                frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+                siteIsolationEnabled: siteIsolationEnabled
+            )
+            let isolatedURL = serverConfiguration.address.appending(path: "isolated.html")
+
+            webView.load(URLRequest(url: isolatedURL))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            let isolatedProcessIdentifier = webView._webProcessIdentifier
+            #expect(processPool.crossOriginIsolatedProcessIdentifiers.contains(isolatedProcessIdentifier))
+
+            webView.loadHTMLString("<body>inline</body>", baseURL: nil)
+            try await navigationDelegate.waitForDidFinishNavigation()
+            let inlineProcessIdentifier = webView._webProcessIdentifier
+            #expect(inlineProcessIdentifier != isolatedProcessIdentifier)
+            #expect(!processPool.crossOriginIsolatedProcessIdentifiers.contains(inlineProcessIdentifier))
+            #expect(webView.backForwardList.currentItem?.url.absoluteString == isolatedURL.absoluteString)
+
+            webView.load(URLRequest(url: serverConfiguration.address.appending(path: "other.html")))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            #expect(webView.backForwardList.backList.count == 1)
+
+            try await Self.expectGoingBackStartsInCrossOriginIsolatedProcess(
+                webView: webView,
+                navigationDelegate: navigationDelegate,
+                processPool: processPool
+            )
+            #expect(webView._committedURL?.absoluteString == isolatedURL.absoluteString)
+        }
+    }
+
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "Intentionally uses a custom process pool")
+    #endif
+    @Test
+    func loadAlternateHTMLForFailedBackNavigationPreservesHistoryItemGroup() async throws {
+        var server = try HTTPServer(protocol: .httpsProxy) {
+            Route("/isolated", headerFields: Self.crossOriginIsolation) {
+                "isolated"
+            }
+
+            Route("/other") {
+                "other"
+            }
+        }
+
+        try await server.run { serverConfiguration in
+            let processPool = WKProcessPool.processSwapping()
+            let configuration = WKWebViewConfiguration(httpsProxyFor: serverConfiguration)
+            configuration.processPool = processPool
+            configuration.enableCrossOriginOpenerAndEmbedderPolicies()
+            let (webView, navigationDelegate) = webViewAndDelegate(
+                configuration: configuration,
+                frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+                siteIsolationEnabled: true
+            )
+            let isolatedURL = try #require(URL(string: "https://example.com/isolated"))
+            let otherURL = try #require(URL(string: "https://example.com/other"))
+            let errorBaseURL = try #require(URL(string: "https://webkit.org/error"))
+
+            webView.load(URLRequest(url: isolatedURL))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            #expect(processPool.crossOriginIsolatedProcessIdentifiers.contains(webView._webProcessIdentifier))
+
+            webView.load(URLRequest(url: otherURL))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            webView._clearBackForwardCache()
+
+            serverConfiguration.replaceResponses {
+                Route("/isolated")
+                    .responseBehavior(.terminateConnectionAfterReceivingRequest)
+            }
+
+            do {
+                defer {
+                    navigationDelegate.didFailProvisionalNavigation = nil
+                    navigationDelegate.didFinishNavigation = nil
+                }
+
+                await withCheckedContinuation { continuation in
+                    var resumed = false
+                    navigationDelegate.didFailProvisionalNavigation = { webView, _, _ in
+                        // Cleared first so that a failure of the error page itself doesn't load another one.
+                        navigationDelegate.didFailProvisionalNavigation = nil
+                        webView._loadAlternateHTMLString("<body>error</body>", baseURL: errorBaseURL, forUnreachableURL: isolatedURL)
+                    }
+                    navigationDelegate.didFinishNavigation = { _, _ in
+                        guard !resumed else {
+                            return
+                        }
+                        resumed = true
+                        continuation.resume()
+                    }
+                    webView.goBack()
+                }
+            }
+
+            #expect(!processPool.crossOriginIsolatedProcessIdentifiers.contains(webView._webProcessIdentifier))
+            #expect(webView.backForwardList.currentItem?.url == isolatedURL)
+            #expect(webView.backForwardList.forwardList.count == 1)
+            #expect(try await webView.callJavaScript(returning: String.self) { "return document.body.textContent" } == "error")
+
+            serverConfiguration.replaceResponses {
+                Route("/isolated", headerFields: Self.crossOriginIsolation) {
+                    "isolated"
+                }
+            }
+
+            webView.goForward()
+            try await navigationDelegate.waitForDidFinishNavigation()
+            #expect(webView._committedURL == otherURL)
+
+            try await Self.expectGoingBackStartsInCrossOriginIsolatedProcess(
+                webView: webView,
+                navigationDelegate: navigationDelegate,
+                processPool: processPool
+            )
+            #expect(webView._committedURL == isolatedURL)
+        }
+    }
+
+    enum ReturnToFirstPage: CaseIterable {
+        case goBack
+        case loadSameSite
+    }
+
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "Intentionally uses a custom process pool")
+    #endif
+    @Test(arguments: ReturnToFirstPage.allCases)
+    func evictingCachedPageDoesNotStopLoadsOfCurrentPage(returnToFirstPage: ReturnToFirstPage) async throws {
+        var server = try HTTPServer(protocol: .httpsProxy) {
+            Route("/first") {
+                "first"
+            }
+
+            Route("/next") {
+                "<iframe src='https://example.com/iframe'></iframe>"
+            }
+
+            Route("/iframe") {
+                "iframe"
+            }
+
+            Route("/same-site") {
+                "same site"
+            }
+        }
+
+        try await server.run { serverConfiguration in
+            let processPool = WKProcessPool.processSwapping()
+            processPool._registerURLScheme(asSecure: "held")
+            let schemeHandler = HoldingURLSchemeHandler()
+            let configuration = WKWebViewConfiguration(httpsProxyFor: serverConfiguration)
+            configuration.processPool = processPool
+            configuration.setURLSchemeHandler(schemeHandler, forURLScheme: "held")
+            configuration.setFeature("MultiProcessBackForwardCacheEnabled", enabled: true)
+            configuration.setFeature("SiteIsolationSharedProcessEnabled", enabled: false)
+            let (webView, navigationDelegate) = siteIsolatedWebViewAndDelegate(configuration: configuration)
+
+            webView.load(URLRequest(url: try #require(URL(string: "https://example.com/first"))))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            let firstProcessIdentifier = webView._webProcessIdentifier
+
+            webView.load(URLRequest(url: try #require(URL(string: "https://webkit.org/next"))))
+            try await navigationDelegate.waitForDidFinishNavigation()
+            let iframeProcessIdentifier = await webView.frameTreesInProcesses().processIdentifier(hosting: "https://example.com")
+            try #require(iframeProcessIdentifier == firstProcessIdentifier)
+
+            switch returnToFirstPage {
+            case .goBack:
+                webView.goBack()
+            case .loadSameSite:
+                webView.load(URLRequest(url: try #require(URL(string: "https://example.com/same-site"))))
+            }
+            try await navigationDelegate.waitForDidFinishNavigation()
+            try #require(webView._webProcessIdentifier == firstProcessIdentifier)
+            let cachedIndex = returnToFirstPage == .goBack ? 1 : -1
+            try #require(await !webView._topDocumentURLsInBackForwardCacheAtIndex(forTesting: cachedIndex).isEmpty)
+
+            try await Self.expectClearingBackForwardCacheDoesNotStopURLSchemeLoad(in: webView, schemeHandler: schemeHandler)
+        }
+    }
+
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "Intentionally uses a custom process pool")
+    #endif
+    @Test
+    func evictingCachedPageInSecondWebViewDoesNotStopLoadsOfCurrentPage() async throws {
+        var server = try HTTPServer(protocol: .httpsProxy) {
+            Route("/first") {
+                "first"
+            }
+
+            Route("/other") {
+                "other"
+            }
+
+            Route("/next") {
+                "<iframe src='https://example.com/iframe'></iframe>"
+            }
+
+            Route("/iframe") {
+                "iframe"
+            }
+
+            Route("/same-site") {
+                "same site"
+            }
+        }
+
+        try await server.run { serverConfiguration in
+            let processPool = WKProcessPool.processSwapping()
+            processPool._registerURLScheme(asSecure: "held")
+            let schemeHandler = HoldingURLSchemeHandler()
+            let configuration = WKWebViewConfiguration(httpsProxyFor: serverConfiguration)
+            configuration.processPool = processPool
+            configuration.setURLSchemeHandler(schemeHandler, forURLScheme: "held")
+            configuration.setFeature("MultiProcessBackForwardCacheEnabled", enabled: true)
+            configuration.setFeature("SiteIsolationSharedProcessEnabled", enabled: false)
+
+            let (firstWebView, firstNavigationDelegate) = siteIsolatedWebViewAndDelegate(configuration: configuration)
+            defer { extendLifetime((firstWebView, firstNavigationDelegate)) }
+
+            firstWebView.load(URLRequest(url: try #require(URL(string: "https://example.com/first"))))
+            try await firstNavigationDelegate.waitForDidFinishNavigation()
+            let firstProcessIdentifier = firstWebView._webProcessIdentifier
+
+            firstWebView.load(URLRequest(url: try #require(URL(string: "https://www.b.com/other"))))
+            try await firstNavigationDelegate.waitForDidFinishNavigation()
+            try #require(await !firstWebView._topDocumentURLsInBackForwardCacheAtIndex(forTesting: -1).isEmpty)
+
+            let (secondWebView, secondNavigationDelegate) = siteIsolatedWebViewAndDelegate(configuration: configuration)
+            secondWebView.load(URLRequest(url: try #require(URL(string: "https://webkit.org/next"))))
+            try await secondNavigationDelegate.waitForDidFinishNavigation()
+            let iframeProcessIdentifier = await secondWebView.frameTreesInProcesses().processIdentifier(hosting: "https://example.com")
+            try #require(iframeProcessIdentifier == firstProcessIdentifier)
+
+            secondWebView.load(URLRequest(url: try #require(URL(string: "https://example.com/same-site"))))
+            try await secondNavigationDelegate.waitForDidFinishNavigation()
+            try #require(secondWebView._webProcessIdentifier == firstProcessIdentifier)
+            try #require(await !secondWebView._topDocumentURLsInBackForwardCacheAtIndex(forTesting: -1).isEmpty)
+
+            try await Self.expectClearingBackForwardCacheDoesNotStopURLSchemeLoad(in: secondWebView, schemeHandler: schemeHandler)
+        }
+    }
+
+    private static func expectClearingBackForwardCacheDoesNotStopURLSchemeLoad(
+        in webView: TestWKWebView,
+        schemeHandler: HoldingURLSchemeHandler
+    ) async throws {
+        try await webView.callJavaScript {
+            """
+            const image = new Image;
+            window.imageLoaded = new Promise(resolve => { image.onload = image.onerror = resolve });
+            image.src = 'held://example.com/image';
+            """
+        }
+        try await waitForCondition("the image load to start") {
+            schemeHandler.task != nil
+        }
+        let task = try #require(schemeHandler.task)
+
+        webView._clearBackForwardCache()
+        try #require(!schemeHandler.taskWasStopped)
+
+        let url = try #require(task.request.url)
+        task.didReceive(URLResponse(url: url, mimeType: "image/png", expectedContentLength: 0, textEncodingName: nil))
+        task.didFinish()
+        try await webView.callJavaScript { "await window.imageLoaded" }
+    }
+
     private static let crossOriginIsolation = [
         "Content-Type": "text/html",
         "Cross-Origin-Opener-Policy": "same-origin",
@@ -577,6 +932,29 @@ struct ProcessSwapBackForwardTests {
         #expect(webView._webProcessIdentifier == provisionalProcessIdentifier)
     }
 
+    // Going back to an item of a cross-origin isolated group without a cached page starts the load in an isolated process.
+    // The response's Cross-Origin-Opener-Policy then moves the load to a new group in another process, so this checks the
+    // process when the load starts rather than once it finishes.
+    #if hasAttribute(diagnose)
+    @diagnose(DeprecatedDeclaration, as: ignored, reason: "Intentionally uses a custom process pool")
+    #endif
+    private static func expectGoingBackStartsInCrossOriginIsolatedProcess(
+        webView: TestWKWebView,
+        navigationDelegate: TestNavigationDelegate,
+        processPool: WKProcessPool,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        var startedInCrossOriginIsolatedProcess = false
+        navigationDelegate.didStartProvisionalNavigation = { webView, _ in
+            startedInCrossOriginIsolatedProcess = processPool.isCrossOriginIsolatedProcess(webView._provisionalWebProcessIdentifier)
+        }
+        defer { navigationDelegate.didStartProvisionalNavigation = nil }
+
+        webView.goBack()
+        try await navigationDelegate.waitForDidFinishNavigation()
+        #expect(startedInCrossOriginIsolatedProcess, sourceLocation: sourceLocation)
+    }
+
     private static func cachedPageWebViewAndDelegate(
         server: HTTPServer.Configuration
     ) -> (webView: TestWKWebView, navigationDelegate: TestNavigationDelegate) {
@@ -619,5 +997,21 @@ struct ProcessSwapBackForwardTests {
     private static func expectCachedPageLoadedAgain(in webView: TestWKWebView) async throws {
         #expect(try await webView.callJavaScript(returning: String.self) { "return typeof window.marker" } == "undefined")
         #expect(try await webView.callJavaScript(returning: String.self) { "return document.body.textContent" } == "cached")
+    }
+}
+
+@MainActor
+private final class HoldingURLSchemeHandler: NSObject, WKURLSchemeHandler {
+    private(set) var task: (any WKURLSchemeTask)?
+    private(set) var taskWasStopped = false
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        task = urlSchemeTask
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
+        if urlSchemeTask === task {
+            taskWasStopped = true
+        }
     }
 }

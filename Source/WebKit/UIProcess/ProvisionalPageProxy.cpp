@@ -384,7 +384,7 @@ void ProvisionalPageProxy::loadAlternateHTML(API::Navigation& navigation)
     if (!page)
         return;
 
-    if (RefPtr mainFrame = m_mainFrame)
+    if (RefPtr mainFrame = m_mainFrame; mainFrame && mainFrame != page->mainFrame())
         mainFrame->setUnreachableURL(navigation.unreachableURL());
 
     page->loadAlternateHTMLWithNavigationShared(protect(process()), m_webPageID, navigation, protect(browsingContextGroup()));
@@ -623,6 +623,16 @@ void ProvisionalPageProxy::didCommitLoadForFrame(IPC::Connection& connection, Fr
 FrameProcess* ProvisionalPageProxy::previousMainFrameProcess() const
 {
     return m_previousMainFrameProcess.get();
+}
+
+WebBackForwardListItem* ProvisionalPageProxy::reattachedHistoryItem() const
+{
+    return m_reattachedHistoryItem.get();
+}
+
+void ProvisionalPageProxy::setReattachedHistoryItem(WebBackForwardListItem& item)
+{
+    m_reattachedHistoryItem = item;
 }
 
 void ProvisionalPageProxy::didNavigateWithNavigationData(const WebNavigationDataStore& store, FrameIdentifier frameID)

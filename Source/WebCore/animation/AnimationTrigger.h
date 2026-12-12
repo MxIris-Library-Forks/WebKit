@@ -26,7 +26,8 @@
 #pragma once
 
 #include <WebCore/AnimationTriggerAction.h>
-#include <wtf/RefCounted.h>
+#include <WebCore/ExceptionOr.h>
+#include <wtf/RefCountedAndCanMakeWeakPtr.h>
 #include <wtf/WeakHashMap.h>
 
 namespace WebCore {
@@ -37,13 +38,19 @@ class WebAnimation;
 enum class AnimationTriggerTransition : bool { Activation, Deactivation };
 
 // https://github.com/w3c/csswg-drafts/pull/14044
-class AnimationTrigger : public RefCounted<AnimationTrigger> {
+class AnimationTrigger : public RefCountedAndCanMakeWeakPtr<AnimationTrigger> {
 public:
     virtual ~AnimationTrigger();
+
+    ExceptionOr<void> addAnimation(WebAnimation&, AnimationTriggerAction activateAction, AnimationTriggerAction deactivateAction);
+    void removeAnimation(WebAnimation&);
+    Vector<Ref<WebAnimation>> getAnimations() const;
 
     void animationWasAttached(WebAnimation&);
     void animationWasDetached(WebAnimation&);
     Vector<Ref<WebAnimation>> animations() const;
+
+    virtual bool isTimelineTrigger() const { return false; }
 
 protected:
     AnimationTrigger() = default;

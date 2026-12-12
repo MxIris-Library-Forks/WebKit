@@ -3637,7 +3637,7 @@ sub GenerateHeader
     if (NeedsImplementationClass($interface)) {
         # JSLegacyParent base classes already return the right type from wrapped().
         if ($hasParent && !$interface->extendedAttributes->{JSLegacyParent}) {
-            push(@headerContent, "    $interfaceName& wrapped() const\n");
+            push(@headerContent, "    $interfaceName& wrapped() const LIFETIME_BOUND\n");
             push(@headerContent, "    {\n");
             push(@headerContent, "        // JS${interfaceName} wrappers always wrap ${interfaceName} objects.\n");
             push(@headerContent, "        SUPPRESS_MEMORY_UNSAFE_CAST return static_cast<$interfaceName&>(Base::wrapped());\n");
@@ -9424,7 +9424,7 @@ sub GenerateCallTracer()
     if (scalar(@$arguments)) {
         push(@$outputArray, ", { " . join(", ", map {
             my ($idlType, @processArguments) = @$_;
-            $callTracer . "::processArgument<$idlType>(impl, " . join(", ", @processArguments) . ")";
+            $callTracer . "::processArgument<$idlType>(impl, " . join(", ", map { "auto { $_ }" } @processArguments) . ")";
         } @$arguments) . " }");
     }
     push(@$outputArray, ");\n");

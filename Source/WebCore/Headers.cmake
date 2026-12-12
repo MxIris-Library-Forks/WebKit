@@ -3003,6 +3003,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/HitTestRequest.h
     rendering/HitTestResult.h
     rendering/HitTestSource.h
+    rendering/ImageMap.h
     rendering/LayerAncestorClippingStack.h
     rendering/LayerFragment.h
     rendering/LayoutRepainter.h
@@ -3420,6 +3421,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     style/values/pointerevents/StyleTouchAction.h
 
     style/values/position/StyleInset.h
+    style/values/position/StylePositionType.h
 
     style/values/primitives/StyleCalcSizeValue+Evaluation.h
     style/values/primitives/StyleCalcSizeValue.h

@@ -48,6 +48,7 @@
 #include "NetworkResourceLoader.h"
 #include "NetworkResourceLoaderMessages.h"
 #include "NetworkSchemeRegistry.h"
+#include "NetworkScriptSourceProfiler.h"
 #include "NetworkSession.h"
 #include "NetworkSocketChannel.h"
 #include "NetworkSocketChannelMessages.h"
@@ -175,6 +176,10 @@ NetworkConnectionToWebProcess::NetworkConnectionToWebProcess(WebCore::ProcessIde
 {
     RELEASE_ASSERT(RunLoop::isMain());
 
+#if ENABLE(SCRIPT_SOURCE_PROFILING)
+    NetworkScriptSourceProfiler::sharedPreferencesDidChange(m_sharedPreferencesForWebProcess);
+#endif
+
     RELEASE_LOG(Process, "%p - NetworkConnectionToWebProcess::NetworkConnectionToWebProcess: Create connection for web process core identifier %" PRIu64, this, webProcessIdentifier.toUInt64());
 
     // Use this flag to force synchronous messages to be treated as asynchronous messages in the WebProcess.
@@ -221,7 +226,7 @@ NetworkConnectionToWebProcess::~NetworkConnectionToWebProcess()
     closeAllEntangledMessagePorts();
 
     auto completionHandlers = std::exchange(m_messageBatchDeliveryCompletionHandlers, { });
-    for (auto& completionHandler : completionHandlers.values())
+    for (auto& completionHandler : borrow(completionHandlers).values())
         completionHandler();
 
 #if HAVE(COOKIE_CHANGE_LISTENER_API)
@@ -857,7 +862,7 @@ void NetworkConnectionToWebProcess::sendAllDeferredFetches()
     // A document that goes away without deactivating, including when its process disappears,
     // still has to have its deferred fetches sent.
     auto deferredFetches = std::exchange(m_deferredFetches, { });
-    for (auto& [reservationIdentifier, parameters] : deferredFetches) {
+    for (auto& [reservationIdentifier, parameters] : borrow(deferredFetches)) {
         CONNECTION_RELEASE_LOG(Loading, "sendAllDeferredFetches: (reservationIdentifier=%" PRIu64 ")", reservationIdentifier.toUInt64());
         scheduleResourceLoad(NetworkResourceLoadParameters { *parameters }, std::nullopt);
         releaseBlobURLsForDeferredFetch(reservationIdentifier, parameters.get());
@@ -924,13 +929,11 @@ void NetworkConnectionToWebProcess::recordLocalNetworkAccessFrame(FrameIdentifie
 
 auto NetworkConnectionToWebProcess::localNetworkAccessFrameRecord(FrameIdentifier frameID, std::optional<FrameIdentifier> parentFrameID) const -> std::optional<LocalNetworkAccessFrameRecord>
 {
-    if (auto iterator = m_localNetworkAccessFrameRecords.find(frameID); iterator != m_localNetworkAccessFrameRecords.end())
-        return iterator->value;
+    if (auto record = m_localNetworkAccessFrameRecords.getOptional(frameID))
+        return record;
     if (!parentFrameID)
         return std::nullopt;
-    if (auto iterator = m_localNetworkAccessFrameRecords.find(*parentFrameID); iterator != m_localNetworkAccessFrameRecords.end())
-        return iterator->value;
-    return std::nullopt;
+    return m_localNetworkAccessFrameRecords.getOptional(*parentFrameID);
 }
 
 void NetworkConnectionToWebProcess::prefetchDNS(const String& hostname)
@@ -2426,6 +2429,9 @@ bool NetworkConnectionToWebProcess::compressionDictionaryEnabled()
 void NetworkConnectionToWebProcess::updateSharedPreferencesForWebProcess(SharedPreferencesForWebProcess&& sharedPreferencesForWebProcess)
 {
     m_sharedPreferencesForWebProcess = WTF::move(sharedPreferencesForWebProcess);
+#if ENABLE(SCRIPT_SOURCE_PROFILING)
+    NetworkScriptSourceProfiler::sharedPreferencesDidChange(m_sharedPreferencesForWebProcess);
+#endif
     if (CheckedPtr session = networkSession())
         session->storageManager().updateSharedPreferencesForConnection(m_connection, m_sharedPreferencesForWebProcess);
 }
@@ -2441,6 +2447,30 @@ void NetworkConnectionToWebProcess::shouldOffloadIFrameForHost(const String& hos
 }
 #endif
 
+#if ENABLE(SCRIPT_SOURCE_PROFILING)
+void NetworkConnectionToWebProcess::profileScriptSources(Vector<ProfiledScriptSource>&& sources)
+{
+    MESSAGE_CHECK(!m_sessionID.isEphemeral());
+
+    if (!sharedPreferencesForWebProcessValue().scriptSourceProfilingEnabled)
+        return;
+
+    MESSAGE_CHECK(sources.size() <= maximumProfiledScriptSourcesPerMessage);
+    size_t characters = 0;
+    for (auto& source : sources) {
+        MESSAGE_CHECK(source.originalSize >= source.source.length());
+        MESSAGE_CHECK(!source.source.isEmpty() && source.source.length() <= maximumProfiledSourceLength());
+        MESSAGE_CHECK(source.sourceURL.length() <= maximumProfiledURLLength());
+        MESSAGE_CHECK(source.pageURL.length() <= maximumProfiledURLLength());
+        MESSAGE_CHECK(source.frameURL.length() <= maximumProfiledURLLength());
+        characters += source.sourceURL.length() + source.source.length() + source.pageURL.length() + source.frameURL.length();
+        MESSAGE_CHECK(characters <= maximumProfiledScriptSourceCharactersPerMessage());
+    }
+
+    NetworkScriptSourceProfiler::profileIfAllowed(*this, WTF::move(sources));
+}
+#endif
+
 #if ENABLE(IPC_TESTING_API)
 #if PLATFORM(COCOA)
 void NetworkConnectionToWebProcess::webProcessAuditTokenForTesting(CompletionHandler<void(Vector<uint32_t>&&)>&& completionHandler)
@@ -2449,6 +2479,29 @@ void NetworkConnectionToWebProcess::webProcessAuditTokenForTesting(CompletionHan
     if (m_webProcessAuditToken)
         values = Vector<uint32_t>(std::span<const uint32_t> { m_webProcessAuditToken->val });
     completionHandler(WTF::move(values));
+}
+#endif
+
+#if ENABLE(SCRIPT_SOURCE_PROFILING)
+void NetworkConnectionToWebProcess::profiledScriptSourcesForTesting(CompletionHandler<void(String&&)>&& completionHandler)
+{
+    m_isKeepingProfiledScriptsForTesting = true;
+    StringBuilder builder;
+    builder.append('[');
+    bool isFirst = true;
+    for (auto& json : std::exchange(m_profiledScriptsForTesting, { })) {
+        if (!std::exchange(isFirst, false))
+            builder.append(',');
+        builder.append(json);
+    }
+    builder.append(']');
+    completionHandler(String { builder.toString() });
+}
+
+void NetworkConnectionToWebProcess::keepProfiledScriptForTesting(String&& json)
+{
+    if (m_isKeepingProfiledScriptsForTesting && m_profiledScriptsForTesting.size() < 1000)
+        m_profiledScriptsForTesting.append(WTF::move(json));
 }
 #endif
 

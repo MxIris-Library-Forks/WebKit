@@ -274,6 +274,19 @@ symbols = [
     "CGDataProviderCreateWithCopyOfData",
 ]
 
+# Used to draw a composited layer outside the clip of a scroller that does not contain it.
+[[temporary-usage]]
+request = "rdar://194497704"
+cleanup = "rdar://194497741"
+classes = ["CAPortalLayer"]
+selectors = [
+    { name = "setHidesSourceLayer:", class = "CAPortalLayer" },
+    { name = "setMatchesOpacity:", class = "CAPortalLayer" },
+    { name = "setMatchesPosition:", class = "CAPortalLayer" },
+    { name = "setMatchesTransform:", class = "CAPortalLayer" },
+    { name = "setSourceLayer:", class = "CAPortalLayer" },
+]
+
 [[temporary-usage]]
 request = "rdar://159947920"
 cleanup = "rdar://159948141"
@@ -294,6 +307,7 @@ requires-sdk = ["iOS <= 26.4"]
 request = "rdar://190237414"
 classes = ["PKPaymentReferenceSession"]
 requires = ["HAVE_PASSKIT_PAYMENT_REFERENCE_SESSION"]
+requires-sdk = ["iOS > 27.3", "iOS <= 27.*"]
 
 [[staging]]
 request = "rdar://192397786"
@@ -303,6 +317,7 @@ classes = [
     "PKPaymentRequestDelegateSessionUpdate",
 ]
 requires = ["HAVE_PASSKIT_DELEGATED_WEB_CHECKOUT"]
+requires-sdk = ["iOS > 27.3", "iOS <= 27.*"]
 
 [[temporary-usage]]
 request = "rdar://168834967"
@@ -1143,3 +1158,115 @@ request = "rdar://194670988"
 selectors = [
     { name = "_accessibilityUnregister", class = "?" },
 ]
+
+# Use of CoreAnimation for WebKit's compositing: CSS filters, mix-blend-mode and
+# backdrop-filter delegated to CoreAnimation filters and backdrop layers, partial
+# repaints and layer contents and layout tweaks. Other browser engines can
+# provide their own compositor implementations.
+[[not-web-essential]]
+request = "rdar://194647690"
+classes = [
+    "CABackdropLayer",
+    "CAFilter",
+]
+selectors = [
+    { name = "filterWithType:", class = "?" },
+    { name = "regionBeingDrawn", class = "?" },
+    { name = "reloadValueForKeyPath:", class = "?" },
+    { name = "setNeedsLayoutOnGeometryChange:", class = "?" },
+]
+
+# Used to let deliberate thumbstick movement expose a connected gamepad to the
+# page. Other browsers can apply their own threshold in the public thumbstick
+# valueChangedHandler.
+[[equivalent-api]]
+request = "rdar://194858375"
+selectors = [
+    { name = "setThumbstickUserIntentHandler:", class = "?" },
+]
+
+# Used to allow long, multi-utterance Web Speech recognition sessions. Other
+# browsers can use public SpeechAnalyzer with DictationTranscriber's long
+# dictation presets.
+[[equivalent-api]]
+request = "rdar://194858326"
+selectors = [
+    { name = "_setMaximumRecognitionDuration:", class = "?" },
+    { name = "setDetectMultipleUtterances:", class = "?" },
+]
+
+# Used to host layers from another process. Other browsers can use public
+# BrowserEngineKit API (BELayerHierarchy and BELayerHierarchyHostingView).
+[[equivalent-api]]
+request = "rdar://194565331"
+classes = ["CALayerHost"]
+
+# Used to let enterprise single sign-on extensions handle navigations. Other
+# browsers can use public ASAuthorizationSingleSignOnProvider.
+[[equivalent-api]]
+request = "rdar://194862311"
+classes = [
+    "SOAuthorization",
+    "SOAuthorizationHints",
+]
+
+# Used for managed web domains (managed pasteboard and open-in restrictions, and
+# hiding Save Image for managed URLs) and MDM restrictions on Look Up.
+# Per-web-domain management is a Safari MDM feature (Managed Safari Web Domains);
+# the system applies managed open-in and pasteboard restrictions to managed
+# browser apps as a whole.
+[[not-web-essential]]
+request = "rdar://194670805"
+classes = ["MCProfileConnection"]
+selectors = [
+    { name = "_performAsDataOwner:block:", class = "?" },
+]
+
+# Used for Live Text, Visual Look Up, image translation and Remove Background in
+# web content. Other browsers can use public VisionKit ImageAnalyzer /
+# ImageAnalysisInteraction, Vision and the Translation framework.
+[[equivalent-api]]
+request = "rdar://194862692"
+classes = [
+    "VKCImageAnalysis",
+    "VKCImageAnalysisInteraction",
+    "VKCImageAnalysisOverlayView",
+    "VKCImageAnalyzer",
+    "VKCImageAnalyzerRequest",
+]
+selectors = [
+    { name = "_attributedStringForRange:", class = "?" },
+]
+symbols = [
+    "vk_cgImageRemoveBackground",
+    "vk_cgImageRemoveBackgroundWithDownsizing",
+]
+# Used to convert Genmoji (adaptive image glyphs) to and from images in web
+# content. Other browsers can use public NSAdaptiveImageGlyph imageContent /
+# -initWithImageContent: and ImageIO.
+[[equivalent-api]]
+request = "rdar://194866442"
+classes = [
+    "CTEmojiImageAsset",
+    "CTEmojiImageStrike",
+]
+selectors = [
+    { name = "alignmentInset", class = "?" },
+    { name = "cgImage", class = "?" },
+    { name = "initWithContentIdentifier:shortDescription:strikeImages:", class = "?" },
+    { name = "initWithImage:alignmentInset:provenanceInfo:", class = "?" },
+    { name = "provenance", class = "?" },
+    { name = "strikes", class = "?" },
+]
+requires = ["ENABLE_MULTI_REPRESENTATION_HEIC"]
+
+# Used to compute list marker attributes when converting HTML to an attributed
+# string. Other browsers can build markers with public
+# -[NSTextList markerForItemNumber:] and attributes derived from the paragraph's
+# own attributes.
+[[equivalent-api]]
+request = "rdar://194865115"
+selectors = [
+    { name = "_standardMarkerAttributesForAttributes:", class = "?" },
+]
+

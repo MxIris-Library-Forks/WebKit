@@ -370,7 +370,7 @@ public:
     JS_EXPORT_PRIVATE void setGarbageCollectionTimerEnabled(bool);
     JS_EXPORT_PRIVATE void scheduleOpportunisticFullCollection();
 
-    IncrementalSweeper& sweeper() { return m_sweeper.get(); }
+    IncrementalSweeper& sweeper() LIFETIME_BOUND { return m_sweeper.get(); }
 
     void addObserver(HeapObserver* observer) { m_observers.append(observer); }
     void removeObserver(HeapObserver* observer) { m_observers.removeFirst(observer); }
@@ -866,7 +866,7 @@ private:
     ProtectCountSet m_protectedValues;
     HashSet<MarkedVectorBase*> m_markListSet;
 
-    std::unique_ptr<MachineThreads> m_machineThreads;
+    const std::unique_ptr<MachineThreads> m_machineThreads;
     
     // The Collector this heap owns, which collects only this heap. Null with useGlobalGC.
     const std::unique_ptr<Collector> m_localCollector;
@@ -876,7 +876,7 @@ private:
     std::unique_ptr<MarkStackArray> m_mutatorMarkStack;
     
     StrongSet m_strongSet;
-    std::unique_ptr<CodeBlockSet> m_codeBlocks;
+    const std::unique_ptr<CodeBlockSet> m_codeBlocks;
     std::unique_ptr<JITStubRoutineSet> m_jitStubRoutines;
     CFinalizerOwner m_cFinalizerOwner;
     LambdaFinalizerOwner m_lambdaFinalizerOwner;
@@ -1086,7 +1086,7 @@ public:
     // constant somewhere.
     // FIXME: Maybe it would be better if everyone abstracted this?
     // https://bugs.webkit.org/show_bug.cgi?id=175248
-    ALWAYS_INLINE CompleteSubspace& gigacageAuxiliarySpace(Gigacage::Kind kind)
+    ALWAYS_INLINE CompleteSubspace& gigacageAuxiliarySpace(Gigacage::Kind kind) LIFETIME_BOUND
     {
         switch (kind) {
         case Gigacage::Primitive:

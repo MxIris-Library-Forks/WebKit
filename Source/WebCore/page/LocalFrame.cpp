@@ -42,6 +42,7 @@
 #include "Chrome.h"
 #include "ChromeClient.h"
 #include "ComposedTreeIterator.h"
+#include "ContentSecurityPolicy.h"
 #include "DiagnosticLoggingClient.h"
 #include "DiagnosticLoggingKeys.h"
 #include "DocumentLoader.h"
@@ -76,6 +77,7 @@
 #include "HTMLFrameElementBase.h"
 #include "HTMLIFrameElement.h"
 #include "HTMLNames.h"
+#include "HTMLObjectElement.h"
 #include "HTMLTableCellElement.h"
 #include "HTMLTableRowElement.h"
 #include "HitTestResult.h"
@@ -265,12 +267,12 @@ LocalFrame::~LocalFrame()
 
 RefPtr<const LocalFrame> LocalFrame::localMainFrame() const
 {
-    return dynamicDowncast<const LocalFrame>(mainFrame());
+    return dynamicDowncast<const LocalFrame>(mainFrameIfExists());
 }
 
 RefPtr<LocalFrame> LocalFrame::localMainFrame()
 {
-    return dynamicDowncast<LocalFrame>(mainFrame());
+    return dynamicDowncast<LocalFrame>(mainFrameIfExists());
 }
 
 JSC::Debugger* LocalFrame::debugger() const
@@ -383,6 +385,21 @@ void LocalFrame::setDocument(RefPtr<Document>&& newDocument)
 void LocalFrame::frameDetached()
 {
     loader().frameDetached();
+}
+
+bool LocalFrame::renderFallbackContentInOwnerElement()
+{
+    if (RefPtr owner = dynamicDowncast<HTMLObjectElement>(ownerElement())) {
+        owner->renderFallbackContent();
+        return true;
+    }
+
+    RefPtr parentFrame = tree().parent();
+    if (!parentFrame)
+        parentFrame = protect(loader().client())->provisionalParentFrame();
+    if (is<RemoteFrame>(parentFrame))
+        protect(loader().client())->renderFallbackContentInOwnerElementInAnotherProcess();
+    return false;
 }
 
 bool LocalFrame::preventsParentFromBeingComplete() const
@@ -1830,7 +1847,9 @@ std::optional<DocumentSecurityPolicy> LocalFrame::frameDocumentSecurityPolicy() 
     if (!document)
         return std::nullopt;
 
-    return DocumentSecurityPolicy { document->crossOriginEmbedderPolicy(), document->crossOriginOpenerPolicy(), document->isSecureContext() ? IsSecureContext::Yes : IsSecureContext::No, document->agentClusterIdentifier(), document->isSandboxed(SandboxFlag::Origin), document->shouldEnforceContentDispositionAttachmentSandbox() };
+    CheckedPtr contentSecurityPolicy = document->contentSecurityPolicy();
+    bool hasUpgradeInsecureRequests = contentSecurityPolicy && contentSecurityPolicy->upgradeInsecureRequests();
+    return DocumentSecurityPolicy { document->crossOriginEmbedderPolicy(), document->crossOriginOpenerPolicy(), document->isSecureContext() ? IsSecureContext::Yes : IsSecureContext::No, document->agentClusterIdentifier(), document->isSandboxed(SandboxFlag::Origin), document->shouldEnforceContentDispositionAttachmentSandbox(), hasUpgradeInsecureRequests };
 }
 
 std::optional<AgentClusterIdentifier> LocalFrame::frameAgentClusterIdentifier() const

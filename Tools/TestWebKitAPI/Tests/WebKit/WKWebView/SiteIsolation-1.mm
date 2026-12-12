@@ -45,6 +45,7 @@
 #import "WKWebViewFindStringFindDelegate.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <WebCore/Color.h>
+#import <WebCore/FontCocoa.h>
 #import <WebKit/WKContentWorldPrivate.h>
 #import <WebKit/WKData.h>
 #import <WebKit/WKFrame.h>
@@ -79,12 +80,14 @@
 #if PLATFORM(MAC)
 #import <pal/spi/mac/NSTextInputContextSPI.h>
 #endif
-#import <pal/cocoa/AVFoundationSoftLink.h>
 #import <pal/spi/cocoa/WritingToolsSPI.h>
 #import <wtf/BlockPtr.h>
+#import <wtf/Function.h>
 #import <wtf/RetainPtr.h>
 #import <wtf/cocoa/TypeCastsCocoa.h>
 #import <wtf/text/MakeString.h>
+
+#import <pal/cocoa/AVFoundationSoftLink.h>
 
 #if PLATFORM(IOS_FAMILY)
 #import "Helpers/cocoa/PasteboardUtilities.h"
@@ -285,6 +288,20 @@
 @end
 
 #endif // ENABLE(WRITING_TOOLS)
+
+@interface SiteIsolationBeforeUnloadPanelCounter : BeforeUnloadUIDelegate
+@property (nonatomic, readonly) unsigned panelCount;
+@end
+
+@implementation SiteIsolationBeforeUnloadPanelCounter
+
+- (void)_webView:(WKWebView *)webView runBeforeUnloadConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL result))completionHandler
+{
+    ++_panelCount;
+    completionHandler(YES);
+}
+
+@end
 
 namespace TestWebKitAPI {
 
@@ -624,6 +641,32 @@ TEST(SiteIsolation, SelectionAsAttributedStringInCrossOriginIframe)
     }];
     Util::run(&done);
     EXPECT_WK_STREQ("subframe text", [result string]);
+}
+
+TEST(SiteIsolation, ContentsAsAttributedStringIncludesCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body style='font-size: 20px; -webkit-text-size-adjust: none'><p>a</p><iframe src='https://webkit.org/iframe'></iframe><p>z</p></body>"_s } },
+        { "/iframe"_s, { "<body style='font-size: 30px'>subframe text</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigationAndLoadInSubframe];
+
+    __block RetainPtr<NSAttributedString> result;
+    __block bool done = false;
+    [webView _getContentsAsAttributedStringWithCompletionHandler:^(NSAttributedString *attributedString, NSDictionary<NSAttributedStringDocumentAttributeKey, id> *, NSError *) {
+        result = attributedString;
+        done = true;
+    }];
+    Util::run(&done);
+
+    RetainPtr string = [result string];
+    EXPECT_WK_STREQ("a\nsubframe text\nz\n", string.get());
+    EXPECT_EQ(dynamic_objc_cast<WebCore::CocoaFont>([result attribute:NSFontAttributeName atIndex:0 effectiveRange:nil]).pointSize, 20);
+    EXPECT_EQ(dynamic_objc_cast<WebCore::CocoaFont>([result attribute:NSFontAttributeName atIndex:[string rangeOfString:@"subframe text"].location effectiveRange:nil]).pointSize, 30);
+    EXPECT_EQ(dynamic_objc_cast<WebCore::CocoaFont>([result attribute:NSFontAttributeName atIndex:[string length] - 1 effectiveRange:nil]).pointSize, 20);
 }
 
 // Page-wide state set on the web view after load must reach every web content process, not just the
@@ -1284,6 +1327,79 @@ TEST(SiteIsolation, FrameAncestorsBlocksServiceWorkerResponseInCrossOriginIframe
     NSString *bodyText = [webView stringByEvaluatingJavaScript:@"document.body ? document.body.innerText : ''" inFrame:[webView firstChildFrame]];
     EXPECT_FALSE([bodyText containsString:@"served by network"]);
     EXPECT_FALSE([bodyText containsString:@"served by service worker"]);
+}
+
+
+TEST(SiteIsolation, MediaDocumentInCrossOriginIframeRequiresUserGestureToPlay)
+{
+    RetainPtr<NSData> videoData = [NSData dataWithContentsOfFile:[NSBundle.test_resourcesBundle pathForResource:@"test-mse" ofType:@"mp4"] options:0 error:NULL];
+    HTTPResponse videoResponse { videoData.get() };
+    videoResponse.setHeaderField("Content-Type"_s, "video/mp4"_s);
+
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://webkit.org/test-mse.mp4'></iframe>"_s } },
+        { "/test-mse.mp4"_s, videoResponse }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    configuration.get().mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAll;
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    RetainPtr childFrame = [webView firstChildFrame];
+
+#if !PLATFORM(IOS_FAMILY)
+    // The media document's video downloads automatically but on iOS, a user gesture is needed to download it.
+    // On Mac, we wait for enough data to be downloaded to check autoplay is blocked.
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"document.querySelector('video')?.readyState ?? 0" inFrame:childFrame.get()] intValue] == 4;
+    }));
+    EXPECT_TRUE([[webView objectByEvaluatingJavaScript:@"document.querySelector('video').paused" inFrame:childFrame.get()] boolValue]);
+#endif
+
+    __block RetainPtr<id> playResult;
+    __block bool done = false;
+    [webView _callAsyncJavaScript:@"try { await document.querySelector('video').play(); return 'played'; } catch (error) { return error.name; }" arguments:nil inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld withUserGesture:NO completionHandler:^(id result, NSError *error) {
+        EXPECT_NULL(error);
+        playResult = result;
+        done = true;
+    }];
+    Util::run(&done);
+    EXPECT_WK_STREQ(playResult.get(), "NotAllowedError");
+    EXPECT_TRUE([[webView objectByEvaluatingJavaScript:@"document.querySelector('video').paused" inFrame:childFrame.get()] boolValue]);
+}
+
+TEST(SiteIsolation, CrossOriginObjectWithHTTPErrorRendersFallbackContent)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body><object data='https://webkit.org/missing' type='text/html'><p id='fallback'>fallback</p></object></body>"_s } },
+        { "/missing"_s, { 404, { { "Content-Type"_s, "text/html"_s } }, "<body>not found</body>"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    // Fallback content is only rendered once the object element gives up on its content frame.
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"document.getElementById('fallback').offsetHeight > 0"] boolValue];
+    }));
+}
+
+TEST(SiteIsolation, CrossOriginObjectWithNetworkErrorRendersFallbackContent)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body><object data='https://webkit.org/terminate' type='text/html'><p id='fallback'>fallback</p></object></body>"_s } },
+        { "/terminate"_s, { HTTPResponse::Behavior::TerminateConnectionAfterReceivingRequest } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"document.getElementById('fallback').offsetHeight > 0"] boolValue];
+    }));
 }
 
 TEST(SiteIsolation, BackgroundExtendsBeyondPageInCrossOriginIframe)
@@ -5093,6 +5209,44 @@ TEST(SiteIsolation, TargetedElementInfoOfCrossOriginIframeIgnoresMediaAndLinkURL
     EXPECT_FALSE([[target mediaAndLinkURLs] containsObject:[NSURL URLWithString:@"https://apple.com/video-with-audio.mp4"]]);
 }
 
+TEST(SiteIsolation, TargetedElementInfoOfCrossOriginIframeIncludesRenderedTextAndScreenReaderText)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<p>main frame text</p><iframe id='iframe' src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "<p>iframe text</p>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    waitForFrameText(webView, { 0 }, @"iframe text");
+
+    RetainPtr targets = synchronouslyRequestTargetedElementInfoWithSelectors(webView.get(), @[ [NSSet setWithObject:@"#iframe"] ]);
+    EXPECT_EQ(1UL, [targets count]);
+    EXPECT_WK_STREQ([[targets firstObject] renderedText], "iframe text");
+    EXPECT_WK_STREQ([[targets firstObject] screenReaderText], "iframe text");
+}
+
+TEST(SiteIsolation, TargetedElementInfoOfCrossOriginIframeMergesRenderedTextAndScreenReaderTextFromNestedIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<p>main frame text</p><iframe id='iframeWebKit' src='https://webkit.org/iframeWebKit'></iframe>"_s } },
+        { "/iframeWebKit"_s, { "<p>webkit iframe text</p><iframe src='https://apple.com/nestedInWebKit'></iframe>"_s } },
+        { "/nestedInWebKit"_s, { "<p>apple nested in webkit text</p>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    waitForFrameText(webView, { 0 }, @"webkit iframe text");
+    waitForFrameText(webView, { 0, 0 }, @"apple nested in webkit text");
+
+    RetainPtr targets = synchronouslyRequestTargetedElementInfoWithSelectors(webView.get(), @[ [NSSet setWithObject:@"#iframeWebKit"] ]);
+    EXPECT_EQ(1UL, [targets count]);
+    EXPECT_WK_STREQ([[targets firstObject] renderedText], "webkit iframe text apple nested in webkit text");
+    EXPECT_WK_STREQ([[targets firstObject] screenReaderText], "webkit iframe text apple nested in webkit text");
+}
+
 #if PLATFORM(MAC) && ENABLE(MEDIA_CONTROLS_CONTEXT_MENUS)
 
 static WebAVPlayerLayer *findWebAVPlayerLayerInLayerTree(CALayer *layer)
@@ -6109,6 +6263,37 @@ TEST(SiteIsolation, TopCloseFromCrossOriginIframeRunsMainFrameBeforeUnload)
     EXPECT_TRUE([[webView objectByEvaluatingJavaScript:@"!!window.ranBeforeUnload"] boolValue]);
 }
 
+TEST(SiteIsolation, BeforeUnloadPanelBlockedForFrameNestedInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://webkit.org/middle'></iframe>"_s } },
+        { "/middle"_s, { "<iframe src='https://example.com/inner'></iframe>"_s } },
+        { "/inner"_s, { "<body><script>onbeforeunload = event => { event.preventDefault(); }</script>inner</body>"_s } },
+        { "/next"_s, { "next"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server);
+    RetainPtr uiDelegate = adoptNS([SiteIsolationBeforeUnloadPanelCounter new]);
+    [webView setUIDelegate:uiDelegate.get()];
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr mainFrame = [webView mainFrame];
+    ASSERT_EQ(mainFrame.get().childFrames.count, 1u);
+    _WKFrameTreeNode *middleFrame = mainFrame.get().childFrames[0];
+    ASSERT_EQ(middleFrame.childFrames.count, 1u);
+    _WKFrameTreeNode *innerFrame = middleFrame.childFrames[0];
+    EXPECT_WK_STREQ(innerFrame.info.securityOrigin.host, "example.com");
+    EXPECT_NE(middleFrame.info._processIdentifier, mainFrame.get().info._processIdentifier);
+    EXPECT_EQ(innerFrame.info._processIdentifier, mainFrame.get().info._processIdentifier);
+
+    [webView objectByEvaluatingJavaScriptWithUserGesture:@"location.href = '/next'; true"];
+    [navigationDelegate waitForDidFinishNavigation];
+    EXPECT_WK_STREQ([webView URL].path, "/next");
+    EXPECT_EQ([uiDelegate panelCount], 0u);
+}
+
 TEST(SiteIsolation, CrossOriginEmbedderPolicyBlocksMemoryCachedNavigationInFrameNestedInCrossSiteIframe)
 {
     HTTPServer server({
@@ -6575,6 +6760,55 @@ TEST(SiteIsolation, MainFrameCommitsInProcessOfIframeWithProvisionalChildFrame)
     EXPECT_TRUE(Util::waitFor([&] {
         [[webView configuration].processPool _garbageCollectJavaScriptObjectsForTesting];
         return liveDocumentsCount() == 1;
+    }));
+}
+
+static bool loadsCrossOriginIframeInSeparateProcess(RetainPtr<WKWebViewConfiguration>&& configuration, const Function<void(TestWKWebView *)>& beforeLoading = { })
+{
+    RetainPtr navigationDelegate = adoptNS([TestNavigationDelegate new]);
+    [navigationDelegate allowAnyTLSCertificate];
+    RetainPtr webView = adoptNS([[TestWKWebView alloc] initWithFrame:CGRectZero configuration:configuration.get()]);
+    [webView setNavigationDelegate:navigationDelegate.get()];
+    if (beforeLoading)
+        beforeLoading(webView.get());
+
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    pid_t childFrameProcess = [[webView firstChildFrame] _processIdentifier];
+    EXPECT_NE(childFrameProcess, 0);
+    EXPECT_NE([webView _webProcessIdentifier], 0);
+    return childFrameProcess != [webView _webProcessIdentifier];
+}
+
+TEST(SiteIsolation, EnableSiteIsolationLoadsCrossOriginIframeInSeparateProcess)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameTextWithCrossOriginIframe } },
+        { "/iframe"_s, { "subframe text"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    setFeatureEnabled(configuration.get(), @"SiteIsolationEnabled", false);
+    [configuration enableSiteIsolation];
+    EXPECT_TRUE([configuration isSiteIsolationEnabled]);
+
+    EXPECT_TRUE(loadsCrossOriginIframeInSeparateProcess(WTF::move(configuration)));
+}
+
+TEST(SiteIsolation, EnableSiteIsolationOnExistingWebViewHasNoEffect)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { mainFrameTextWithCrossOriginIframe } },
+        { "/iframe"_s, { "subframe text"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    setFeatureEnabled(configuration.get(), @"SiteIsolationEnabled", false);
+
+    EXPECT_FALSE(loadsCrossOriginIframeInSeparateProcess(WTF::move(configuration), [](TestWKWebView *webView) {
+        [[webView configuration] enableSiteIsolation];
+        EXPECT_FALSE([[webView configuration] isSiteIsolationEnabled]);
     }));
 }
 

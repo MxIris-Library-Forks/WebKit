@@ -202,7 +202,7 @@ public:
     String name() const;
 
     inline Page& page() const; // Defined in RenderLayerInlines.h
-    RenderLayerModelObject& renderer() const { return m_renderer; }
+    RenderLayerModelObject& renderer() const LIFETIME_BOUND { return m_renderer; }
     RenderBox* renderBox() const { return dynamicDowncast<RenderBox>(renderer()); }
 
     RenderLayer* parent() const LIFETIME_BOUND { return m_parent.get(); }
@@ -670,7 +670,7 @@ public:
 
     // Gets the nearest enclosing positioned ancestor layer (also includes
     // the <html> layer and the root layer).
-    RenderLayer* enclosingAncestorForPosition(PositionType) const;
+    RenderLayer* enclosingAncestorForPosition(Style::PositionType) const;
     
     RenderLayer* enclosingLayerInContainingBlockOrder() const;
     WEBCORE_EXPORT RenderLayer* enclosingContainingBlockLayer(CrossFrameBoundaries) const;

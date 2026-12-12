@@ -846,25 +846,6 @@ IntRect WebPage::rectForElementAtInteractionLocation() const
     return protect(result.innerNodeFrame()->view())->contentsToMainFrameView(protect(hitNode->renderer())->absoluteBoundingBoxRect(true));
 }
 
-void WebPage::updateSelectionAppearance()
-{
-    RefPtr frame = m_page->focusController().focusedOrMainFrame();
-    if (!frame)
-        return;
-
-    Ref editor = frame->editor();
-    if (editor->ignoreSelectionChanges())
-        return;
-
-    if (editor->client() && !protect(editor->client())->shouldRevealCurrentSelectionAfterInsertion())
-        return;
-
-    if (!editor->hasComposition() && frame->selection().selection().isNone())
-        return;
-
-    didChangeOrMoveSelection(*frame);
-}
-
 void WebPage::generateSyntheticEditingCommand(SyntheticEditingCommandType command)
 {
     PlatformKeyboardEvent keyEvent;
@@ -3016,16 +2997,9 @@ void WebPage::updateTextAutosizingEnablementFromInitialScale(double initialScale
 
 void WebPage::resetIdempotentTextAutosizingIfNeeded(double previousInitialScale)
 {
-    if (!m_page->settings().textAutosizingEnabled() || !m_page->settings().textAutosizingUsesIdempotentMode())
+    if (!protect(m_page)->shouldRecomputeIdempotentTextAutosizing(previousInitialScale))
         return;
 
-    const float minimumScaleChangeBeforeRecomputingTextAutosizing = 0.01;
-    if (std::abs(previousInitialScale - m_page->initialScaleIgnoringContentSize()) < minimumScaleChangeBeforeRecomputingTextAutosizing)
-        return;
-
-    if (m_page->initialScaleIgnoringContentSize() >= 1 && previousInitialScale >= 1)
-        return;
-    
     RefPtr localMainFrame = protect(m_page)->localMainFrame();
     if (!localMainFrame)
         return;
@@ -3204,10 +3178,12 @@ bool WebPage::shouldEnableViewportBehaviorsForResizableWindows() const
 void WebPage::viewportConfigurationChanged(ZoomToInitialScale zoomToInitialScale)
 {
     double initialScale = m_viewportConfiguration.initialScale();
-    double initialScaleIgnoringContentSize = m_viewportConfiguration.initialScaleIgnoringContentSize();
-    double previousInitialScaleIgnoringContentSize = m_page->initialScaleIgnoringContentSize();
-    protect(m_page)->setInitialScaleIgnoringContentSize(initialScaleIgnoringContentSize);
-    resetIdempotentTextAutosizingIfNeeded(previousInitialScaleIgnoringContentSize);
+    if (m_page->localMainFrame()) {
+        double initialScaleIgnoringContentSize = m_viewportConfiguration.initialScaleIgnoringContentSize();
+        double previousInitialScaleIgnoringContentSize = m_page->initialScaleIgnoringContentSize();
+        protect(m_page)->setInitialScaleIgnoringContentSize(initialScaleIgnoringContentSize);
+        resetIdempotentTextAutosizingIfNeeded(previousInitialScaleIgnoringContentSize);
+    }
     updateTextAutosizingEnablementFromInitialScale(initialScale);
     if (setFixedLayoutSize(m_viewportConfiguration.layoutSize())) {
         // During a dynamic viewport size update (rotation/resize), the upcoming
@@ -4306,37 +4282,6 @@ void WebPage::animationDidFinishForElement(const Element& animatedElement)
 
     if (CheckedPtr renderer = animatedElement.renderer(); renderer && renderer->isFixedPositioned())
         scheduleLayoutViewportHeightExpansionUpdate();
-}
-
-void WebPage::scheduleEditorStateUpdateAfterAnimationIfNeeded(const Element& animatedElement)
-{
-    RefPtr frame = m_page->focusController().focusedOrMainFrame();
-    if (!frame)
-        return;
-
-    auto& selection = frame->selection().selection();
-    if (selection.isNoneOrOrphaned())
-        return;
-
-    if (selection.isCaret() && !selection.hasEditableStyle())
-        return;
-
-    auto scheduleEditorStateUpdateForStartOrEndContainerNodeIfNeeded = [&](const Node* container) {
-        if (!animatedElement.isShadowIncludingInclusiveAncestorOf(container))
-            return false;
-
-        frame->selection().setCaretRectNeedsUpdate();
-        scheduleFullEditorStateUpdate();
-        return true;
-    };
-
-    RefPtr startContainer = selection.start().containerNode();
-    if (scheduleEditorStateUpdateForStartOrEndContainerNodeIfNeeded(startContainer.get()))
-        return;
-
-    RefPtr endContainer = selection.end().containerNode();
-    if (startContainer != endContainer)
-        scheduleEditorStateUpdateForStartOrEndContainerNodeIfNeeded(endContainer.get());
 }
 
 FloatSize WebPage::screenSizeForFingerprintingProtections(const LocalFrame&, FloatSize defaultSize) const

@@ -282,6 +282,10 @@ WK_CLASS_AVAILABLE(macos(WK_MAC_TBA))
 - (void)_enabledJSCTiersForTesting:(void (^)(NSArray<NSString *> *tiers))completionHandler;
 
 - (void)_setDisplayForTesting:(uint32_t)displayID nominalFramesPerSecond:(unsigned)nominalFramesPerSecond;
+#if !TARGET_OS_IPHONE
+// Behaves as if the refresh rate of the display showing this web view changed. Passing 0 restores the display's actual refresh rate.
+- (void)_simulateDisplayRefreshRateChangeForTesting:(unsigned)nominalFramesPerSecond;
+#endif
 - (void)_preferredRenderingUpdateIntervalsForTesting:(void (^)(NSArray<NSNumber *> *intervalsInMillisecondsForEachWebProcess))completionHandler;
 
 - (void)_computePagesForPrinting:(_WKFrameHandle *)handle completionHandler:(void(^)(void))completionHandler WK_API_AVAILABLE(macos(13.0), ios(16.0));
@@ -304,6 +308,8 @@ WK_CLASS_AVAILABLE(macos(WK_MAC_TBA))
 - (void)_terminateIdleServiceWorkersForTesting;
 
 - (void)_getNotifyStateForTesting:(NSString *)notificationName completionHandler:(void(^)(NSNumber * _Nullable))completionHandler WK_API_AVAILABLE(macos(15.4), ios(18.4), visionos(2.4));
+
+- (void)_flushScriptSourceProfilerForTesting:(void(^)(void))completionHandler WK_API_AVAILABLE(macos(WK_MAC_TBA), ios(WK_IOS_TBA), visionos(WK_XROS_TBA));
 
 @property (nonatomic, readonly) BOOL _hasAccessibilityActivityForTesting;
 

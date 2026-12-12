@@ -414,9 +414,11 @@ public:
 
     ExceptionOr<Ref<DOMRectList>> inspectorHighlightRects();
     ExceptionOr<Ref<DOMRectList>> inspectorFrameHighlightRects();
+    ExceptionOr<Ref<DOMRectList>> inspectorLocalRootHighlightRects();
     ExceptionOr<unsigned> inspectorGridOverlayCount();
     ExceptionOr<unsigned> inspectorFlexOverlayCount();
     ExceptionOr<unsigned> inspectorPaintRectCount();
+    ExceptionOr<void> paintInspectorOverlay();
 
     ExceptionOr<unsigned> markerCountForNode(Node&, const String&);
     ExceptionOr<RefPtr<Range>> markerRangeForNode(Node&, const String& markerType, unsigned index);

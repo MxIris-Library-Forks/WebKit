@@ -773,7 +773,7 @@ void Element::cloneShadowTreeIfPossible(Element& newHost, ShouldCloneChild shoul
     }();
     newHost.addShadowRoot(clonedShadowRoot.copyRef());
     if (shouldCloneChild)
-        oldShadowRoot->cloneChildNodes(protect(newHost.document()), nullptr, clonedShadowRoot, shouldCloneChild);
+        oldShadowRoot->cloneChildNodes(protect(newHost.document()), clonedShadowRoot, shouldCloneChild);
     else
         oldShadowRoot->cloneChildNodes(protect(newHost.document()), nullptr, clonedShadowRoot);
 }
@@ -2124,7 +2124,7 @@ static bool layoutOverflowRectContainsAllDescendants(const RenderBox& renderBox)
     }
 
     // This renderer may have positioned descendants whose containing block is some ancestor.
-    if (auto* containingBlock = RenderObject::containingBlockForPositionType(PositionType::Absolute, renderBox)) {
+    if (auto* containingBlock = RenderObject::containingBlockForPositionType(Style::PositionType::Absolute, renderBox)) {
         if (auto* outOfFlowBoxes = containingBlock->outOfFlowBoxes()) {
             for (auto& outOfFlowBox : *outOfFlowBoxes) {
                 if (&outOfFlowBox == &renderBox)
@@ -4982,6 +4982,13 @@ const Style::ComputedStyle* Element::existingComputedStyle() const
     return renderOrDisplayContentsStyle();
 }
 
+const Style::ComputedStyle* Element::renderOrDisplayContentsOrNoneStyle() const
+{
+    if (auto* style = renderStyle())
+        return style;
+    return hasRareData() ? elementRareData()->displayContentsOrNoneStyle() : nullptr;
+}
+
 const Style::ComputedStyle* Element::renderOrDisplayContentsStyle() const
 {
     return renderOrDisplayContentsStyle({ });
@@ -5723,6 +5730,23 @@ void Element::setHasPropertiesOverridenAfterAnimation(const std::optional<Style:
         ensureAnimationRareData(pseudoElementIdentifier).setHasPropertiesOverridenAfterAnimation(true);
 }
 
+bool Element::hasDisplayAffectedByAnimations(const std::optional<Style::PseudoElementIdentifier>& pseudoElementIdentifier) const
+{
+    if (auto* animationData = animationRareData(pseudoElementIdentifier))
+        return animationData->hasDisplayAffectedByAnimations();
+    return false;
+}
+
+void Element::setHasDisplayAffectedByAnimations(const std::optional<Style::PseudoElementIdentifier>& pseudoElementIdentifier, bool value)
+{
+    if (auto* animationData = animationRareData(pseudoElementIdentifier)) {
+        animationData->setHasDisplayAffectedByAnimations(value);
+        return;
+    }
+    if (value)
+        ensureAnimationRareData(pseudoElementIdentifier).setHasDisplayAffectedByAnimations(true);
+}
+
 void Element::cssAnimationsDidUpdate(const std::optional<Style::PseudoElementIdentifier>& pseudoElementIdentifier)
 {
     ensureAnimationRareData(pseudoElementIdentifier).cssAnimationsDidUpdate();
@@ -6238,6 +6262,13 @@ void Element::resetStyleRelations()
     if (!hasRareData())
         return;
     elementRareData()->setChildIndex(0);
+}
+
+void Element::resetStyleResolutionFlags()
+{
+    clearStateFlag(StateFlag::StyleUsesViewportUnits);
+    clearStateFlag(StateFlag::StyleHasExplicitlyInheritedProperties);
+    clearStateFlag(StateFlag::StyleDisallowsFastPathInheritance);
 }
 
 void Element::resetChildStyleRelations()

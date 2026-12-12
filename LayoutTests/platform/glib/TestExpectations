@@ -156,6 +156,7 @@ imported/w3c/web-platform-tests/webvtt/rendering/cues-with-video/processing-mode
 
 imported/w3c/web-platform-tests/css/css-counter-styles/counter-suffix.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-counter-styles/korean-hangul-formal/counter-korean-hangul-formal-extended.html [ Pass ]
+imported/w3c/web-platform-tests/css/css-counter-styles/ready-made/counter-urdu.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-images/object-fit-scale-down-svg-003i.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-images/object-fit-scale-down-svg-003p.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-images/object-fit-scale-down-svg-004i.html [ Pass ]
@@ -594,7 +595,6 @@ webkit.org/b/298476 gamepad/gamepad-visibility-1.html [ Skip ]
 webkit.org/b/225916 imported/w3c/web-platform-tests/css/css-images/conic-gradient-angle.html [ Pass ]
 
 # Passing since 314128@main.
-imported/w3c/web-platform-tests/css/css-fonts/variations/at-font-face-font-matching.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-images/color-stop-color-mix-currentcolor-invalidation.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-images/color-stop-currentcolor-invalidation.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-images/color-stop-light-dark-currentcolor-invalidation.html [ Pass ]
@@ -1121,6 +1121,8 @@ accessibility/native-label-geometry-with-aria-labelledby.html [ Skip ]
 accessibility/attributed-string-for-line-in-table.html [ Skip ]
 accessibility/mixed-contenteditable-visible-character-range-hang.html [ Skip ]
 accessibility/mixed-contenteditable-double-br-visible-character-range-hang.html [ Skip ]
+accessibility/visible-character-range-bidi-line-start-hang.html [ Skip ]
+accessibility/visible-character-range-ruby-line-start-hang.html [ Skip ]
 
 # Missing AccessibilityUIElement::brailleLabel and AccessibilityUIElement::brailleRoleDescription implementations.
 accessibility/aria-braillelabel.html [ Failure ]
@@ -1509,6 +1511,8 @@ webkit.org/b/230926 imported/w3c/web-platform-tests/css/css-fonts/font-palette-r
 webkit.org/b/254359 imported/w3c/web-platform-tests/css/css-fonts/font-size-adjust-010.html [ ImageOnlyFailure ]
 webkit.org/b/230926 imported/w3c/web-platform-tests/css/css-fonts/palette-values-rule-add.html [ ImageOnlyFailure ]
 webkit.org/b/230926 imported/w3c/web-platform-tests/css/css-fonts/palette-values-rule-delete.html [ ImageOnlyFailure ]
+webkit.org/b/333683 imported/w3c/web-platform-tests/css/css-fonts/colr-foreground-color-alpha-001.html [ ImageOnlyFailure ]
+webkit.org/b/333683 imported/w3c/web-platform-tests/css/css-fonts/colr-foreground-color-alpha-002.html [ ImageOnlyFailure ]
 
 webkit.org/b/230080 imported/w3c/web-platform-tests/css/css-transforms/individual-transform/animation/individual-transform-ordering.html [ ImageOnlyFailure ]
 
@@ -1658,6 +1662,7 @@ webkit.org/b/144690 editing/spelling/markers.html [ Skip ]
 webkit.org/b/144690 editing/spelling/spellcheck-async-mutation.html [ Skip ]
 webkit.org/b/144690 editing/spelling/spelling-exactly-selected-word.html [ Skip ]
 webkit.org/b/144690 editing/spelling/spelling-with-punctuation-selection.html [ Skip ]
+webkit.org/b/144690 imported/w3c/web-platform-tests/html/canvas/element/manual/draw-element-image/privacy/grammar-markers-ignored.tentative.html [ Skip ]
 
 #////////////////////////////////////////////////////////////////////////////////////////
 # End of Editing-related bugs
@@ -3436,6 +3441,8 @@ fast/visual-viewport/watchos [ Skip ]
 
 # Needs site isolation drawing implementation
 http/tests/site-isolation [ Skip ]
+http/tests/fullscreen/fullscreen-exit-in-cross-site-iframe-restores-main-frame-scroll-position.html [ Skip ]
+http/tests/fullscreen/viewer-mode-exit-in-cross-site-iframe-restores-main-frame-scroll-position.html [ Skip ]
 http/wpt/site-isolation [ Skip ]
 
 # Tests behavior specific to MediaSessionManagerCocoa
@@ -5085,8 +5092,6 @@ webkit.org/b/319310 [ Debug ] fast/repaint/iframe-avoid-redundant-repaint.html [
 webkit.org/b/319311 [ Debug ] fast/repaint/missing-out-of-flow-repaint-on-destroy.html [ Pass ImageOnlyFailure ]
 webkit.org/b/319312 [ Debug ] workers/bomb.html [ Skip ]
 
-imported/w3c/web-platform-tests/css/css-overflow/line-clamp/block-ellipsis-028.html [ ImageOnlyFailure ]
-
 
 # WebTransport is Cocoa-only (non-Cocoa ports are a stub). https://bugs.webkit.org/show_bug.cgi?id=319008
 imported/w3c/web-platform-tests/webtransport/ [ Skip ]
@@ -5112,6 +5117,9 @@ webkit.org/b/250610 scrollbars/scroll-rtl-or-bt-layer.html [ Skip ]
 webkit.org/b/263955 imported/w3c/web-platform-tests/css/compositing/mix-blend-mode/mix-blend-mode-parent-element-overflow-scroll.html [ ImageOnlyFailure ]
 webkit.org/b/263955 imported/w3c/web-platform-tests/css/css-masking/clip/clip-rect-scroll.html [ ImageOnlyFailure ]
 webkit.org/b/263955 imported/w3c/web-platform-tests/css/css-position/position-fixed-scroll-nested-fixed.html [ ImageOnlyFailure ]
+webkit.org/b/263955 imported/w3c/web-platform-tests/css/css-position/position-fixed-scroll-nested-fixed-z-order.html [ ImageOnlyFailure ]
+webkit.org/b/263955 compositing/scrolling/async-overflow-scrolling/absolute-outside-scroller-becomes-very-wide.html [ ImageOnlyFailure ]
+webkit.org/b/263955 compositing/scrolling/async-overflow-scrolling/absolute-outside-scroller-gains-preserve-3d.html [ ImageOnlyFailure ]
 webkit.org/b/287572 imported/w3c/web-platform-tests/css/css-scrollbars/textarea-scrollbar-width-none.html [ ImageOnlyFailure ]
 webkit.org/b/262893 imported/w3c/web-platform-tests/css/css-transforms/backface-visibility-hidden-005.html [ ImageOnlyFailure ]
 webkit.org/b/230277 imported/w3c/web-platform-tests/css/css-transforms/backface-visibility-hidden-006.html [ ImageOnlyFailure ]

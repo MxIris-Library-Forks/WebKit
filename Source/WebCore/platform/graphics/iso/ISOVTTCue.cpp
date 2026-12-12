@@ -35,7 +35,7 @@ namespace WebCore {
 
 class ISOStringBox final : public ISOBox {
 public:
-    NODELETE const String& contents() { return m_contents; }
+    NODELETE const String& contents() LIFETIME_BOUND { return m_contents; }
 
 private:
     bool parse(const ByteView& view, unsigned& offset) override
@@ -126,7 +126,7 @@ bool ISOWebVTTCue::parse(const ByteView& view, unsigned& offset)
     return true;
 }
 
-String ISOWebVTTCue::toJSONString() const
+RefPtr<StringImpl> ISOWebVTTCue::toJSONString() const
 {
     auto object = JSON::Object::create();
 
@@ -140,7 +140,7 @@ String ISOWebVTTCue::toJSONString() const
     object->setDouble("presentationTime"_s, m_presentationTime.toDouble());
     object->setDouble("duration"_s, m_duration.toDouble());
 
-    return object->toJSONString();
+    return object->toJSONString().releaseImpl();
 }
 
 ISOWebVTTCue ISOWebVTTCue::isolatedCopy() const &

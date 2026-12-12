@@ -562,11 +562,11 @@ JSC_DEFINE_HOST_FUNCTION(globalFuncEval, (JSGlobalObject* globalObject, CallFram
         return JSValue::encode(jsUndefined());
     }
 
-    if (SourceProfiler::g_profilerHook) [[unlikely]] {
+    if (SourceProfiler::isActive()) [[unlikely]] {
         SourceOrigin sourceOrigin = callFrame->callerSourceOrigin(vm);
         SourceTaintedness sourceTaintedOrigin = computeNewSourceTaintednessFromStack(vm, callFrame);
         auto source = makeSource(programSource, sourceOrigin, sourceTaintedOrigin);
-        SourceProfiler::profile(SourceProfiler::Type::Eval, source);
+        SourceProfiler::profile(SourceProfiler::Type::Eval, globalObject, source);
     }
 
     JSValue parsedValue;
@@ -868,7 +868,7 @@ JSC_DEFINE_HOST_FUNCTION(globalFuncBuiltinLog, (JSGlobalObject* globalObject, Ca
 
 JSC_DEFINE_HOST_FUNCTION(globalFuncBuiltinDescribe, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
-    return JSValue::encode(jsString(globalObject->vm(), toString(callFrame->argument(0))));
+    return JSValue::encode(jsString(globalObject->vm(), String { toString(callFrame->argument(0)) }));
 }
 
 JSC_DEFINE_HOST_FUNCTION(globalFuncImportModule, (JSGlobalObject* globalObject, CallFrame* callFrame))

@@ -3073,6 +3073,7 @@ rendering/HitTestLocation.cpp
 rendering/HitTestRequest.cpp @header:RenderStyleGetters @cost:4
 rendering/HitTestResult.cpp @header:RenderStyleGetters @cost:7
 rendering/HitTestingTransformState.cpp
+rendering/ImageMap.cpp
 rendering/ImageQualityController.cpp @header:RenderStyleGetters @cost:5
 rendering/LayerAncestorClippingStack.cpp
 rendering/LayerOverlapMap.cpp
@@ -3600,6 +3601,7 @@ style/values/overflow/StyleTextOverflow.cpp
 style/values/overflow/StyleOverflowClipMargin.cpp
 style/values/page/StylePageSize.cpp
 style/values/pointerevents/StyleTouchAction.cpp
+style/values/position/StylePositionType.cpp
 style/values/primitives/StyleCalcSizeValue+Interpolation.cpp
 style/values/primitives/StyleCalcSizeValue.cpp
 style/values/primitives/StyleCustomIdent.cpp
@@ -5309,6 +5311,8 @@ JSTextTrackCueList.cpp
 JSTextTrackList.cpp
 JSTimeRanges.cpp
 JSTimelineRangeOffset.cpp
+JSTimelineTrigger.cpp
+JSTimelineTriggerRange.cpp
 JSTimelineTriggerRangeInit.cpp
 JSToggleEvent.cpp
 JSTrackEvent.cpp

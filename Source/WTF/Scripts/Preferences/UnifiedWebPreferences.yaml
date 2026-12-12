@@ -463,11 +463,11 @@ AnimatedImageAsyncDecodingEnabled:
 
 AnimationTriggersEnabled:
   type: bool
-  status: testable
+  status: stable
   category: animation
   humanReadableName: "Animation Triggers"
   humanReadableDescription: "Support for the timeline-trigger, animation-trigger and event-trigger CSS properties"
-  defaultValue: false
+  defaultValue: true
 
 AnonymousBlockGenerationDisabled:
   type: bool
@@ -504,7 +504,9 @@ AppKitTouchTextSelectionUIEnabled:
   humanReadableDescription: "Use AppKit's selection UI for text selected with direct touch"
   condition: HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)
   excludeFrom: [ WebKitLegacy, WebCore ]
-  defaultValue: false
+  defaultValue:
+    "HAVE(APPKIT_TOUCH_TEXT_SELECTION_UI)": true
+    default: false
 
 AppleMailPaginationQuirkEnabled:
   type: bool
@@ -692,11 +694,11 @@ AudioControlsScaleWithPageZoom:
 
 AudioDecodingInContentProcessEnabled:
   type: bool
-  status: preview
+  status: stable
   category: media
   humanReadableName: "Audio decoding in content process"
   humanReadableDescription: "Decode audio in software in the content process and send the decoded samples to the GPU process"
-  defaultValue: false
+  defaultValue: true
   sharedPreferenceForWebProcess: true
 
 AudioDescriptionsEnabled:
@@ -891,6 +893,14 @@ CSSAlignmentBaselineOnInlineBoxesEnabled:
   humanReadableName: "CSS alignment-baseline on inline boxes"
   humanReadableDescription: "Enable CSS alignment-baseline on inline boxes"
   defaultValue: false
+
+CSSAnchorNameHigherTreeEnabled:
+  type: bool
+  category: css
+  status: stable
+  humanReadableName: "CSS anchor() can resolve anchor-name from an ancestor tree"
+  humanReadableDescription: "anchor() in a shadow tree can reference an anchor-name declared in an ancestor tree, per the CSSWG 2025-11-13 resolution on w3c/csswg-drafts#9408."
+  defaultValue: true
 
 CSSAppearanceBaseEnabled:
   type: bool
@@ -2445,11 +2455,13 @@ EventTimingEnabled:
 
 ExemptAllowlistedCookiesFromItp:
   type: bool
-  status: unstable
+  status: testable
   category: privacy
   humanReadableName: "Exempt Allowlisted Cookies From ITP Data Removal"
   humanReadableDescription: "Exempt allowlisted cookies and local storage from ITP data deletion"
-  defaultValue: false
+  defaultValue:
+    default: false
+    WebKit: WebKit::defaultExemptAllowlistedCookiesFromItp()
 
 ExperimentalSandboxEnabled:
   type: bool
@@ -2675,11 +2687,13 @@ FileSystemWritableStreamEnabled:
 
 FilterLinkDecorationByDefaultEnabled:
   type: bool
-  status: preview
+  status: Linktrackingprotection_feature_status
   category: networking
   humanReadableName: "Filter Link Decoration"
   humanReadableDescription: "Enable Filtering Link Decoration"
-  defaultValue: false
+  defaultValue:
+    "ENABLE(LINK_TRACKING_PROTECTION)": true
+    default: false
 
 FindInVideoEnabled:
   type: bool
@@ -3122,7 +3136,9 @@ HideLinkComponentByDefaultEnabled:
   humanReadableName: "Hide Link Component"
   humanReadableDescription: "Hide matching path, subdomain, fragment, and query components of the document URL from specific scripts"
   excludeFrom: [ WebKitLegacy, WebCore ]
-  defaultValue: false
+  defaultValue:
+    "ENABLE(LINK_TRACKING_PROTECTION)": true
+    default: false
 
 HighlightsFromPointEnabled:
   type: bool
@@ -3289,12 +3305,14 @@ ImageControlsEnabled:
 
 ImageElementImmersiveEnabled:
   type: bool
-  status: unstable
+  status: Imageelementimmersive_feature_status
   category: javascript
-  condition: ENABLE(MODEL_ELEMENT_IMMERSIVE)
+  condition: ENABLE(IMAGE_ELEMENT_IMMERSIVE)
   humanReadableName: "Immersive <img> API"
   humanReadableDescription: "Enable <img> element immersive API"
-  defaultValue: false
+  defaultValue:
+    "HAVE(PANORAMA_ENVIRONMENT)": true
+    default: false
   disableInLockdownMode: true
   sharedPreferenceForWebProcess: true
 
@@ -5132,11 +5150,15 @@ PeerConnectionVideoScalingAdaptationDisabled:
 
 PerEdgeViewportFitEnabled:
   type: bool
-  status: testable
+  status: stable
   category: css
   humanReadableName: "Per-edge viewport-fit"
   humanReadableDescription: "Enable the viewport-fit-top, viewport-fit-left, viewport-fit-bottom and viewport-fit-right attributes on the viewport meta element"
-  defaultValue: false
+  defaultValue:
+    default: false
+    WebKit:
+      "PLATFORM(COCOA)": true
+      default: false
 
 # FIXME: Is this implemented for WebKitLegacy? If not, this should be excluded from WebKitLegacy entirely.
 PerElementSpeakerSelectionEnabled:
@@ -5530,11 +5552,11 @@ ReplayCGDisplayListsIntoBackingStore:
 
 RequestIdleCallbackEnabled:
   type: bool
-  status: testable
+  status: stable
   category: dom
   humanReadableName: "requestIdleCallback"
   humanReadableDescription: "Enable requestIdleCallback support"
-  defaultValue: false
+  defaultValue: true
 
 RequestStorageAccessThrowsExceptionUntilReload:
   type: bool
@@ -5784,6 +5806,16 @@ ScreenWakeLockAPIEnabled:
   defaultValue:
     default: false
     WebKit: true
+
+ScriptSourceProfilingEnabled:
+  type: bool
+  status: internal
+  condition: ENABLE(SCRIPT_SOURCE_PROFILING)
+  defaultsOverridable: true
+  humanReadableName: "Script source profiling"
+  sharedPreferenceForWebProcess: true
+  excludeFrom: [ WebKitLegacy, WebCore ]
+  defaultValue: false
 
 ScriptTrackingPrivacyLoggingEnabled:
   type: bool
@@ -6389,11 +6421,11 @@ SpatialPortalEnabled:
 
 SpatialVideoRenderingEnabled:
   type: bool
-  status: testable
+  status: stable
   category: media
   humanReadableName: "Spatial Video Rendering"
   humanReadableDescription: "Render projected/spatial (APMP) video onto a draggable projection in the media controls"
-  defaultValue: false
+  defaultValue: true
 
 # FIXME: Is this implemented for WebKitLegacy? If not, this should be excluded from WebKitLegacy entirely.
 SpeakerSelectionRequiresUserGesture:
@@ -7254,11 +7286,11 @@ VideoRendererUseDecompressionSessionForProtected:
 
 VideoSoftwareDecodingInContentProcessEnabled:
   type: bool
-  status: preview
+  status: stable
   category: media
   humanReadableName: "Video software decoding in content process"
   humanReadableDescription: "Decode the video codecs listed in MediaVideoCodecIDsDecodedInContentProcess in software in the content process and send the decoded frames to the GPU process"
-  defaultValue: false
+  defaultValue: true
   sharedPreferenceForWebProcess: true
 
 ViewGestureDebuggingEnabled:

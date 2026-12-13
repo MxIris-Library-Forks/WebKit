@@ -50,7 +50,7 @@ namespace WebCore {
 static void printScrollingStateTree()
 {
     Page::forEachPage([](Page& page) {
-        SAFE_WTFLOGALWAYS("Scrolling state tree for page %p:\n%s", &page, makeUTF8CString(page.scrollingStateTreeAsText()));
+        SAFE_WTFLOGALWAYS("Scrolling state tree for page %p:\n%s", &page, page.scrollingStateTreeAsText());
     });
 }
 #endif // ENABLE(TREE_DEBUGGING)
@@ -87,20 +87,21 @@ void Page::platformInitialize()
                 RefPtr localTopDocument = page.localTopDocument();
                 if (!localTopDocument)
                     return;
-                SAFE_WTFLOGALWAYS("Page %p with main document %p %s", &page, localTopDocument.get(), localTopDocument ? makeUTF8CString(localTopDocument->url().string()) : ""_s);
+                SAFE_WTFLOGALWAYS("Page %p with main document %p %s", &page, localTopDocument.get(), localTopDocument ? localTopDocument->url().string() : ""_si);
             });
 
             WTFLogAlways("%u live documents:", Document::allDocuments().size());
             for (auto& document : Document::allDocuments()) {
                 auto documentType = is<SVGDocument>(document.get()) ? "SVGDocument"_s : "Document"_s;
-                SAFE_WTFLOGALWAYS("%s %p %" PRIu64 "-%s (refCount %d, referencingNodeCount %d) %s", documentType, document.ptr(), document->identifier().processIdentifier().toUInt64(), makeUTF8CString(document->identifier().toString()), document->refCount(), document->referencingNodeCount(), makeUTF8CString(document->url().string()));
+                SAFE_WTFLOGALWAYS("%s %p %" PRIu64 "-%s (refCount %d, referencingNodeCount %d) %s", documentType, document.ptr(), document->identifier().processIdentifier().toUInt64(), document->identifier().toString(), document->refCount(), document->referencingNodeCount(), document->url().string());
             }
         });
     });
 }
 
-void Page::addSchedulePair(Ref<SchedulePair>&& pair)
+void Page::addSchedulePair(Ref<SchedulePair>&& pairMoveIn)
 {
+    const Ref pair = WTF::move(pairMoveIn);
     if (!m_scheduledRunLoopPairs)
         lazyInitialize(m_scheduledRunLoopPairs, makeUnique<SchedulePairHashSet>());
     m_scheduledRunLoopPairs->add(pair.get());
@@ -118,8 +119,9 @@ void Page::addSchedulePair(Ref<SchedulePair>&& pair)
     // FIXME: make SharedTimerMac use these SchedulePairs.
 }
 
-void Page::removeSchedulePair(Ref<SchedulePair>&& pair)
+void Page::removeSchedulePair(Ref<SchedulePair>&& pairMoveIn)
 {
+    const Ref pair = WTF::move(pairMoveIn);
     ASSERT(m_scheduledRunLoopPairs);
     if (!m_scheduledRunLoopPairs)
         return;

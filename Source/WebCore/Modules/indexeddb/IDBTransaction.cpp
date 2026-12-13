@@ -225,7 +225,7 @@ void IDBTransaction::abortInternal()
     RELEASE_ASSERT(canCurrentThreadAccessThreadLocalData(m_database->originThread()));
     ASSERT(!isFinishedOrFinishing());
     if (isVersionChange())
-        RELEASE_LOG(IndexedDB, "IDBTransaction::abortInternal: version change transaction %" PUBLIC_LOG_STRING, makeUTF8CString(info().identifier().loggingString()));
+        RELEASE_LOG(IndexedDB, "IDBTransaction::abortInternal: version change transaction %" PUBLIC_LOG_STRING, info().identifier().loggingString());
 
     m_database->willAbortTransaction(*this);
 
@@ -239,14 +239,12 @@ void IDBTransaction::abortInternal()
             if (!info.infoForExistingObjectStore(iterator.key))
                 return false;
             auto name = iterator.value->info().name();
-            auto result = m_referencedObjectStores.add(name, nullptr);
-            if (!result.isNewEntry)
-                objectStoresToDelete.append(std::exchange(result.iterator->value, nullptr));
-            result.iterator->value = std::exchange(iterator.value, nullptr);
+            if (auto previousObjectStore = std::exchange(m_referencedObjectStores.add(name, nullptr).iterator->value, std::exchange(iterator.value, nullptr)))
+                objectStoresToDelete.append(WTF::move(previousObjectStore));
             return true;
         });
 
-        for (auto& objectStore : m_referencedObjectStores.values())
+        for (auto& objectStore : borrow(m_referencedObjectStores).values())
             objectStore->rollbackForVersionChangeAbort();
 
         for (auto& objectStore : borrow(objectStoresToDelete)) {
@@ -483,7 +481,7 @@ void IDBTransaction::commitInternal()
     RELEASE_ASSERT(canCurrentThreadAccessThreadLocalData(m_database->originThread()));
     ASSERT(!isFinishedOrFinishing());
     if (isVersionChange())
-        RELEASE_LOG(IndexedDB, "IDBTransaction::commitInternal: version change transaction %" PUBLIC_LOG_STRING, makeUTF8CString(info().identifier().loggingString()));
+        RELEASE_LOG(IndexedDB, "IDBTransaction::commitInternal: version change transaction %" PUBLIC_LOG_STRING, info().identifier().loggingString());
 
     transitionedToFinishing(IndexedDB::TransactionState::Committing);
     m_database->willCommitTransaction(*this);
@@ -857,8 +855,9 @@ Ref<IDBRequest> IDBTransaction::requestOpenCursor(IDBIndex& index, const IDBCurs
     return doRequestOpenCursor(IDBCursorWithValue::create(index, info));
 }
 
-Ref<IDBRequest> IDBTransaction::doRequestOpenCursor(Ref<IDBCursor>&& cursor)
+Ref<IDBRequest> IDBTransaction::doRequestOpenCursor(Ref<IDBCursor>&& cursorMoveIn)
 {
+    const Ref cursor = WTF::move(cursorMoveIn);
     ASSERT(isActive());
     RELEASE_ASSERT(canCurrentThreadAccessThreadLocalData(m_database->originThread()));
 
@@ -1274,8 +1273,10 @@ Ref<IDBRequest> IDBTransaction::requestPutOrAdd(IDBObjectStore& objectStore, Ref
     return request;
 }
 
-void IDBTransaction::putOrAddOnServer(IDBClient::TransactionOperation& operation, const IDBObjectStoreInfo& objectStoreInfo, RefPtr<IDBKey>&& key, Ref<SerializedScriptValue>&& value, const IndexedDB::ObjectStoreOverwriteMode& overwriteMode)
+void IDBTransaction::putOrAddOnServer(IDBClient::TransactionOperation& operation, const IDBObjectStoreInfo& objectStoreInfo, RefPtr<IDBKey>&& keyMoveIn, Ref<SerializedScriptValue>&& valueMoveIn, const IndexedDB::ObjectStoreOverwriteMode& overwriteMode)
 {
+    const RefPtr key = WTF::move(keyMoveIn);
+    const Ref value = WTF::move(valueMoveIn);
     LOG(IndexedDB, "IDBTransaction::putOrAddOnServer");
     RELEASE_ASSERT(canCurrentThreadAccessThreadLocalData(originThread()));
     ASSERT(!isReadOnly());

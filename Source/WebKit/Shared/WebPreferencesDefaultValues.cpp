@@ -44,7 +44,7 @@
 #endif
 #endif
 
-#if ENABLE(MEDIA_SESSION_COORDINATOR) || HAVE(DIGITAL_CREDENTIALS_UI)
+#if ENABLE(MEDIA_SESSION_COORDINATOR)
 #import "WebProcess.h"
 #import <wtf/cocoa/Entitlements.h>
 #endif
@@ -271,15 +271,7 @@ bool defaultGamepadVibrationActuatorEnabled()
 SUPPRESS_NODELETE bool defaultDigitalCredentialsEnabled()
 {
 #if HAVE(DIGITAL_CREDENTIALS_UI)
-    static bool enabled = [] {
-        auto entitlementChecker = [inWebProcess = isInWebProcess()](auto entitlement) {
-            if (inWebProcess)
-                return WebProcess::singleton().parentProcessHasEntitlement(entitlement);
-            return WTF::processHasEntitlement(entitlement);
-        };
-        return entitlementChecker("com.apple.developer.web-browser"_s) || entitlementChecker("com.apple.developer.identity-document-services.web-presentment-controller"_s);
-    }();
-    return enabled;
+    return uiProcessMayPresentDigitalCredentials();
 #else
     return false;
 #endif
@@ -411,10 +403,6 @@ bool defaultSearchInputResultsAttributeEnabled()
 
 bool defaultSiteIsolationEnabled()
 {
-#if PLATFORM(MAC) || PLATFORM(IOS)
-    if (isRunningTest(applicationBundleIdentifier()))
-        return true;
-#endif
 #if ENABLE(SITE_ISOLATION_BY_DEFAULT)
 #if PLATFORM(MAC)
     if (WTF::MacApplication::isSafariWebApp())

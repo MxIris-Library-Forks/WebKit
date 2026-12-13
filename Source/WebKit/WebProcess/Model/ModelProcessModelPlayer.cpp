@@ -159,7 +159,7 @@ void ModelProcessModelPlayer::didFinishLoading(WebCore::NodeIdentifier nodeID, c
 
 void ModelProcessModelPlayer::didConvertModelData(Ref<WebCore::SharedBuffer>&& convertedData, const String& convertedMIMEType)
 {
-    RELEASE_LOG(ModelElement, "%p - ModelProcessModelPlayer didConvertModelData mimeType=%s id=%" PRIu64, this, makeUTF8CString(convertedMIMEType), m_id.toUInt64());
+    RELEASE_LOG(ModelElement, "%p - ModelProcessModelPlayer didConvertModelData mimeType=%s id=%" PRIu64, this, convertedMIMEType, m_id.toUInt64());
     RELEASE_ASSERT(modelProcessEnabled());
 
     protect(client())->didConvertModelData(*this, WTF::move(convertedData), convertedMIMEType);
@@ -279,7 +279,7 @@ void ModelProcessModelPlayer::load(WebCore::NodeIdentifier nodeID, WebCore::Mode
     RELEASE_LOG(ModelElement, "%p - ModelProcessModelPlayer load model id=%" PRIu64, this, m_id.toUInt64());
 
     if (!WebCore::MIMETypeRegistry::isSupportedModelMIMEType(model.mimeType())) {
-        RELEASE_LOG(ModelElement, "%p - ModelProcessModelPlayer::load: Found unexpected model mimetype: %s", this, makeUTF8CString(model.mimeType()));
+        RELEASE_LOG(ModelElement, "%p - ModelProcessModelPlayer::load: Found unexpected model mimetype: %s", this, model.mimeType());
         if (RefPtr client = m_client.get())
             client->logWarning(*this, makeString("Unsupported model MIME type \""_s, model.mimeType(), "\" in <model> element. The model may fail to render."_s));
     }
@@ -801,10 +801,32 @@ void ModelProcessModelPlayer::resolvePortalHostedLayers()
         });
     }
 
-    // A child is hosted with all of its layers or not at all, so one with a layer that has no backing store yet stays flat.
-    layers.removeAllMatching([&](auto& layer) {
-        return unresolvedRoots.contains(layer.rootNodeID);
-    });
+    // A child is hosted with all of its layers or not at all, so one with a layer that has no backing store yet stays flat,
+    // except if the child is already displayed in the scene we keep its previous layers in paint order until the new descendant resolves.
+    if (!unresolvedRoots.isEmpty()) {
+        Vector<WebCore::PortalHostedLayer> orderedLayers;
+        orderedLayers.reserveInitialCapacity(m_portalPromotedChildren.size());
+        Vector<WebCore::NodeIdentifier> emittedRoots;
+        for (auto& child : m_portalPromotedChildren) {
+            if (emittedRoots.contains(child.rootNodeID))
+                continue;
+            emittedRoots.append(child.rootNodeID);
+            if (unresolvedRoots.contains(child.rootNodeID)) {
+                if (!m_displayedPortalChildren.contains(child.rootNodeID))
+                    continue;
+                for (auto& previousLayer : m_portalHostedLayers) {
+                    if (previousLayer.rootNodeID == child.rootNodeID)
+                        orderedLayers.append(previousLayer);
+                }
+                continue;
+            }
+            for (auto& layer : layers) {
+                if (layer.rootNodeID == child.rootNodeID)
+                    orderedLayers.append(WTF::move(layer));
+            }
+        }
+        layers = WTF::move(orderedLayers);
+    }
     m_portalHostedLayersNeedResolution = !unresolvedRoots.isEmpty();
 
     // So do the children that come after the most layers the model process accepts.

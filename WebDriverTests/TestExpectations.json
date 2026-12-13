@@ -2586,28 +2586,28 @@
                 "expected": { "all": { "status": ["PASS"]}}
             },
             "test_new_context[tab]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/287929"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_new_context[window]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/287929"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_regular_navigation[-?foo]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/287929"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_regular_navigation[#foo-]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/287929"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_document_write[None]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/287929"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_document_write[sandbox_1]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/287929"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_subscribe": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/288338"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_timestamp": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/288338"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_navigation_id[-#foo]": {
                 "expected": { "all": { "status": ["PASS"]}}
@@ -2619,10 +2619,10 @@
                 "expected": { "all": { "status": ["PASS"]}}
             },
             "test_document_location[-#foo]": {
-                "expected": {"mac": {"status": ["PASS"]}, "all": { "status": ["TIMEOUT"], "bug": "webkit.org/b/288338"}, "glib": {"status": ["PASS"]}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_document_location[#foo-#bar]": {
-                "expected": {"mac": {"status": ["PASS"]}, "all": { "status": ["TIMEOUT"], "bug": "webkit.org/b/288338"}, "glib": {"status": ["PASS"]}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_document_location[#foo-#foo]": {
                 "expected": { "all": { "status": ["PASS"]}}
@@ -2637,19 +2637,18 @@
                 "expected": { "all": { "status": ["PASS"]}}
             },
             "test_browsing_context_navigate[-#foo]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/288338"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_browsing_context_navigate[#foo-#bar]": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/288338"}}
+                "expected": { "all": { "status": ["PASS"]}}
             },
             "test_browsing_context_navigate[#foo-#foo]": {
                 "expected": { "all": { "status": ["PASS"]}}
             },
             "test_iframe": {
-                "expected": { "all": { "status": ["PASS"], "bug": "webkit.org/b/288339"}}
+                "expected": { "all": { "status": ["PASS"]}}
             }
-        },
-        "expected": { "all": { "status": ["FAIL"], "bug": "webkit.org/b/288339"}}
+        }
     },
     "imported/w3c/webdriver/tests/bidi/browsing_context/get_tree/frame_ids.py": {
         "subtests": {
@@ -5146,16 +5145,13 @@
     },
 
     "imported/w3c/webdriver/tests/bidi/web_extension/install/invalid.py": {
-        "expected": { "all": { "status": ["SKIP"], "bug": "webkit.org/b/288348"}}
+        "expected": { "glib": { "status": ["SKIP"], "bug": "webkit.org/b/288348"}}
     },
     "imported/w3c/webdriver/tests/bidi/web_extension/install/install.py": {
-        "expected": { "all": { "status": ["SKIP"], "bug": "webkit.org/b/288348"}}
-    },
-    "imported/w3c/webdriver/tests/bidi/web_extension/uninstall/invalid.py": {
-        "expected": { "all": { "status": ["SKIP"], "bug": "webkit.org/b/288349"}}
+        "expected": { "glib": { "status": ["SKIP"], "bug": "webkit.org/b/288348"}}
     },
     "imported/w3c/webdriver/tests/bidi/web_extension/uninstall/uninstall.py": {
-        "expected": { "all": { "status": ["SKIP"], "bug": "webkit.org/b/288349"}}
+        "expected": { "glib": { "status": ["SKIP"], "bug": "webkit.org/b/288349"}}
     },
 
     "imported/w3c/webdriver/tests/interop/beforeunload_prompt.py": {
@@ -5604,22 +5600,16 @@
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/create/user_context_tentative.py": {
         "subtests": {
-            "test_create_result_custom_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/326991"}}
-            },
             "test_create_result_custom_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/326991"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/dom_content_loaded/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
@@ -5627,7 +5617,7 @@
     "imported/w3c/webdriver/tests/bidi/browsing_context/download_end/user_context_tentative.py": {
         "subtests": {
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
@@ -5635,51 +5625,39 @@
     "imported/w3c/webdriver/tests/bidi/browsing_context/download_will_begin/user_context_tentative.py": {
         "subtests": {
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/fragment_navigated/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/history_updated/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["TIMEOUT"], "note": "Fails on Mac, not investigated yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/load/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/navigation_committed/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
@@ -5697,11 +5675,8 @@
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/navigation_started/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
@@ -5716,22 +5691,16 @@
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/user_prompt_closed/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "BiDi user prompt events time out on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "BiDi user prompt events time out on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "BiDi user prompt events time out on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
 
     "imported/w3c/webdriver/tests/bidi/browsing_context/user_prompt_opened/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "BiDi user prompt events time out on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "BiDi user prompt events time out on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "BiDi user prompt events time out on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
@@ -5986,11 +5955,8 @@
 
     "imported/w3c/webdriver/tests/bidi/script/get_realms/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },
@@ -6008,11 +5974,8 @@
 
     "imported/w3c/webdriver/tests/bidi/script/realm_created/user_context_tentative.py": {
         "subtests": {
-            "test_user_context[default]": {
-                "expected": {"mac": {"status": ["FAIL"], "bug": "webkit.org/b/321603", "note": "Events and results don't include userContext yet"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
-            },
             "test_user_context[new]": {
-                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/321603"}}
+                "expected": {"mac": {"status": ["FAIL"], "note": "User contexts aren't implemented on Mac"}, "glib": {"status": ["FAIL"], "bug": "webkit.org/b/327241", "note": "browsingContext.create ignores userContext"}}
             }
         }
     },

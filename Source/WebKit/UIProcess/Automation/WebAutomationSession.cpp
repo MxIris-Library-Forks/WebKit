@@ -803,7 +803,7 @@ void WebAutomationSession::closeBrowsingContext(const Inspector::Protocol::Autom
         auto callbacks = protectedThis->m_pendingCloseBrowsingContextCallbacksPerPage.take(pageID);
         if (callbacks.isEmpty())
             return;
-        RELEASE_LOG(Automation, "[s:%s] closeBrowsingContext completed after %.0f s although the client did not close page %" PRIu64, makeUTF8CString(protectedThis->sessionIdentifier()), closeBrowsingContextTimeout.seconds(), pageID.toUInt64());
+        RELEASE_LOG(Automation, "[s:%s] closeBrowsingContext completed after %.0f s although the client did not close page %" PRIu64, protectedThis->sessionIdentifier(), closeBrowsingContextTimeout.seconds(), pageID.toUInt64());
         for (auto& callback : borrow(callbacks))
             callback({ });
     });
@@ -923,7 +923,7 @@ void WebAutomationSession::completeSwitchToPage(WebPageProxy& page, CommandCallb
         auto callback = std::exchange(*sharedCallback, nullptr);
         if (!callback)
             return;
-        RELEASE_LOG(Automation, "[s:%s] switchToBrowsingContext completed after %.0f s, before the web processes of page %" PRIu64 " got its new activity state", makeUTF8CString(sessionIdentifier), switchToBrowsingContextTimeout.seconds(), pageID.toUInt64());
+        RELEASE_LOG(Automation, "[s:%s] switchToBrowsingContext completed after %.0f s, before the web processes of page %" PRIu64 " got its new activity state", sessionIdentifier, switchToBrowsingContextTimeout.seconds(), pageID.toUInt64());
         RefPtr protectedThis = weakThis;
         if (RefPtr updatedPage = WebProcessProxy::webPage(pageID); protectedThis && updatedPage && isWindowComingToFront(*updatedPage))
             protectedThis->m_keyWindowStayedOccluded = true;
@@ -931,8 +931,10 @@ void WebAutomationSession::completeSwitchToPage(WebPageProxy& page, CommandCallb
     });
 }
 
-void WebAutomationSession::setWindowFrameOfBrowsingContext(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, RefPtr<JSON::Object>&& origin, RefPtr<JSON::Object>&& size, CommandCallback<void>&& callback)
+void WebAutomationSession::setWindowFrameOfBrowsingContext(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, RefPtr<JSON::Object>&& originMoveIn, RefPtr<JSON::Object>&& sizeMoveIn, CommandCallback<void>&& callback)
 {
+    const RefPtr origin = WTF::move(originMoveIn);
+    const RefPtr size = WTF::move(sizeMoveIn);
     std::optional<double> x;
     std::optional<double> y;
     if (origin) {
@@ -1245,7 +1247,7 @@ void WebAutomationSession::willShowJavaScriptDialog(WebPageProxy& page, const St
         // FIXME: propagate the 'userPromptHandler' from session capabilities. <https://webkit.org/b/291666>
         auto userPromptHandlerType = Inspector::Protocol::BidiSession::UserPromptHandlerType::Accept;
         m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::UserPromptOpened, { handleForWebPageProxy(page) }, [&] {
-            m_bidiProcessor->browsingContextDomainNotifier().userPromptOpened(handleForWebPageProxy(page), userPromptType, userPromptHandlerType, message, m_client->defaultTextOfCurrentJavaScriptDialogOnPage(*this, page).value_or(defaultText.value_or(emptyString())));
+            m_bidiProcessor->browsingContextDomainNotifier().userPromptOpened(handleForWebPageProxy(page), userPromptType, userPromptHandlerType, message, m_client->defaultTextOfCurrentJavaScriptDialogOnPage(*this, page).value_or(defaultText.value_or(emptyString())), bidiUserContextForPage(page));
         });
 #endif
 
@@ -1332,8 +1334,9 @@ void WebAutomationSession::navigateBrowsingContext(const Inspector::Protocol::Au
 
 // A traversal between entries of the same document (fragments, pushState) is reported with that document's
 // navigation rather than the new one, like a fragment navigation, so it is awaited as one.
-void WebAutomationSession::waitForHistoryTraversalToComplete(WebPageProxy& page, Inspector::Protocol::Automation::PageLoadStrategy loadStrategy, Seconds timeout, Inspector::CommandCallback<void>&& callback, RefPtr<API::Navigation>&& navigation)
+void WebAutomationSession::waitForHistoryTraversalToComplete(WebPageProxy& page, Inspector::Protocol::Automation::PageLoadStrategy loadStrategy, Seconds timeout, Inspector::CommandCallback<void>&& callback, RefPtr<API::Navigation>&& navigationMoveIn)
 {
+    RefPtr navigation = WTF::move(navigationMoveIn);
     RefPtr fromItem = navigation ? navigation->fromItem() : nullptr;
     RefPtr targetItem = navigation ? navigation->targetItem() : nullptr;
     bool isSameDocumentNavigation = fromItem && targetItem && fromItem->mainFrameState().documentSequenceNumber == targetItem->mainFrameState().documentSequenceNumber;
@@ -1520,8 +1523,9 @@ RefPtr<WebFrameProxy> WebAutomationSession::frameForBidiHandles(const Inspector:
     return nullptr;
 }
 
-void WebAutomationSession::awaitNavigationForBidi(WebPageProxy& page, WebFrameProxy& frame, Ref<BidiPendingNavigation>&& pending, RefPtr<API::Navigation>&& awaitedNavigation, SameDocumentNavigation sameDocumentNavigation, const String& requestedURL, Inspector::Protocol::Automation::PageLoadStrategy pageLoadStrategy, Seconds pageLoadTimeout, Inspector::CommandCallbackOf<String, String>&& callback)
+void WebAutomationSession::awaitNavigationForBidi(WebPageProxy& page, WebFrameProxy& frame, Ref<BidiPendingNavigation>&& pendingMoveIn, RefPtr<API::Navigation>&& awaitedNavigation, SameDocumentNavigation sameDocumentNavigation, const String& requestedURL, Inspector::Protocol::Automation::PageLoadStrategy pageLoadStrategy, Seconds pageLoadTimeout, Inspector::CommandCallbackOf<String, String>&& callback)
 {
+    const Ref pending = WTF::move(pendingMoveIn);
     // Each command keeps its own record, so that an earlier command still waiting on this frame reports its own
     // navigation's id and failure rather than those of the navigation that replaced it.
     m_bidiPendingNavigations.append(pending.copyRef());
@@ -1880,7 +1884,7 @@ void WebAutomationSession::documentLoadedForFrame(const WebFrameProxy& frame, st
     if (!isInitialAboutBlankNavigation(frame, navigationID)) {
         m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::DomContentLoaded, bidiSubscriptionScopeForFrame(frame), [&] {
             auto documentNavigationID = navigationID ? navigationID : navigationIDForDocumentInFrame(frame);
-            m_bidiProcessor->browsingContextDomainNotifier().domContentLoaded(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(documentNavigationID), std::trunc(timestamp.secondsSinceEpoch().milliseconds()), frame.url().string());
+            m_bidiProcessor->browsingContextDomainNotifier().domContentLoaded(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(documentNavigationID), std::trunc(timestamp.secondsSinceEpoch().milliseconds()), frame.url().string(), bidiUserContextForFrame(frame));
         });
     }
 #endif
@@ -1906,7 +1910,7 @@ void WebAutomationSession::loadCompletedForFrame(const WebFrameProxy& frame, std
         return;
 
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::Load, bidiSubscriptionScopeForFrame(frame), [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().load(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), std::trunc(timestamp.secondsSinceEpoch().milliseconds()), frame.url().string());
+        m_bidiProcessor->browsingContextDomainNotifier().load(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), std::trunc(timestamp.secondsSinceEpoch().milliseconds()), frame.url().string(), bidiUserContextForFrame(frame));
     });
 #endif
 }
@@ -1977,7 +1981,7 @@ void WebAutomationSession::navigationStartedForFrame(const WebFrameProxy& frame,
     }
 
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::NavigationStarted, bidiSubscriptionScopeForFrame(frame), [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().navigationStarted(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.provisionalURL().string());
+        m_bidiProcessor->browsingContextDomainNotifier().navigationStarted(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.provisionalURL().string(), bidiUserContextForFrame(frame));
     });
 }
 
@@ -1994,7 +1998,7 @@ void WebAutomationSession::navigationCommittedForFrame(const WebFrameProxy& fram
                 m_initialAboutBlankNavigationPerPage.remove(page->identifier());
         }
         m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::NavigationCommitted, bidiSubscriptionScopeForFrame(frame), [&] {
-            m_bidiProcessor->browsingContextDomainNotifier().navigationCommitted(frameHandle, navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string());
+            m_bidiProcessor->browsingContextDomainNotifier().navigationCommitted(frameHandle, navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string(), bidiUserContextForFrame(frame));
         });
     }
 
@@ -2047,7 +2051,7 @@ void WebAutomationSession::navigationFailedForFrame(const WebFrameProxy& frame, 
     // A navigation the client never saw start does not fail for it either, e.g. when a command's load replaces it.
     if (!takeInitialAboutBlankNavigation(frame, navigationID)) {
         m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::NavigationFailed, bidiSubscriptionScopeForFrame(frame), [&] {
-            m_bidiProcessor->browsingContextDomainNotifier().navigationFailed(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string());
+            m_bidiProcessor->browsingContextDomainNotifier().navigationFailed(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string(), bidiUserContextForFrame(frame));
         });
     }
 
@@ -2060,7 +2064,7 @@ void WebAutomationSession::navigationFailedForFrame(const WebFrameProxy& frame, 
 void WebAutomationSession::navigationAbortedForFrame(const WebFrameProxy& frame, std::optional<WebCore::NavigationIdentifier> navigationID)
 {
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::NavigationAborted, bidiSubscriptionScopeForFrame(frame), [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().navigationAborted(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string());
+        m_bidiProcessor->browsingContextDomainNotifier().navigationAborted(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string(), bidiUserContextForFrame(frame));
     });
 
     if (navigationID) {
@@ -2075,7 +2079,7 @@ void WebAutomationSession::fragmentNavigatedForFrame(const WebFrameProxy& frame,
     recordNavigationIDForPendingBidiNavigation(frame, navigationID);
 
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::FragmentNavigated, bidiSubscriptionScopeForFrame(frame), [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().fragmentNavigated(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string());
+        m_bidiProcessor->browsingContextDomainNotifier().fragmentNavigated(effectiveHandleForWebFrameProxy(frame), navigationIDToProtocolString(navigationID), bidiTimestampNow(), frame.url().string(), bidiUserContextForFrame(frame));
     });
 
     if (navigationID) {
@@ -2089,7 +2093,7 @@ void WebAutomationSession::fragmentNavigatedForFrame(const WebFrameProxy& frame,
 void WebAutomationSession::historyUpdatedForFrame(const WebFrameProxy& frame)
 {
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::HistoryUpdated, bidiSubscriptionScopeForFrame(frame), [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().historyUpdated(effectiveHandleForWebFrameProxy(frame), bidiTimestampNow(), frame.url().string());
+        m_bidiProcessor->browsingContextDomainNotifier().historyUpdated(effectiveHandleForWebFrameProxy(frame), bidiTimestampNow(), frame.url().string(), bidiUserContextForFrame(frame));
     });
 }
 
@@ -2198,10 +2202,19 @@ void WebAutomationSession::contextCreatedForPage(WebPageProxy& page)
 
 std::pair<String, String> WebAutomationSession::getClientWindowAndUserContext(const WebPageProxy& page)
 {
-    String clientWindow = clientWindowHandleForPage(page);
-    String userContext = "default"_s;
-    // FIXME: https://bugs.webkit.org/show_bug.cgi?id=281941 - Add support for reporting user context
-    return { clientWindow, userContext };
+    return { clientWindowHandleForPage(page), bidiUserContextForPage(page) };
+}
+
+String WebAutomationSession::bidiUserContextForPage(const WebPageProxy& page)
+{
+    return m_bidiProcessor->browserAgent().userContextForPage(page);
+}
+
+String WebAutomationSession::bidiUserContextForFrame(const WebFrameProxy& frame)
+{
+    if (RefPtr page = frame.page())
+        return bidiUserContextForPage(*page);
+    return "default"_s;
 }
 
 static Inspector::Nullable<String> nullableProtocolString(const String& string)
@@ -2582,8 +2595,9 @@ void WebAutomationSession::handleRunOpenPanel(const WebPageProxy& page, const We
     m_domainNotifier->fileChooserDismissed(browsingContextHandle, false, WTF::move(selectedFiles));
 }
 
-void WebAutomationSession::evaluateJavaScriptFunction(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, const String& function, Ref<JSON::Array>&& arguments, std::optional<bool>&& expectsImplicitCallbackArgument, std::optional<bool>&& forceUserGesture, std::optional<double>&& callbackTimeout, Inspector::CommandCallback<String>&& callback)
+void WebAutomationSession::evaluateJavaScriptFunction(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, const String& function, Ref<JSON::Array>&& argumentsMoveIn, std::optional<bool>&& expectsImplicitCallbackArgument, std::optional<bool>&& forceUserGesture, std::optional<double>&& callbackTimeout, Inspector::CommandCallback<String>&& callback)
 {
+    const Ref arguments = WTF::move(argumentsMoveIn);
     auto page = webPageProxyForHandle(browsingContextHandle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
 
@@ -2876,7 +2890,7 @@ CommandResult<void> WebAutomationSession::dismissCurrentJavaScriptDialog(const I
     SYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!apiDialogType, InternalError);
 
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::UserPromptClosed, { handleForWebPageProxy(*page) }, [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().userPromptClosed(handleForWebPageProxy(*page), toProtocolUserPromptType(apiDialogType.value()), false, m_client->userInputOfCurrentJavaScriptDialogOnPage(*this, *page).value_or(emptyString()));
+        m_bidiProcessor->browsingContextDomainNotifier().userPromptClosed(handleForWebPageProxy(*page), toProtocolUserPromptType(apiDialogType.value()), false, m_client->userInputOfCurrentJavaScriptDialogOnPage(*this, *page).value_or(emptyString()), bidiUserContextForPage(*page));
     });
 #endif
     m_client->dismissCurrentJavaScriptDialogOnPage(*this, *page);
@@ -2900,7 +2914,7 @@ CommandResult<void> WebAutomationSession::acceptCurrentJavaScriptDialog(const In
     SYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!apiDialogType, InternalError);
 
     m_bidiProcessor->emitEventIfEnabled(BidiEventNames::BrowsingContext::UserPromptClosed, { handleForWebPageProxy(*page) }, [&] {
-        m_bidiProcessor->browsingContextDomainNotifier().userPromptClosed(handleForWebPageProxy(*page), toProtocolUserPromptType(apiDialogType.value()), true, m_client->userInputOfCurrentJavaScriptDialogOnPage(*this, *page).value_or(emptyString()));
+        m_bidiProcessor->browsingContextDomainNotifier().userPromptClosed(handleForWebPageProxy(*page), toProtocolUserPromptType(apiDialogType.value()), true, m_client->userInputOfCurrentJavaScriptDialogOnPage(*this, *page).value_or(emptyString()), bidiUserContextForPage(*page));
     });
 #endif
 
@@ -3181,8 +3195,9 @@ static String domainByAddingDotPrefixIfNeeded(const String& domain)
     return domain;
 }
     
-void WebAutomationSession::addSingleCookie(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, Ref<JSON::Object>&& cookieObject, CommandCallback<void>&& callback)
+void WebAutomationSession::addSingleCookie(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, Ref<JSON::Object>&& cookieObjectMoveIn, CommandCallback<void>&& callback)
 {
+    const Ref cookieObject = WTF::move(cookieObjectMoveIn);
     auto page = webPageProxyForHandle(browsingContextHandle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
 
@@ -3268,8 +3283,9 @@ CommandResult<Ref<JSON::ArrayOf<Inspector::Protocol::Automation::SessionPermissi
     return permissionsObjectArray;
 }
 
-CommandResult<void> WebAutomationSession::setSessionPermissions(Ref<JSON::Array>&& permissions)
+CommandResult<void> WebAutomationSession::setSessionPermissions(Ref<JSON::Array>&& permissionsMoveIn)
 {
+    const Ref permissions = WTF::move(permissionsMoveIn);
     for (auto& value : permissions.get()) {
         auto permission = value->asObject();
         SYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS_IF(!permission, InvalidParameter, "The parameter 'permissions' is invalid."_s);
@@ -3312,9 +3328,10 @@ NODELETE static WebCore::AuthenticatorTransport toAuthenticatorTransport(Inspect
 }
 #endif // ENABLE(WEB_AUTHN) && PLATFORM(COCOA)
 
-CommandResult<String /* authenticatorId */> WebAutomationSession::addVirtualAuthenticator(const String& browsingContextHandle, Ref<JSON::Object>&& authenticator)
+CommandResult<String /* authenticatorId */> WebAutomationSession::addVirtualAuthenticator(const String& browsingContextHandle, Ref<JSON::Object>&& authenticatorMoveIn)
 {
 #if ENABLE(WEB_AUTHN) && PLATFORM(COCOA)
+    const Ref authenticator = WTF::move(authenticatorMoveIn);
     auto protocol = authenticator->getString("protocol"_s);
     SYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS_IF(!protocol, InvalidParameter, "The parameter 'protocol' is missing or invalid."_s);
 
@@ -3392,6 +3409,36 @@ CommandResult<void> WebAutomationSession::setVirtualAuthenticatorUserVerified(co
 }
 
 #if ENABLE(WK_WEB_EXTENSIONS_IN_WEBDRIVER)
+bool WebAutomationSession::canLoadWebExtension() const
+{
+    return m_client && m_client->canLoadWebExtension();
+}
+
+bool WebAutomationSession::canUnloadWebExtension() const
+{
+    return m_client && m_client->canUnloadWebExtension();
+}
+
+void WebAutomationSession::loadWebExtensionWithOptions(API::AutomationSessionWebExtensionResourceOptions options, const String& resource, CompletionHandler<void(const String&)>&& completionHandler)
+{
+    if (!m_client) {
+        completionHandler(nullString());
+        return;
+    }
+
+    m_client->loadWebExtensionWithOptions(*this, options, resource, WTF::move(completionHandler));
+}
+
+void WebAutomationSession::unloadWebExtensionWithIdentifier(const String& identifier, CompletionHandler<void(bool)>&& completionHandler)
+{
+    if (!m_client) {
+        completionHandler(false);
+        return;
+    }
+
+    m_client->unloadWebExtension(*this, identifier, WTF::move(completionHandler));
+}
+
 void WebAutomationSession::loadWebExtension(const Inspector::Protocol::Automation::WebExtensionResourceOptions resourceHint, const String& resource, CommandCallback<String>&& callback)
 {
     ASSERT(m_client);
@@ -3405,7 +3452,7 @@ void WebAutomationSession::loadWebExtension(const Inspector::Protocol::Automatio
     else
         options |= API::AutomationSessionWebExtensionResourceOptionsBase64;
 
-    m_client->loadWebExtensionWithOptions(*this, static_cast<API::AutomationSessionWebExtensionResourceOptions>(options), resource, [protectedThis = Ref { *this }, callback = WTF::move(callback)](const String& extensionId) {
+    loadWebExtensionWithOptions(static_cast<API::AutomationSessionWebExtensionResourceOptions>(options), resource, [protectedThis = Ref { *this }, callback = WTF::move(callback)](const String& extensionId) {
         ASYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS_IF(!extensionId, UnableToLoadExtension, "Failed to load web extension."_s);
 
         callback(extensionId);
@@ -3418,7 +3465,7 @@ void WebAutomationSession::unloadWebExtension(const String& identifier, CommandC
     if (!m_client)
         ASYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS(InternalError, "The remote session could not unload the web extension."_s);
 
-    m_client->unloadWebExtension(*this, identifier, [protectedThis = Ref { *this }, callback = WTF::move(callback)](const bool success) {
+    unloadWebExtensionWithIdentifier(identifier, [protectedThis = Ref { *this }, callback = WTF::move(callback)](const bool success) {
         ASYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS_IF(!success, NoSuchExtension, "Failed to unload web extension because it could not be found."_s);
 
         callback({ });
@@ -3984,8 +4031,10 @@ void WebAutomationSession::getBidiRealmInfo(const Inspector::Protocol::Automatio
 #endif
 
 #if ENABLE(WEBDRIVER_BIDI)
-void WebAutomationSession::evaluateBidiCallFunction(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, std::optional<RealmIdentifier> expectedRealmIdentifier, const String& functionDeclaration, Ref<JSON::Array>&& arguments, RefPtr<JSON::Object>&& thisValue, bool awaitPromise, std::optional<double> maxObjectDepth, std::optional<double> maxDomDepth, const String& includeShadowTree, bool userActivation, std::optional<double>&& callbackTimeout, CommandCallbackOf<String, RealmIdentifier>&& callback)
+void WebAutomationSession::evaluateBidiCallFunction(const Inspector::Protocol::Automation::BrowsingContextHandle& browsingContextHandle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, std::optional<RealmIdentifier> expectedRealmIdentifier, const String& functionDeclaration, Ref<JSON::Array>&& argumentsMoveIn, RefPtr<JSON::Object>&& thisValueMoveIn, bool awaitPromise, std::optional<double> maxObjectDepth, std::optional<double> maxDomDepth, const String& includeShadowTree, bool userActivation, std::optional<double>&& callbackTimeout, CommandCallbackOf<String, RealmIdentifier>&& callback)
 {
+    const Ref arguments = WTF::move(argumentsMoveIn);
+    const RefPtr thisValue = WTF::move(thisValueMoveIn);
     auto page = webPageProxyForHandle(browsingContextHandle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
     bool frameNotFound = false;
@@ -4022,11 +4071,13 @@ void WebAutomationSession::evaluateBidiCallFunction(const Inspector::Protocol::A
 }
 #endif
 
-void WebAutomationSession::performMouseInteraction(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, Ref<JSON::Object>&& requestedPosition, Inspector::Protocol::Automation::MouseButton mouseButton, Inspector::Protocol::Automation::MouseInteraction mouseInteraction, Ref<JSON::Array>&& keyModifierStrings, CommandCallback<Ref<Inspector::Protocol::Automation::Point>>&& callback)
+void WebAutomationSession::performMouseInteraction(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, Ref<JSON::Object>&& requestedPositionMoveIn, Inspector::Protocol::Automation::MouseButton mouseButton, Inspector::Protocol::Automation::MouseInteraction mouseInteraction, Ref<JSON::Array>&& keyModifierStringsMoveIn, CommandCallback<Ref<Inspector::Protocol::Automation::Point>>&& callback)
 {
 #if !ENABLE(WEBDRIVER_MOUSE_INTERACTIONS)
     ASYNC_FAIL_WITH_PREDEFINED_ERROR(NotImplemented);
 #else
+    const Ref requestedPosition = WTF::move(requestedPositionMoveIn);
+    const Ref keyModifierStrings = WTF::move(keyModifierStringsMoveIn);
     auto page = webPageProxyForHandle(handle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
 
@@ -4085,11 +4136,12 @@ void WebAutomationSession::performMouseInteraction(const Inspector::Protocol::Au
 #endif // ENABLE(WEBDRIVER_MOUSE_INTERACTIONS)
 }
 
-void WebAutomationSession::performKeyboardInteractions(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, Ref<JSON::Array>&& interactions, CommandCallback<void>&& callback)
+void WebAutomationSession::performKeyboardInteractions(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, Ref<JSON::Array>&& interactionsMoveIn, CommandCallback<void>&& callback)
 {
 #if !ENABLE(WEBDRIVER_KEYBOARD_INTERACTIONS)
     ASYNC_FAIL_WITH_PREDEFINED_ERROR(NotImplemented);
 #else
+    const Ref interactions = WTF::move(interactionsMoveIn);
     auto page = webPageProxyForHandle(handle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
 
@@ -4182,13 +4234,15 @@ NODELETE static SimulatedInputSourceType simulatedInputSourceTypeFromProtocolSou
 }
 #endif // ENABLE(WEBDRIVER_ACTIONS_API)
 
-void WebAutomationSession::performInteractionSequence(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, Ref<JSON::Array>&& inputSources, Ref<JSON::Array>&& steps, CommandCallback<void>&& callback)
+void WebAutomationSession::performInteractionSequence(const Inspector::Protocol::Automation::BrowsingContextHandle& handle, const Inspector::Protocol::Automation::FrameHandle& frameHandle, Ref<JSON::Array>&& inputSourcesMoveIn, Ref<JSON::Array>&& stepsMoveIn, CommandCallback<void>&& callback)
 {
     // This command implements WebKit support for §17.5 Perform Actions.
 
 #if !ENABLE(WEBDRIVER_ACTIONS_API)
     ASYNC_FAIL_WITH_PREDEFINED_ERROR(NotImplemented);
 #else
+    const Ref inputSources = WTF::move(inputSourcesMoveIn);
+    const Ref steps = WTF::move(stepsMoveIn);
     auto page = webPageProxyForHandle(handle);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!page, WindowNotFound);
 
@@ -4810,7 +4864,7 @@ void WebAutomationSession::scriptRealmCreated(IPC::Connection& connection, WebCo
 
     // Not security sensitive because it labels a realm for the automation client which already has full control of the browser.
     auto origin = WTF::move(untrustedOrigin).unsafeExtractWithoutValidation(IPC::UnvalidatedReason::NotSecuritySensitive);
-    scriptAgent.notifyRealmCreatedFromBrowsingContext(realmIdentifier, frameID, browsingContext, handleForWebPageProxy(*page), origin);
+    scriptAgent.notifyRealmCreatedFromBrowsingContext(realmIdentifier, frameID, browsingContext, handleForWebPageProxy(*page), bidiUserContextForPage(*page), origin);
 }
 
 void WebAutomationSession::scriptRealmDestroyed(IPC::Connection& connection, WebCore::FrameIdentifier frameID, RealmIdentifier realmIdentifier)

@@ -286,7 +286,7 @@ void PageSerializer::addImageToResources(CachedImage* image, RenderElement* imag
         data = image->image()->data();
 
     if (!data) {
-        LOG_ERROR("No data for image %s", makeUTF8CString(url.string()));
+        LOG_ERROR("No data for image %s", url.string());
         return;
     }
 
@@ -322,9 +322,8 @@ void PageSerializer::retrieveResourcesForProperties(const StyleProperties* style
 
 URL PageSerializer::urlForBlankFrame(LocalFrame* frame)
 {
-    auto iterator = m_blankFrameURLs.find(frame);
-    if (iterator != m_blankFrameURLs.end())
-        return iterator->value;
+    if (auto url = m_blankFrameURLs.getOptional(frame))
+        return *url;
     URL fakeURL { makeString("wyciwyg://frame/"_s, m_blankFrameCounter++) };
     m_blankFrameURLs.add(frame, fakeURL);
     return fakeURL;

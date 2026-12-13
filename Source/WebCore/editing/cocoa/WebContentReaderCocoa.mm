@@ -261,8 +261,9 @@ static bool supportsClientSideAttachmentData(const LocalFrame& frame)
 
 #endif
 
-static Ref<DocumentFragment> createFragmentForImageAttachment(LocalFrame& frame, Document& document, Ref<FragmentedSharedBuffer>&& buffer, const String& contentType, PresentationSize preferredSize)
+static Ref<DocumentFragment> createFragmentForImageAttachment(LocalFrame& frame, Document& document, Ref<FragmentedSharedBuffer>&& bufferMoveIn, const String& contentType, PresentationSize preferredSize)
 {
+    const Ref buffer = WTF::move(bufferMoveIn);
 #if ENABLE(ATTACHMENT_ELEMENT)
     auto attachment = HTMLAttachmentElement::create(HTMLNames::attachmentTag, document);
     // FIXME: This fallback image name needs to be a localized string.
@@ -322,11 +323,10 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
         auto resourceURLAtom = resourceURL.string().toExistingAtomString();
         if (resourceURLAtom.isNull())
             continue;
-        auto resourceEntry = urlToResourceMap.find(resourceURLAtom);
-        if (resourceEntry == urlToResourceMap.end())
+        RefPtr resource = urlToResourceMap.get(resourceURLAtom);
+        if (!resource)
             continue;
 
-        auto& resource = resourceEntry->value;
         serializedAttachmentData.append({ attachment->uniqueIdentifier(), resource->mimeType(), protect(resource->data())->makeContiguous() });
     }
 
@@ -340,8 +340,8 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
         if (resourceURLString.isEmpty())
             continue;
 
-        auto resource = urlToResourceMap.find(resourceURLString);
-        if (resource == urlToResourceMap.end())
+        RefPtr resource = urlToResourceMap.get(resourceURLString);
+        if (!resource)
             continue;
 
         String name = image->attributeWithoutSynchronization(HTMLNames::altAttr);
@@ -350,7 +350,7 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
         if (name.isEmpty())
             name = "media"_s;
 
-        attachmentInsertionInfo.append({ WTF::move(name), resource->value->mimeType(), protect(protect(resource->value)->data())->makeContiguous(), image.get() });
+        attachmentInsertionInfo.append({ WTF::move(name), resource->mimeType(), protect(resource->data())->makeContiguous(), image.get() });
     }
 
     for (Ref object : descendantsOfType<HTMLObjectElement>(fragment)) {
@@ -360,15 +360,15 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
             continue;
         }
 
-        auto resource = urlToResourceMap.find(resourceURLString);
-        if (resource == urlToResourceMap.end())
+        RefPtr resource = urlToResourceMap.get(resourceURLString);
+        if (!resource)
             continue;
 
         String name = URL({ }, resourceURLString).lastPathComponent().toString();
         if (name.isEmpty())
             name = "file"_s;
 
-        attachmentInsertionInfo.append({ WTF::move(name), resource->value->mimeType(), protect(protect(resource->value)->data())->makeContiguous(), object });
+        attachmentInsertionInfo.append({ WTF::move(name), resource->mimeType(), protect(resource->data())->makeContiguous(), object });
     }
 
     for (Ref source : descendantsOfType<HTMLSourceElement>(fragment)) {
@@ -378,15 +378,15 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
             continue;
         }
 
-        auto resource = urlToResourceMap.find(resourceURLString);
-        if (resource == urlToResourceMap.end())
+        RefPtr resource = urlToResourceMap.get(resourceURLString);
+        if (!resource)
             continue;
 
         String name = URL({ }, resourceURLString).lastPathComponent().toString();
         if (name.isEmpty())
             name = "media"_s;
 
-        attachmentInsertionInfo.append({ WTF::move(name), resource->value->mimeType(), protect(protect(resource->value)->data())->makeContiguous(), source });
+        attachmentInsertionInfo.append({ WTF::move(name), resource->mimeType(), protect(resource->data())->makeContiguous(), source });
     }
 
     for (auto& info : borrow(attachmentInsertionInfo)) {
@@ -791,8 +791,9 @@ bool WebContentReader::readPlainText(const String& text)
     return true;
 }
 
-bool WebContentReader::readImage(Ref<FragmentedSharedBuffer>&& buffer, const String& type, PresentationSize preferredPresentationSize)
+bool WebContentReader::readImage(Ref<FragmentedSharedBuffer>&& bufferMoveIn, const String& type, PresentationSize preferredPresentationSize)
 {
+    Ref buffer = WTF::move(bufferMoveIn);
     ASSERT(frame().document());
     Ref frame = this->frame();
     Ref document = *frame->document();

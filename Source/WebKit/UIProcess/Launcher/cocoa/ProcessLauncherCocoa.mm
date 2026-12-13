@@ -172,6 +172,16 @@ static void launchWithExtensionKit(ProcessLauncher& processLauncher, ProcessLaun
     }
     }
 }
+
+#if PLATFORM(MAC)
+static bool shouldLaunchWithExtensionKit()
+{
+    if (!AuxiliaryProcess::isSystemWebKit())
+        return false;
+
+    return NSClassFromString(@"BEWebContentProcess");
+}
+#endif
 #endif // USE(EXTENSIONKIT)
 
 #if !USE(EXTENSIONKIT) || !PLATFORM(IOS)
@@ -296,7 +306,7 @@ void ProcessLauncher::launchProcess()
     };
 
 #if PLATFORM(MAC)
-    if (!AuxiliaryProcess::isSystemWebKit()) {
+    if (!shouldLaunchWithExtensionKit()) {
         auto name = serviceName(m_launchOptions, protect(m_client));
         SUPPRESS_RETAINPTR_CTOR_ADOPT m_xpcConnection = adoptOSObject(xpc_connection_create(name, nullptr));
         finishLaunchingProcess(name);
@@ -496,7 +506,7 @@ void ProcessLauncher::tryFinishLaunchingProcess(ASCIILiteral name, Function<void
 #endif
 
         if (event)
-            LOG_ERROR("Error while launching %s: %s", name, makeUTF8CString(xpcDictionaryGetString(event, xpcErrorDescriptionKey)));
+            LOG_ERROR("Error while launching %s: %s", name, xpcDictionaryGetString(event, xpcErrorDescriptionKey));
         else
             LOG_ERROR("Error while launching %s: No xpc_object_t event available.", name);
 

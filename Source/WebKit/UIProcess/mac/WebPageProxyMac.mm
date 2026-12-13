@@ -447,8 +447,9 @@ void WebPageProxy::executeSavedCommandBySelector(IPC::Connection& connection, co
     completionHandler(pageClient->executeSavedCommandBySelector(selector));
 }
 
-bool WebPageProxy::shouldDelayWindowOrderingForEvent(Ref<WebKit::WebMouseEvent>&& event)
+bool WebPageProxy::shouldDelayWindowOrderingForEvent(Ref<WebKit::WebMouseEvent>&& eventMoveIn)
 {
+    const Ref event = WTF::move(eventMoveIn);
     if (legacyMainFrameProcess().state() != WebProcessProxy::State::Running)
         return false;
 
@@ -460,8 +461,9 @@ bool WebPageProxy::shouldDelayWindowOrderingForEvent(Ref<WebKit::WebMouseEvent>&
     });
 }
 
-bool WebPageProxy::acceptsFirstMouse(int eventNumber, Ref<WebKit::WebMouseEvent>&& event)
+bool WebPageProxy::acceptsFirstMouse(int eventNumber, Ref<WebKit::WebMouseEvent>&& eventMoveIn)
 {
+    const Ref event = WTF::move(eventMoveIn);
     if (!hasRunningProcess())
         return false;
 
@@ -704,7 +706,7 @@ static RetainPtr<NSString> pathToPDFOnDisk(const String& suggestedFilename)
     if ([fileManager fileExistsAtPath:path.get()]) {
         auto [fileHandle, temporaryFilePath] = FileSystem::createTemporaryFileInDirectory(pdfDirectoryPath.get(), makeString('-', suggestedFilename));
         if (!fileHandle) {
-            SAFE_WTFLOGALWAYS("Cannot create PDF file in the temporary directory (%s).", makeUTF8CString(suggestedFilename));
+            SAFE_WTFLOGALWAYS("Cannot create PDF file in the temporary directory (%s).", suggestedFilename);
             return nil;
         }
 
@@ -753,7 +755,7 @@ void WebPageProxy::savePDFToTemporaryFolderAndOpenWithNativeApplication(const St
     RetainPtr nsData = toNSDataNoCopy(data, FreeWhenDone::No);
 
     if (![[NSFileManager defaultManager] createFileAtPath:nsPath.get() contents:nsData.get() attributes:fileAttributes.get()]) {
-        SAFE_WTFLOGALWAYS("Cannot create PDF file in the temporary directory (%s).", makeUTF8CString(sanitizedFilename));
+        SAFE_WTFLOGALWAYS("Cannot create PDF file in the temporary directory (%s).", sanitizedFilename);
         return;
     }
     RefPtr originatingFrame = WebFrameProxy::webFrame(frameInfo.frameID);

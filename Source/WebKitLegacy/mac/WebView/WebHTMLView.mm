@@ -2654,9 +2654,8 @@ static String commandNameForSelector(SEL selector)
 {
     // Check the exception map first.
     static const SelectorNameMap* exceptionMap = createSelectorExceptionMap();
-    SelectorNameMap::const_iterator it = exceptionMap->find(selector);
-    if (it != exceptionMap->end())
-        return it->value;
+    if (auto commandName = exceptionMap->getOptional(selector))
+        return *commandName;
 
     // Remove the trailing colon.
     // No need to capitalize the command name since Editor command names are
@@ -3947,7 +3946,7 @@ static BOOL currentScrollIsBlit(NSView *clipView)
 
 #ifdef LOG_TIMES
     double thisTime = CFAbsoluteTimeGetCurrent() - start;
-    LOG(Timing, "%s draw seconds = %f", makeUTF8CString(widget->part()->baseURL().URL()), thisTime);
+    LOG(Timing, "%s draw seconds = %f", widget->part()->baseURL().URL(), thisTime);
 #endif
 
 #if PLATFORM(MAC)

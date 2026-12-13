@@ -35,12 +35,14 @@
 #include "ElementInlines.h"
 #include "EventHandler.h"
 #include "FixedTableLayout.h"
+#include "HTMLCanvasElement.h"
 #include "HTMLInputElement.h"
 #include "HTMLMediaElement.h"
 #include "HTMLModelElement.h"
 #include "HTMLTextFormControlElement.h"
 #include "HTMLVideoElement.h"
 #include "InlineWalker.h"
+#include "InspectorInstrumentation.h"
 #include "LayoutIntegrationBoxTreeUpdater.h"
 #include "LayoutIntegrationLineLayout.h"
 #include "LegacyRenderSVGModelObject.h"
@@ -59,13 +61,16 @@
 #include "RenderBlockFlowInlines.h"
 #include "RenderBox.h"
 #include "RenderChildIterator.h"
+#include "RenderCounter.h"
 #include "RenderDeprecatedFlexibleBox.h"
+#include "RenderDescendantIterator.h"
 #include "RenderElement.h"
 #include "RenderElementInlines.h"
 #include "RenderElementStyleInlines.h"
 #include "RenderFlexibleBox.h"
 #include "RenderFragmentedFlow.h"
 #include "RenderGrid.h"
+#include "RenderHTMLCanvas.h"
 #include "RenderImage.h"
 #include "RenderLayer.h"
 #include "RenderLayerCompositor.h"
@@ -88,7 +93,9 @@
 #include "RenderSVGBlock.h"
 #include "RenderSVGGradientStop.h"
 #include "RenderSVGInline.h"
+#include "RenderSVGModelObject.h"
 #include "RenderSVGPath.h"
+#include "RenderSVGResourceClipper.h"
 #include "RenderSVGResourceFilterPrimitive.h"
 #include "RenderSVGResourceGradient.h"
 #include "RenderSVGShape.h"
@@ -106,6 +113,7 @@
 #include "RenderTreeBuilderRuby.h"
 #include "RenderVideo.h"
 #include "RenderView.h"
+#include "RenderViewTransitionCapture.h"
 #include "RenderWidget.h"
 #include "SVGElementTypeHelpers.h"
 #include "SVGFEDiffuseLightingElement.h"
@@ -132,7 +140,105 @@
 #include "TextManipulationController.h"
 #include <wtf/ZippedRange.h>
 
+#if ENABLE(SPATIAL_PORTAL)
+#include "ElementAncestorIteratorInlines.h"
+#include "SpatialPortalController.h"
+#include "StylePortalTransform.h"
+#include "TypedElementDescendantIteratorInlines.h"
+#endif
+
 namespace WebCore {
+
+inline void RenderCounter::rendererStyleChanged(RenderElement& renderer, const Style::ComputedStyle* oldStyle, const Style::ComputedStyle& newStyle)
+{
+    if ((!oldStyle || oldStyle->usedCounterDirectives().map.isEmpty()) && newStyle.usedCounterDirectives().map.isEmpty())
+        return;
+
+    rendererStyleChangedSlowCase(renderer, oldStyle, newStyle);
+}
+
+#if ENABLE(SPATIAL_PORTAL)
+static bool isNestedInsideSpatialPortal(const Element& element)
+{
+    for (Ref ancestor : ancestorsOfType<Element>(element)) {
+        if (ancestor->establishesSpatialPortal())
+            return true;
+    }
+    return false;
+}
+
+static PortalActionKind portalActionKind(PortalActionType portalAction)
+{
+    switch (portalAction) {
+    case PortalActionType::None:
+        return PortalActionKind::None;
+    case PortalActionType::Orbit:
+        return PortalActionKind::Orbit;
+    }
+    RELEASE_ASSERT_NOT_REACHED();
+}
+
+// `portal-action: orbit` requires `auto` to be part of the `portal-transform`.
+static PortalActionKind usedPortalActionKind(PortalActionKind portalAction, const Style::PortalTransform& portalTransform)
+{
+    if (!portalTransform.hasAuto())
+        return PortalActionKind::None;
+    return portalAction;
+}
+
+static void pushSpatialPortalProperties(Element& element, const RenderBox& box)
+{
+    auto& style = box.style();
+    if (CheckedPtr controller = element.spatialPortalController()) {
+        controller->updatePortalTransform(box);
+        controller->setPortalAction(usedPortalActionKind(portalActionKind(style.portalAction()), style.portalTransform()));
+    }
+}
+
+#if ENABLE(MODEL_ELEMENT_ENVIRONMENT_MAP)
+static void notifyEnvironmentMapStyleDidChange(Element& element)
+{
+    if (CheckedPtr controller = element.spatialPortalController())
+        controller->environmentMapStyleDidChange();
+}
+#endif
+
+static void updateSpatialPortalController(Element& element)
+{
+    bool hadController = element.establishesSpatialPortal();
+
+    CheckedPtr box = dynamicDowncast<RenderBox>(element.renderer());
+    if (box && box->style().spatial() == SpatialType::Portal && !isNestedInsideSpatialPortal(element))
+        element.ensureSpatialPortalController();
+    else
+        element.clearSpatialPortalController();
+
+    if (box && hadController != element.establishesSpatialPortal()) {
+        pushSpatialPortalProperties(element, *box);
+#if ENABLE(MODEL_ELEMENT_ENVIRONMENT_MAP)
+        notifyEnvironmentMapStyleDidChange(element);
+#endif
+
+        if (CheckedPtr layer = box->layer()) {
+            layer->setNeedsCompositingConfigurationUpdate();
+            layer->setDescendantsNeedCompositingRequirementsTraversal();
+        }
+    }
+}
+
+static void spatialPortalStyleDidChange(Element& element)
+{
+    updateSpatialPortalController(element);
+
+    for (Ref descendant : descendantsOfType<Element>(element)) {
+        if (CheckedPtr box = dynamicDowncast<RenderBox>(descendant->renderer()); box && box->style().spatial() == SpatialType::Portal)
+            updateSpatialPortalController(descendant);
+    }
+
+    for (Ref model : descendantsOfType<HTMLModelElement>(element))
+        model->spatialPortalContextDidChange();
+}
+#endif
 
 static bool effectiveVisibilityOrZIndexChanged(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle)
 {
@@ -314,16 +420,43 @@ void StyleChangeInvalidation::invalidateBeforeChange(const Style::ComputedStyle&
 
 void StyleChangeInvalidation::invalidateAfterChange(const Style::ComputedStyle* oldStyle)
 {
+    updateRenderer(oldStyle);
+    updateChildren(oldStyle);
+    invalidateDependents(oldStyle);
+}
+
+void StyleChangeInvalidation::updateRenderer(const Style::ComputedStyle* oldStyle)
+{
+    initializeLoadedImage(oldStyle);
+    invalidateLayoutForStyleDifference(oldStyle);
+    updateLayer(oldStyle);
+    updateOutlineAuto(oldStyle);
+    invalidateSVGCachedGeometry(oldStyle);
     updateControlPart();
+#if ENABLE(SMART_IMAGE_RESIZER)
+    invalidateSmartImageResizer(oldStyle);
+#endif
     updateShapeOutside(oldStyle);
+#if ENABLE(SPATIAL_PORTAL)
+    updateSpatialPortal(oldStyle);
+#endif
+    updateImageAltTextSize();
     updateTableLayout(oldStyle);
     updateMenuListOptionsWidth(oldStyle);
-    invalidateSVGCachedGeometry(oldStyle);
+    updateViewForWritingModeChange(oldStyle);
 #if ENABLE(MATHML)
     invalidateMathMLGlyphs(oldStyle);
 #endif
+}
+
+void StyleChangeInvalidation::updateChildren(const Style::ComputedStyle* oldStyle)
+{
     invalidateTextControlInnerRenderers();
     restyleAnonymousChildren(oldStyle);
+}
+
+void StyleChangeInvalidation::invalidateDependents(const Style::ComputedStyle* oldStyle)
+{
     invalidateLayout(oldStyle);
     updateRegistrations(oldStyle);
     invalidateSVGResources(oldStyle);
@@ -341,6 +474,73 @@ void StyleChangeInvalidation::invalidateAfterChange(const Style::ComputedStyle* 
     scheduleCursorUpdate(oldStyle);
 #endif
     updateImageClients(oldStyle);
+}
+
+void StyleChangeInvalidation::initializeLoadedImage(const Style::ComputedStyle* oldStyle)
+{
+    if (CheckedPtr image = dynamicDowncast<RenderImage>(m_renderer); image && !oldStyle)
+        image->initializeLoadedImage(image->styleImage());
+}
+
+#if ENABLE(SMART_IMAGE_RESIZER)
+void StyleChangeInvalidation::invalidateSmartImageResizer(const Style::ComputedStyle* oldStyle)
+{
+    if (CheckedPtr box = dynamicDowncast<RenderBox>(m_renderer); box && box->imageResizerNeedsUpdateAfterStyleChange(oldStyle))
+        box->view().setSmartImageResizerNeedsUpdate();
+}
+#endif
+
+#if ENABLE(SPATIAL_PORTAL)
+void StyleChangeInvalidation::updateSpatialPortal(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    CheckedRef newStyle = renderer->style();
+
+    auto scheduleAnchorUpdate = [&] {
+        if (!is<RenderLayerModelObject>(renderer) || !oldStyle)
+            return;
+        if (oldStyle->positionAnchor() == newStyle->positionAnchor() && oldStyle->positionContext() == newStyle->positionContext())
+            return;
+        RefPtr parentElement = renderer->element() ? renderer->element()->parentElement() : nullptr;
+        if (CheckedPtr controller = parentElement ? parentElement->spatialPortalController() : nullptr)
+            controller->scheduleAnchorUpdate();
+    };
+    scheduleAnchorUpdate();
+
+    auto updatePortal = [&] {
+        CheckedPtr box = dynamicDowncast<RenderBox>(renderer);
+        RefPtr element = box ? box->element() : nullptr;
+        if (!element)
+            return;
+        auto oldSpatial = oldStyle ? oldStyle->spatial() : SpatialType::None;
+        if (oldSpatial != newStyle->spatial())
+            spatialPortalStyleDidChange(*element);
+
+        if (newStyle->spatial() != SpatialType::Portal)
+            return;
+        pushSpatialPortalProperties(*element, *box);
+#if ENABLE(MODEL_ELEMENT_ENVIRONMENT_MAP)
+        if (!oldStyle || oldStyle->environmentMap() != newStyle->environmentMap())
+            notifyEnvironmentMapStyleDidChange(*element);
+#endif
+    };
+    updatePortal();
+
+#if ENABLE(MODEL_ELEMENT_ENVIRONMENT_MAP)
+    if (CheckedPtr model = dynamicDowncast<RenderModel>(renderer); model && (!oldStyle || newStyle->environmentMap() != oldStyle->environmentMap()))
+        protect(model->modelElement())->environmentMapStyleDidChange();
+#endif
+}
+#endif
+
+void StyleChangeInvalidation::updateImageAltTextSize()
+{
+    CheckedPtr image = dynamicDowncast<RenderImage>(m_renderer);
+    if (!image || !image->needsToSetSizeForAltText())
+        return;
+    if (!image->altText().isEmpty() && image->setImageSizeForAltText(protect(image->cachedImage())))
+        image->repaintOrMarkForLayout(ImageSizeChangeForAltText);
+    image->setNeedsToSetSizeForAltText(false);
 }
 
 void StyleChangeInvalidation::updateControlPart()
@@ -406,6 +606,23 @@ void StyleChangeInvalidation::updateMenuListOptionsWidth(const Style::ComputedSt
     menuList->setOptionsChanged(false);
 }
 
+void StyleChangeInvalidation::updateViewForWritingModeChange(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr renderView = dynamicDowncast<RenderView>(m_renderer);
+    if (!renderView || !oldStyle)
+        return;
+    CheckedRef newStyle = renderView->style();
+
+    bool writingModeChanged = newStyle->writingMode().computedWritingMode() != oldStyle->writingMode().computedWritingMode();
+    bool directionChanged = newStyle->writingMode().bidiDirection() != oldStyle->writingMode().bidiDirection();
+
+    if ((writingModeChanged || directionChanged) && renderView->frameView().pagination().mode != Pagination::Mode::Unpaginated)
+        renderView->updateColumnProgressionFromStyle(newStyle);
+
+    if (directionChanged)
+        renderView->frameView().topContentDirectionDidChange();
+}
+
 #if ENABLE(MATHML)
 void StyleChangeInvalidation::invalidateMathMLGlyphs(const Style::ComputedStyle* oldStyle)
 {
@@ -450,7 +667,7 @@ void StyleChangeInvalidation::invalidateTextControlInnerRenderers()
 
     // We may have set the width and the height in the old style in layout().
     // Reset them now to avoid getting a spurious layout hint.
-    auto resetSizeSetByLayout = [](HTMLElement* element) {
+    auto resetSizeSetByLayout = [](const RefPtr<HTMLElement>& element) {
         CheckedPtr renderer = element ? element->renderer() : nullptr;
         if (!renderer)
             return;
@@ -520,6 +737,123 @@ void StyleChangeInvalidation::restyleAnonymousChildren(const Style::ComputedStyl
         blockFlow->updateStylesForColumnChildren(oldStyle);
 }
 
+void StyleChangeInvalidation::invalidateLayoutForStyleDifference(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    if (!renderer->parent())
+        return;
+
+    CheckedRef newStyle = renderer->style();
+    if (m_diff == Style::DifferenceResult::Layout || m_diff == Style::DifferenceResult::Overflow) {
+        RenderCounter::rendererStyleChanged(renderer, oldStyle, newStyle);
+
+        // If the object already needs layout, then setNeedsLayout won't do
+        // any work. But if the containing block has changed, then we may need
+        // to mark the new containing blocks for layout. The change that can
+        // directly affect the containing block of this object is a change to
+        // the position style.
+        if (renderer->needsLayout() && oldStyle && oldStyle->position() != newStyle->position())
+            renderer->scheduleLayout(protect(renderer->markContainingBlocksForLayout()));
+    }
+
+    renderer->setNeedsLayoutForStyleDifference(m_diff, oldStyle);
+
+    // In paginated layout, descendants with page auto use this page value, and their break points are checked when their parent lays out.
+    if (oldStyle && oldStyle->pageName() != newStyle->pageName() && renderer->documentState().paginated) {
+        for (CheckedRef descendant : descendantsOfType<RenderBox>(renderer.get()))
+            descendant->setNeedsLayout(MarkingBehavior::OnlyThis);
+    }
+}
+
+void StyleChangeInvalidation::updateLayer(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr layerModelObject = dynamicDowncast<RenderLayerModelObject>(m_renderer);
+    if (!layerModelObject)
+        return;
+    CheckedRef newStyle = layerModelObject->style();
+
+    // Whether the canvas is HDR depends on the dynamic range limit, and that decides whether it needs its own layer.
+    if (CheckedPtr canvas = dynamicDowncast<RenderHTMLCanvas>(*layerModelObject); canvas && (!oldStyle || newStyle->dynamicRangeLimit() != oldStyle->dynamicRangeLimit()))
+        protect(canvas->canvasElement())->dynamicRangeLimitDidChange(newStyle->dynamicRangeLimit().toPlatformDynamicRangeLimit());
+
+    auto hadLayer = layerModelObject->hasLayer();
+    auto layerWasSelfPainting = hadLayer && layerModelObject->layer()->isSelfPaintingLayer();
+
+    // Read before updateCachedNominalTransform() and RenderLayer::styleChanged() refresh the transform.
+    auto previousSVGTransform = oldStyle ? layerModelObject->nominalTransformBeforeStyleChange(*oldStyle) : std::nullopt;
+
+    if (CheckedPtr svgModelObject = dynamicDowncast<RenderSVGModelObject>(*layerModelObject))
+        svgModelObject->updateCachedNominalTransform();
+
+    bool gainedOrLostLayer = false;
+    if (layerModelObject->requiresLayer()) {
+        if (layerModelObject->createLayerIfAllowed())
+            gainedOrLostLayer = true;
+    } else if (layerModelObject->layer() && layerModelObject->layer()->parent()) {
+        gainedOrLostLayer = true;
+        if (oldStyle && oldStyle->usedBlendMode() != BlendMode::Normal)
+            layerModelObject->layer()->willRemoveChildWithBlendMode();
+        // For CSS renderers every transform-related property forces a layer, so reaching the
+        // layer-removal branch means there is no transform and these flags can be cleared. Under
+        // LBSE a plain 2D SVG transform needs no layer, so an SVG renderer can lose its layer while
+        // still being transformed. updateFromStyle() already set the correct flags for it, so
+        // leave them untouched here.
+        if (!layerModelObject->isSVGLayerAwareRenderer()) {
+            layerModelObject->setHasTransformRelatedProperty(false);
+            layerModelObject->setHasSVGTransform(false);
+        }
+        layerModelObject->setHasReflection(false);
+
+        layerModelObject->removeOnlyThisLayerWithRepaint();
+        layerModelObject->updateCachedNominalTransform();
+        auto wasTransformed = oldStyle && (layerModelObject->isRenderBox() || layerModelObject->isSVGLayerAwareRenderer()) && (oldStyle->affectsTransform() || layerModelObject->hasSVGTransform());
+        if (wasTransformed)
+            layerModelObject->setNeedsLayoutAndInvalidateContentLogicalWidths();
+    }
+
+    if (gainedOrLostLayer)
+        InspectorInstrumentation::didAddOrRemoveScrollbars(*layerModelObject);
+
+    if (layerModelObject->layer()) {
+        protect(layerModelObject->layer())->styleChanged(m_diff, oldStyle);
+        if (hadLayer && layerModelObject->layer()->isSelfPaintingLayer() != layerWasSelfPainting)
+            layerModelObject->setChildNeedsLayout();
+    }
+
+    if (previousSVGTransform)
+        layerModelObject->markSVGTextForRelayoutIfScaleChanged(*previousSVGTransform, layerModelObject->nominalTransform());
+
+    if (is<RenderSVGModelObject>(*layerModelObject)) {
+        // A non-layer renderer with a clip-path or a mask is an atomic paint boundary, so rebuild the
+        // enclosing layer's DOM-order paint cache when either is added or removed.
+        if (oldStyle && (oldStyle->clipPath().isNone() != newStyle->clipPath().isNone() || oldStyle->hasMask() != newStyle->hasMask())) {
+            if (CheckedPtr layer = layerModelObject->enclosingLayer(); layer && layer->isSVGLayer())
+                layer->dirtyChildrenInDOMOrderForSVG();
+        }
+    }
+
+    // Ensure that descendants with layers are rooted within the clipper's layer.
+    if (is<RenderSVGResourceClipper>(*layerModelObject) && layerModelObject->hasLayer())
+        protect(layerModelObject->layer())->setIsOpportunisticStackingContext(true);
+
+    if (is<RenderViewTransitionCapture>(*layerModelObject) && oldStyle && (oldStyle->visibility() != newStyle->visibility() || oldStyle->isForceHidden() != newStyle->isForceHidden()) && layerModelObject->hasLayer())
+        layerModelObject->layer()->setNeedsCompositingLayerConnection();
+}
+
+void StyleChangeInvalidation::updateOutlineAuto(const Style::ComputedStyle* oldStyle)
+{
+    CheckedRef renderer = m_renderer;
+    if (!renderer->parent())
+        return;
+
+    bool hadOutlineAuto = oldStyle && oldStyle->outlineStyle() == OutlineStyle::Auto;
+    bool hasOutlineAuto = renderer->style().outlineStyle() == OutlineStyle::Auto;
+    if (hasOutlineAuto == hadOutlineAuto)
+        return;
+    renderer->updateOutlineAutoAncestor(hasOutlineAuto);
+    renderer->issueRepaintForOutlineAuto(hasOutlineAuto ? renderer->usedStyle().outlineSize() : Style::effectiveOutlineSize(*oldStyle, oldStyle->usedZoomForLength(), renderer->documentState().deviceScaleFactor));
+}
+
 void StyleChangeInvalidation::invalidateSVGCachedGeometry(const Style::ComputedStyle* oldStyle)
 {
     CheckedRef renderer = m_renderer;
@@ -557,6 +891,60 @@ void StyleChangeInvalidation::invalidateSVGCachedGeometry(const Style::ComputedS
 
     if (CheckedPtr shape = dynamicDowncast<RenderSVGShape>(renderer); shape && oldStyle && m_diff == Style::DifferenceResult::Layout)
         shape->setNeedsShapeUpdate();
+
+    CheckedPtr svgModelObject = dynamicDowncast<RenderSVGModelObject>(renderer);
+    if (!svgModelObject)
+        return;
+
+    if (!oldStyle
+        || oldStyle->transformOrigin() != newStyle->transformOrigin()
+        || oldStyle->usedZoomForLength().value != newStyle->usedZoomForLength().value)
+        svgModelObject->invalidateCachedTransformOrigin();
+
+    if (!oldStyle || m_diff < Style::DifferenceResult::Repaint)
+        return;
+
+    auto visualOverflowStyleChanged = [&] {
+        // Stroke properties affect stroke bounding box
+        if (newStyle->strokeWidth() != oldStyle->strokeWidth()
+            || newStyle->capStyle() != oldStyle->capStyle()
+            || newStyle->joinStyle() != oldStyle->joinStyle()
+            || newStyle->strokeMiterLimit() != oldStyle->strokeMiterLimit())
+            return true;
+
+        // Outline properties
+        if (newStyle->outlineStyle() != oldStyle->outlineStyle()
+            || Style::effectiveOutlineWidth(newStyle) != Style::effectiveOutlineWidth(*oldStyle)
+            || Style::effectiveOutlineOffset(newStyle) != Style::effectiveOutlineOffset(*oldStyle))
+            return true;
+
+        // Resource references (clip-path, mask, filter)
+        if (newStyle->clipPath() != oldStyle->clipPath()
+            || newStyle->maskLayers() != oldStyle->maskLayers()
+            || newStyle->filter() != oldStyle->filter())
+            return true;
+
+        // Marker references
+        if (newStyle->markerStart() != oldStyle->markerStart()
+            || newStyle->markerMid() != oldStyle->markerMid()
+            || newStyle->markerEnd() != oldStyle->markerEnd())
+            return true;
+
+        return false;
+    };
+    if (!visualOverflowStyleChanged())
+        return;
+
+    svgModelObject->invalidateCachedVisualOverflowRect();
+    // The old area was repainted before the change. Unless layout follows, repaint the new one too.
+    CheckedPtr layer = svgModelObject->layer();
+    if (layer) {
+        layer->setSelfAndDescendantsNeedPositionUpdate();
+        layer->setRepaintStatus(RepaintStatus::NeedsFullRepaint);
+    }
+    // A layer position update never repaints an SVG container itself, only its contents.
+    if ((!layer || layer->shouldSkipRepaintAfterLayoutForSVG()) && !svgModelObject->needsLayout())
+        svgModelObject->repaint();
 }
 
 void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldStyle)

@@ -1749,6 +1749,12 @@ void WebChromeClient::videoProjectionLayerChanged(HTMLVideoElement& videoElement
         protect(page->videoPresentationManager())->videoProjectionLayerChanged(videoElement, layerID, rendererStopped);
 }
 
+void WebChromeClient::videoSpatialCameraChanged(HTMLVideoElement& videoElement, double yaw, double pitch, double fieldOfView)
+{
+    if (RefPtr page = m_page)
+        protect(page->videoPresentationManager())->videoSpatialCameraChanged(videoElement, yaw, pitch, fieldOfView);
+}
+
 void WebChromeClient::setPlayerIdentifierForVideoElement(HTMLVideoElement& videoElement)
 {
     if (RefPtr page = m_page.get())
@@ -2518,10 +2524,10 @@ std::pair<URL, DidFilterLinkDecoration> WebChromeClient::applyLinkDecorationFilt
     return page->applyLinkDecorationFilteringWithResult(url, trigger);
 }
 
-URL WebChromeClient::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url) const
+URL WebChromeClient::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url, const URL& navigationSourceURL) const
 {
     RefPtr page = m_page.get();
-    return page ? page->adjustedLinkComponentsParametersForAdvancedPrivacyProtections(url) : URL();
+    return page ? page->adjustedLinkComponentsParametersForAdvancedPrivacyProtections(url, navigationSourceURL) : URL();
 }
 
 void WebChromeClient::didAddOrRemoveViewportConstrainedObjects()

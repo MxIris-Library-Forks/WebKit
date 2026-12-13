@@ -518,8 +518,9 @@ void QuirkTableParser::parseConstants(const JSON::Object& namespaceObject, const
     }
 }
 
-RefPtr<JSON::Value> QuirkTableParser::resolveConstant(Ref<JSON::Value>&& value, ASCIILiteral field, const ErrorLocation& location)
+RefPtr<JSON::Value> QuirkTableParser::resolveConstant(Ref<JSON::Value>&& valueMoveIn, ASCIILiteral field, const ErrorLocation& location)
 {
+    Ref value = WTF::move(valueMoveIn);
     RefPtr reference = value->asObject();
     if (!reference || reference->size() != 1)
         return WTF::move(value);
@@ -528,9 +529,8 @@ RefPtr<JSON::Value> QuirkTableParser::resolveConstant(Ref<JSON::Value>&& value, 
         return WTF::move(value);
 
     auto path = nonEmptyString(*nameValue);
-    auto constant = m_constants.find(path);
-    if (constant != m_constants.end())
-        return constant->value.copyRef();
+    if (RefPtr constant = m_constants.get(path))
+        return constant;
 
     reject(location, m_namespaces.contains(path) ? Kind::NamespaceReference : Kind::UnknownConstant, field, WTF::move(path));
     return nullptr;
@@ -793,7 +793,7 @@ static QuirkTable loadQuirkTable()
     auto result = parseQuirkTable(json);
     for (auto& error : borrow(result.errors)) {
         UNUSED_VARIABLE(error); // RELEASE_LOG_ERROR compiles away on ports without logging.
-        RELEASE_LOG_ERROR(Loading, "QuirkTable.json: %" PUBLIC_LOG_STRING, makeUTF8CString(error.description()));
+        RELEASE_LOG_ERROR(Loading, "QuirkTable.json: %" PUBLIC_LOG_STRING, error.description());
     }
     ASSERT_WITH_MESSAGE(result.errors.isEmpty(), "QuirkTable.json has errors; see the log");
     return WTF::move(result.table);

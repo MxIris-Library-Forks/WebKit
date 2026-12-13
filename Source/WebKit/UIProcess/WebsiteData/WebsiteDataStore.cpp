@@ -177,7 +177,7 @@ WebsiteDataStore::WebsiteDataStore(Ref<WebsiteDataStoreConfiguration>&& configur
     , m_client(makeUniqueRef<WebsiteDataStoreClient>())
     , m_webLockRegistry(WebCore::LocalWebLockRegistry::create())
 {
-    RELEASE_LOG(Storage, "%p - WebsiteDataStore::WebsiteDataStore sessionID=%" PRIu64 " identifier=%" PUBLIC_LOG_STRING, this, m_sessionID.toUInt64(), m_configuration->identifier() ? makeUTF8CString(m_configuration->identifier()->toString()) : "null"_s);
+    RELEASE_LOG(Storage, "%p - WebsiteDataStore::WebsiteDataStore sessionID=%" PRIu64 " identifier=%" PUBLIC_LOG_STRING, this, m_sessionID.toUInt64(), m_configuration->identifier() ? m_configuration->identifier()->toString() : "null"_si);
 
 #if PLATFORM(COCOA)
     determineTrackingPreventionState();
@@ -617,7 +617,7 @@ void WebsiteDataStore::fetchDataAndApply(OptionSet<WebsiteDataType> dataTypes, O
                 for (auto& record : records)
                     allTypes.add(record.types);
                 apply(WTF::move(records));
-                RELEASE_LOG(Storage, "WebsiteDataStore::fetchDataAndApply finished fetching data for session %" PRIu64 " ( fetched types: %" PUBLIC_LOG_STRING ")", sessionID.toUInt64(), makeUTF8CString(loggingString(allTypes)));
+                RELEASE_LOG(Storage, "WebsiteDataStore::fetchDataAndApply finished fetching data for session %" PRIu64 " ( fetched types: %" PUBLIC_LOG_STRING ")", sessionID.toUInt64(), loggingString(allTypes));
             });
         }
 
@@ -2226,10 +2226,10 @@ void WebsiteDataStore::setLinkDecorationFilteringDataForTesting(Vector<String>&&
     completionHandler();
 }
 
-void WebsiteDataStore::setLinkComponentHidingDataForTesting(const String& json, CompletionHandler<void()>&& completionHandler)
+void WebsiteDataStore::setDocumentURLMutationDataForTesting(const String& json, CompletionHandler<void()>&& completionHandler)
 {
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
-    LinkComponentHidingController::sharedSingleton().setCachedListDataForTesting(parseLinkComponentHidingData(json));
+    DocumentURLMutationController::sharedSingleton().setCachedListDataForTesting(parseDocumentURLMutationData(json));
 #else
     UNUSED_PARAM(json);
 #endif
@@ -3045,9 +3045,9 @@ void WebsiteDataStore::setEmulatedConditions(std::optional<uint64_t> bandwidthBy
 
 #endif // ENABLE(INSPECTOR_NETWORK_THROTTLING)
 
-Ref<DownloadProxy> WebsiteDataStore::createDownloadProxy(Ref<API::DownloadClient>&& client, const WebCore::ResourceRequest& request, WebPageProxy* originatingPage, const std::optional<FrameInfoData>& frameInfo)
+Ref<DownloadProxy> WebsiteDataStore::createDownloadProxy(Ref<API::DownloadClient>&& client, const WebCore::ResourceRequest& request, WebPageProxy* originatingPage, RefPtr<API::FrameInfo>&& frameInfo)
 {
-    return protect(networkProcess())->createDownloadProxy(*this, WTF::move(client), request, frameInfo, originatingPage);
+    return protect(networkProcess())->createDownloadProxy(*this, WTF::move(client), request, WTF::move(frameInfo), originatingPage);
 }
 
 void WebsiteDataStore::download(const DownloadProxy& downloadProxy, const String& suggestedFilename)

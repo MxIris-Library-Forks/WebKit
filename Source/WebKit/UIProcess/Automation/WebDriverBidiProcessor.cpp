@@ -42,6 +42,7 @@
 #include "BidiScriptAgent.h"
 #include "BidiSessionAgent.h"
 #include "BidiStorageAgent.h"
+#include "BidiWebExtensionAgent.h"
 #include "Logging.h"
 #include "WebAutomationSession.h"
 #include <JavaScriptCore/InspectorBackendDispatcher.h>
@@ -72,6 +73,7 @@ WebDriverBidiProcessor::WebDriverBidiProcessor(WebAutomationSession& session)
     , m_scriptAgent(makeUniqueRef<BidiScriptAgent>(session, m_backendDispatcher))
     , m_sessionAgent(makeUniqueRef<BidiSessionAgent>(session, m_backendDispatcher))
     , m_storageAgent(makeUniqueRef<BidiStorageAgent>(session, m_backendDispatcher))
+    , m_webExtensionAgent(makeUniqueRef<BidiWebExtensionAgent>(session, m_backendDispatcher))
     , m_browsingContextDomainNotifier(makeUniqueRef<BidiBrowsingContextFrontendDispatcher>(m_frontendRouter))
     , m_inputDomainNotifier(makeUniqueRef<BidiInputFrontendDispatcher>(m_frontendRouter))
     , m_logDomainNotifier(makeUniqueRef<BidiLogFrontendDispatcher>(m_frontendRouter))
@@ -89,6 +91,7 @@ void WebDriverBidiProcessor::sessionWillEnd()
 {
     // https://w3c.github.io/webdriver-bidi/#cleanup-the-session
     m_networkAgent->sessionWillEnd();
+    m_webExtensionAgent->sessionWillEnd();
 }
 
 void WebDriverBidiProcessor::processBidiMessage(const String& message)
@@ -206,10 +209,11 @@ static String toBidiErrorCode(int errorCode, const String& inspectorInternalMsg)
         return "unexpected alert open"_s;
     case Inspector::Protocol::Automation::ErrorMessage::TargetOutOfBounds:
         return "move target out of bounds"_s;
+    case Inspector::Protocol::Automation::ErrorMessage::InvalidWebExtension:
     case Inspector::Protocol::Automation::ErrorMessage::UnableToLoadExtension:
-        return "unable to load extension"_s;
+        return "invalid web extension"_s;
     case Inspector::Protocol::Automation::ErrorMessage::UnableToUnloadExtension:
-        return "unable to unload extension"_s;
+        return "unknown error"_s;
     case Inspector::Protocol::Automation::ErrorMessage::NoSuchExtension:
         return "no such web extension"_s;
     case Inspector::Protocol::Automation::ErrorMessage::NoSuchUserContext:
@@ -264,7 +268,7 @@ void WebDriverBidiProcessor::sendBidiMessage(const String& message)
 
     auto msgValue = JSON::Object::parseJSON(message);
     if (!msgValue) {
-        RELEASE_LOG_ERROR(Automation, "[s:%s] sendBidiMessage failed to parse message as JSON: %s", makeUTF8CString(session->sessionIdentifier()), makeUTF8CString(message));
+        RELEASE_LOG_ERROR(Automation, "[s:%s] sendBidiMessage failed to parse message as JSON: %s", session->sessionIdentifier(), message);
 
         // The JSON parser limits nesting depth, and the serializer that produced the message doesn't.
         // Answer the command so that the client isn't left waiting.
@@ -280,13 +284,13 @@ void WebDriverBidiProcessor::sendBidiMessage(const String& message)
     }
     auto msgObj = msgValue->asObject();
     if (!msgObj) {
-        RELEASE_LOG_ERROR(Automation, "[s:%s] sendBidiMessage failed to parse message as JSON object: %s", makeUTF8CString(session->sessionIdentifier()), makeUTF8CString(message));
+        RELEASE_LOG_ERROR(Automation, "[s:%s] sendBidiMessage failed to parse message as JSON object: %s", session->sessionIdentifier(), message);
         return;
     }
 
     if (auto internalErrorObj = msgObj->getObject("error"_s)) {
         if (auto codeField = internalErrorObj->getInteger("code"_s)) {
-            RELEASE_LOG(Automation, "[s:%s] sendBidiMessage converting internal error into BiDi error: %s", makeUTF8CString(session->sessionIdentifier()), makeUTF8CString(message));
+            RELEASE_LOG(Automation, "[s:%s] sendBidiMessage converting internal error into BiDi error: %s", session->sessionIdentifier(), message);
 
             auto bidiErrorObj = JSON::Object::create();
             bidiErrorObj->setString("type"_s, "error"_s);
@@ -310,7 +314,7 @@ void WebDriverBidiProcessor::sendBidiMessage(const String& message)
             return;
         }
         // FIXME should we forward some unknown error?
-        RELEASE_LOG_ERROR(Automation, "[s:%s] sendBidiMessage failed to parse error code: %s", makeUTF8CString(session->sessionIdentifier()), makeUTF8CString(message));
+        RELEASE_LOG_ERROR(Automation, "[s:%s] sendBidiMessage failed to parse error code: %s", session->sessionIdentifier(), message);
     } else if (msgObj->getInteger("id"_s))
         msgObj->setString("type"_s, "success"_s);
     else

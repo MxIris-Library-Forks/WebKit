@@ -1177,6 +1177,15 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
     return nil;
 }
 
+- (BOOL)_setSpatialVideoCameraForTesting:(CGFloat)yaw pitch:(CGFloat)pitch fieldOfView:(CGFloat)fieldOfView
+{
+#if ENABLE(VIDEO_PRESENTATION_MODE)
+    if (RefPtr videoPresentationManager = _page->videoPresentationManager())
+        return videoPresentationManager->setSpatialCameraForTesting(yaw, pitch, fieldOfView);
+#endif
+    return NO;
+}
+
 - (void)_doAfterProcessingAllPendingMouseEvents:(dispatch_block_t)action
 {
     _page->doAfterProcessingAllPendingMouseEvents([action = makeBlockPtr(action)] {
@@ -1193,7 +1202,7 @@ static void dumpCALayer(TextStream& ts, CALayer *layer, bool traverse, _WKCALaye
 
 + (void)_setApplicationBundleIdentifier:(NSString *)bundleIdentifier
 {
-    setApplicationBundleIdentifierOverride(String(bundleIdentifier));
+    setApplicationBundleIdentifierOverride(StringImpl::create(bundleIdentifier).get());
 }
 
 + (void)_clearApplicationBundleIdentifierTestingOverride

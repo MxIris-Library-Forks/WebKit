@@ -92,6 +92,7 @@
 namespace API {
 class Data;
 class DownloadClient;
+class FrameInfo;
 class HTTPCookieStore;
 }
 
@@ -228,7 +229,7 @@ public:
     void clearResourceLoadStatisticsInWebProcesses(CompletionHandler<void()>&&);
     void setUserAgentStringQuirkForTesting(const String& domain, const String& userAgentString, CompletionHandler<void()>&&);
     void setLinkDecorationFilteringDataForTesting(Vector<String>&& queryParameters, CompletionHandler<void()>&&);
-    void setLinkComponentHidingDataForTesting(const String& json, CompletionHandler<void()>&&);
+    void setDocumentURLMutationDataForTesting(const String& json, CompletionHandler<void()>&&);
     void setPrivateTokenIPCForTesting(bool enabled);
 #if ENABLE(SCRIPT_SOURCE_PROFILING) && ENABLE(IPC_TESTING_API)
     void setScriptSourceProfilingAlwaysProfileForTesting(bool, CompletionHandler<void()>&&);
@@ -514,7 +515,7 @@ public:
     void setServiceWorkerOverridePreferences(WebPreferences* preferences) { m_serviceWorkerOverridePreferences = preferences; }
     WebPreferences* serviceWorkerOverridePreferences() const LIFETIME_BOUND { return m_serviceWorkerOverridePreferences.get(); }
 
-    Ref<DownloadProxy> createDownloadProxy(Ref<API::DownloadClient>&&, const WebCore::ResourceRequest&, WebPageProxy* originatingPage, const std::optional<FrameInfoData>&);
+    Ref<DownloadProxy> createDownloadProxy(Ref<API::DownloadClient>&&, const WebCore::ResourceRequest&, WebPageProxy* originatingPage, RefPtr<API::FrameInfo>&&);
     void download(const DownloadProxy&, const String& suggestedFilename);
     void resumeDownload(const DownloadProxy&, const API::Data&, const String& path, CallDownloadDidStart);
 

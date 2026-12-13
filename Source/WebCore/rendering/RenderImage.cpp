@@ -274,18 +274,6 @@ ImageSizeChangeType RenderImage::setImageSizeForAltText(CachedImage* newImage /*
     return ImageSizeChangeForAltText;
 }
 
-void RenderImage::styleDidChange(Style::Difference diff, const Style::ComputedStyle* oldStyle)
-{
-    if (!oldStyle)
-        initializeLoadedImage(m_styleImage.get());
-    RenderReplaced::styleDidChange(diff, oldStyle);
-    if (m_needsToSetSizeForAltText) {
-        if (!altText().isEmpty() && setImageSizeForAltText(protect(cachedImage())))
-            repaintOrMarkForLayout(ImageSizeChangeForAltText);
-        m_needsToSetSizeForAltText = false;
-    }
-}
-
 bool RenderImage::imageRepresentsNothing() const
 {
     // Only an img can represent nothing. The alt attribute carries no meaning on the arbitrary
@@ -927,7 +915,7 @@ void RenderImage::paintReplaced(PaintInfo& paintInfo, const LayoutPoint& paintOf
     }
 }
 
-void RenderImage::paintAreaElementFocusRing(PaintInfo& paintInfo, const LayoutPoint& paintOffset) const
+void RenderImage::paintAreaElementFocusRing(PaintInfo& paintInfo, const LayoutPoint& origin) const
 {
     if (!m_imageMap || !m_imageMapFocusRing)
         return;
@@ -953,9 +941,7 @@ void RenderImage::paintAreaElementFocusRing(PaintInfo& paintInfo, const LayoutPo
     zoomTransform.scale(style().usedZoom());
     path.transform(zoomTransform);
 
-    auto adjustedOffset = paintOffset;
-    adjustedOffset.moveBy(location());
-    path.translate(toFloatSize(adjustedOffset));
+    path.translate(toFloatSize(origin));
 
     auto styleOptions = styleColorOptions(StyleColorOptionsPurpose::Rendering);
     styleOptions.add(StyleColorOptions::UseSystemAppearance);
@@ -1020,7 +1006,7 @@ ImageDrawResult RenderImage::paintIntoRect(PaintInfo& paintInfo, const FloatRect
     if (!styleImage || !styleImage->canDrawAtSize(*this, rect.size()))
         return ImageDrawResult::DidNothing;
 
-    if (paintInfo.paintBehavior.contains(PaintBehavior::RecordCanvasDrawable) && !styleImage->isOriginClean(protect(document())->securityOrigin()))
+    if (paintInfo.paintBehavior.contains(PaintBehavior::RecordCanvasDrawable) && !styleImage->isOriginClean(protect(protect(document())->securityOrigin())))
         return ImageDrawResult::DidNothing;
 
     RefPtr cachedImage = this->cachedImage();

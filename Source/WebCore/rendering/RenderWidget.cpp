@@ -48,6 +48,7 @@
 #include "RenderView.h"
 #include "RenderWidgetInlines.h"
 #include "SecurityOrigin.h"
+#include <wtf/Borrow.h>
 #include <wtf/Ref.h>
 #include <wtf/StackStats.h>
 #include <wtf/TZoneMallocInlines.h>
@@ -76,7 +77,7 @@ void WidgetHierarchyUpdatesSuspensionScope::moveWidgets()
     ASSERT(s_haveScheduledWidgetToMove);
     while (!widgetNewParentMap().isEmpty()) {
         auto map = std::exchange(widgetNewParentMap(), { });
-        for (auto& entry : map) {
+        for (auto& entry : borrow(map)) {
             Ref child = entry.key;
             RefPtr currentParent = child->parent();
             CheckedPtr newParent = entry.value.get();
@@ -196,8 +197,9 @@ bool RenderWidget::updateWidgetGeometry()
     return setWidgetGeometry(absoluteContentRect);
 }
 
-void RenderWidget::setWidget(RefPtr<Widget>&& widget)
+void RenderWidget::setWidget(RefPtr<Widget>&& widgetMoveIn)
 {
+    const RefPtr widget = WTF::move(widgetMoveIn);
     if (widget == m_widget)
         return;
 
@@ -252,7 +254,7 @@ void RenderWidget::layout()
     clearNeedsLayout();
 }
 
-void RenderWidget::paintContents(PaintInfo& paintInfo, const LayoutPoint& paintOffset) const
+void RenderWidget::paintContents(PaintInfo& paintInfo, const LayoutPoint& origin) const
 {
     ASSERT(!isSkippedContentRoot(*this));
 
@@ -278,13 +280,13 @@ void RenderWidget::paintContents(PaintInfo& paintInfo, const LayoutPoint& paintO
     auto contentBoxRect = this->contentBoxRect();
     auto contentPaintRect = replacedContentPaintRect();
 
-    auto contentPaintOffset = paintOffset + location() + contentPaintRect.location();
+    auto contentPaintOffset = origin + contentPaintRect.location();
     auto snappedPaintOffset = roundPointToDevicePixels(contentPaintOffset, documentState().deviceScaleFactor);
 
     bool clip = !contentBoxRect.contains(contentPaintRect);
     GraphicsContextStateSaver stateSaver(paintInfo.context(), clip);
     if (clip) {
-        contentBoxRect.moveBy(paintOffset + location());
+        contentBoxRect.moveBy(origin);
         paintInfo.context().clip(snapRectToDevicePixels(contentBoxRect, documentState().deviceScaleFactor));
     }
 

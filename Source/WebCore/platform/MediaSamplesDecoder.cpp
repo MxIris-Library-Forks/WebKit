@@ -37,6 +37,7 @@
 #include "VP9Utilities.h"
 #include "VideoDecoder.h"
 #include "VideoFrame.h"
+#include <wtf/Borrow.h>
 #include <wtf/PointerComparison.h>
 #include <wtf/TZoneMallocInlines.h>
 
@@ -571,7 +572,7 @@ Ref<MediaSamplesDecoder::DecodePromise> MediaSamplesDecoder::decodeOnQueue(Media
     return AudioDecoder::DecodePromise::all(promises)->whenSettled(m_queue.get(), [protectedThis = Ref { *this }, generation = m_generation](auto&& result) {
         assertIsCurrent(protectedThis->m_queue.get());
         if (!result && protectedThis->m_filters.contains(Filter::IgnoreAudioDecodingErrors)) {
-            RELEASE_LOG_ERROR(Media, "MediaSamplesDecoder ignoring audio decoding error: %s", makeUTF8CString(result.error()));
+            RELEASE_LOG_ERROR(Media, "MediaSamplesDecoder ignoring audio decoding error: %s", result.error());
             return protectedThis->settleWithPendingOutput(true, generation);
         }
         return protectedThis->settleWithPendingOutput(!!result, generation);
@@ -686,8 +687,9 @@ void MediaSamplesDecoder::didFailDecoding()
         m_error = decodingError();
 }
 
-void MediaSamplesDecoder::didDecodeAudio(Ref<PlatformRawAudioData>&& data)
+void MediaSamplesDecoder::didDecodeAudio(Ref<PlatformRawAudioData>&& dataMoveIn)
 {
+    const Ref data = WTF::move(dataMoveIn);
     assertIsCurrent(m_queue.get());
 
     size_t frames = data->numberOfFrames();
@@ -763,8 +765,9 @@ void MediaSamplesDecoder::didDecodeVideo(Ref<VideoFrame>&& frame, int64_t sequen
 {
     assertIsCurrent(m_queue.get());
 
-    auto iterator = m_inFlight.find(sequence);
-    if (iterator != m_inFlight.end())
+    Borrow inFlight { m_inFlight };
+    auto iterator = inFlight->find(sequence);
+    if (iterator != inFlight->end())
         iterator->value->colorFrame = WTF::move(frame);
 }
 
@@ -772,8 +775,9 @@ void MediaSamplesDecoder::didDecodeAlpha(Ref<VideoFrame>&& frame, int64_t sequen
 {
     assertIsCurrent(m_queue.get());
 
-    auto iterator = m_inFlight.find(sequence);
-    if (iterator != m_inFlight.end())
+    Borrow inFlight { m_inFlight };
+    auto iterator = inFlight->find(sequence);
+    if (iterator != inFlight->end())
         iterator->value->alphaFrame = WTF::move(frame);
 }
 
@@ -783,8 +787,9 @@ void MediaSamplesDecoder::emitDecodedVideo(int64_t firstSequence, int64_t endSeq
     assertIsCurrent(m_queue.get());
 
     for (int64_t sequence = endSequence - 1; sequence >= firstSequence; --sequence) {
-        auto iterator = m_inFlight.find(sequence);
-        if (iterator == m_inFlight.end())
+        Borrow inFlight { m_inFlight };
+        auto iterator = inFlight->find(sequence);
+        if (iterator == inFlight->end())
             continue;
         auto& [metadata, colorFrame, alphaFrame] = iterator->value.get();
         if (!colorFrame || (metadata.flags & MediaSample::IsNonDisplaying))

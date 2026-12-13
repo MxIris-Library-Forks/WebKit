@@ -958,7 +958,7 @@ Vector<NodeIdentifier> ElementTargetingController::topologicallySortElements(con
     HashSet<NodeIdentifier> processingIDs;
     HashSet<NodeIdentifier> unprocessedIDs;
 
-    unprocessedIDs.addAll(nodeIDToOccludedElementIDs.keys());
+    unprocessedIDs.addAll(borrow(nodeIDToOccludedElementIDs).keys());
 
     while (!unprocessedIDs.isEmpty() || !processingIDs.isEmpty()) {
         if (unprocessedIDs.isEmpty()) {
@@ -1321,8 +1321,9 @@ static IntRect absoluteBoundsForTargetAreaRatio(const Element& element, WeakHash
     return bounds;
 }
 
-Vector<TargetedElementInfo> ElementTargetingController::extractTargets(Vector<Ref<Node>>&& nodesMoveIn, RefPtr<Element>&& innerElement, CheckViewportAreaRatio checkViewportAreaRatio, IncludeNearbyElements includeNearbyElements)
+Vector<TargetedElementInfo> ElementTargetingController::extractTargets(Vector<Ref<Node>>&& nodesMoveIn, RefPtr<Element>&& innerElementMoveIn, CheckViewportAreaRatio checkViewportAreaRatio, IncludeNearbyElements includeNearbyElements)
 {
+    const RefPtr innerElement = WTF::move(innerElementMoveIn);
     const auto nodes = WTF::move(nodesMoveIn);
     RefPtr page = m_page.get();
     if (!page) {

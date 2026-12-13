@@ -584,6 +584,7 @@ public:
     virtual void setPlayerIdentifierForVideoElement(HTMLVideoElement&) { }
     virtual void enterVideoFullscreenForVideoElement(HTMLVideoElement&, HTMLMediaElementEnums::VideoFullscreenMode, bool standby) { UNUSED_PARAM(standby); }
     virtual void videoProjectionLayerChanged(HTMLVideoElement&, std::optional<PlatformLayerIdentifier>, bool rendererStopped) { UNUSED_PARAM(rendererStopped); }
+    virtual void videoSpatialCameraChanged(HTMLVideoElement&, double yaw, double pitch, double fieldOfView) { UNUSED_PARAM(yaw); UNUSED_PARAM(pitch); UNUSED_PARAM(fieldOfView); }
     virtual void setUpPlaybackControlsManager(HTMLMediaElement&) { }
     virtual void clearPlaybackControlsManager() { }
     virtual void mediaEngineChanged(HTMLMediaElement&) { }
@@ -715,7 +716,7 @@ public:
 
     virtual std::pair<URL, DidFilterLinkDecoration> applyLinkDecorationFilteringWithResult(const URL& url, LinkDecorationFilteringTrigger) const { return { url, DidFilterLinkDecoration::No }; };
     URL applyLinkDecorationFiltering(const URL& url, LinkDecorationFilteringTrigger trigger) const { return applyLinkDecorationFilteringWithResult(url, trigger).first; }
-    virtual URL adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url) const { return url; }
+    virtual URL adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url, const URL& /* navigationSourceURL */) const { return url; }
 
     virtual bool shouldDispatchFakeMouseMoveEvents() const { return true; }
     virtual void dispatchFakeMouseMoveEventInRemoteFrame(FrameIdentifier, const DoublePoint&, const DoublePoint&) { }

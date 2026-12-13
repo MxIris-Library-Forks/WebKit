@@ -277,12 +277,15 @@ auto HTMLModelElement::selectModelSource() const -> SelectedModelSource
         if (!queries.isEmpty() && !MQ::MediaQueryEvaluator { screenAtom(), document }.evaluate(queries))
             continue;
 
-        if (auto src = element->getNonEmptyURLAttribute(srcAttr); src.isValid()) {
-            bool mayBeSTL = isSTLEnabled && (type.isEmpty() || MIMETypeRegistry::isSTLMIMEType(type));
-            if (!mayBeSTL)
-                return { WTF::move(src), nullAtom() };
-            auto& sourceSurfaceColor = element->attributeWithoutSynchronization(surfacecolorAttr);
-            return { WTF::move(src), sourceSurfaceColor.isNull() ? surfaceColor : sourceSurfaceColor };
+        auto rawSrc = element->attributeWithoutSynchronization(srcAttr).string().trim(isASCIIWhitespace);
+        if (!rawSrc.isEmpty()) {
+            if (auto src = document->encodingParseURL(rawSrc); src.isValid()) {
+                bool mayBeSTL = isSTLEnabled && (type.isEmpty() || MIMETypeRegistry::isSTLMIMEType(type));
+                if (!mayBeSTL)
+                    return { WTF::move(src), nullAtom() };
+                auto& sourceSurfaceColor = element->attributeWithoutSynchronization(surfacecolorAttr);
+                return { WTF::move(src), sourceSurfaceColor.isNull() ? surfaceColor : sourceSurfaceColor };
+            }
         }
     }
 
@@ -404,8 +407,12 @@ void HTMLModelElement::updatePlayerVisibility()
             return;
         }
 
-        if (isModelDeferred())
-            startLoadModelTimer();
+        if (isModelDeferred()) {
+            if (controller->isPortalVisible())
+                sourceRequestResource();
+            else
+                startLoadModelTimer();
+        }
         return;
     }
 #endif
@@ -746,7 +753,7 @@ void HTMLModelElement::didConvertModelData(ModelPlayer& modelPlayer, Ref<SharedB
 #endif
     ASSERT(m_dataComplete);
 
-    RELEASE_LOG(ModelElement, "%p - HTMLModelElement::didConvertModelData: Received converted model data, size=%zu mimeType=%s", this, convertedData->size(), makeUTF8CString(convertedMIMEType));
+    RELEASE_LOG(ModelElement, "%p - HTMLModelElement::didConvertModelData: Received converted model data, size=%zu mimeType=%s", this, convertedData->size(), convertedMIMEType);
 
     m_model = Model::create(WTF::move(convertedData), String { convertedMIMEType }, URL { m_sourceURL }, std::nullopt, true /* isConverted */);
     m_dataMemoryCost.store(m_model->data()->size(), std::memory_order_relaxed);
@@ -2195,7 +2202,7 @@ void HTMLModelElement::triggerModelPlayerCreationCallbacksIfNeeded(ExceptionOr<R
         return;
 
     if (result.hasException())
-        RELEASE_LOG_ERROR(ModelElement, "%p - HTMLModelElement: Model Player creation request: FAILED with error: %s", this, makeUTF8CString(result.exception().message()));
+        RELEASE_LOG_ERROR(ModelElement, "%p - HTMLModelElement: Model Player creation request: FAILED with error: %s", this, result.exception().message());
     else
         RELEASE_LOG_INFO(ModelElement, "%p - HTMLModelElement: Model Player creation request: SUCCEEDED", this);
 

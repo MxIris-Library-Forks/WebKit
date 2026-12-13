@@ -708,11 +708,11 @@ static bool shouldRecognizeOnlyTextWithUncertainVisibility(_WKTextExtractionConf
     ](std::optional<WebKit::ConnectedRemapCandidate>&& candidate) mutable {
         RetainPtr strongSelf = weakSelf.get();
         if (!strongSelf || !candidate) {
-            RELEASE_LOG_ERROR(TextExtraction, "<%@: %p> Interaction failed; every node that uid=%" PUBLIC_LOG_STRING " could be re-resolved to is also stale", [strongSelf class], strongSelf.get(), makeUTF8CString(requestedIdentifier));
+            RELEASE_LOG_ERROR(TextExtraction, "<%@: %p> Interaction failed; every node that uid=%" PUBLIC_LOG_STRING " could be re-resolved to is also stale", [strongSelf class], strongSelf.get(), requestedIdentifier);
             return reportStaleNode();
         }
 
-        RELEASE_LOG(TextExtraction, "<%@: %p> Interaction failed; re-resolved stale node %" PUBLIC_LOG_STRING " to a connected node and retrying", [strongSelf class], strongSelf.get(), makeUTF8CString(requestedIdentifier));
+        RELEASE_LOG(TextExtraction, "<%@: %p> Interaction failed; re-resolved stale node %" PUBLIC_LOG_STRING " to a connected node and retrying", [strongSelf class], strongSelf.get(), requestedIdentifier);
         interaction.nodeIdentifier = candidate->nodeIdentifier;
         [strongSelf _performInteraction:WTF::move(interaction) inFrame:RefPtr { candidate->frame.ptr() } actionType:actionType staleNodeResolution:WebKit::StaleNodeResolutionState {
             .requestedIdentifier = requestedIdentifier,
@@ -787,8 +787,9 @@ static bool shouldRecognizeOnlyTextWithUncertainVisibility(_WKTextExtractionConf
 #endif // ENABLE(TEXT_EXTRACTION_FILTER)
 }
 
-static Vector<WebCore::JSHandleIdentifier> extractHandleIdentifiersOfNodesToSkip(Ref<WebKit::WebFrameProxy>&& frame, _WKTextExtractionConfiguration *configuration)
+static Vector<WebCore::JSHandleIdentifier> extractHandleIdentifiersOfNodesToSkip(Ref<WebKit::WebFrameProxy>&& frameMoveIn, _WKTextExtractionConfiguration *configuration)
 {
+    const Ref frame = WTF::move(frameMoveIn);
     RetainPtr nodesToSkip = [configuration nodesToSkip];
     Vector<WebCore::JSHandleIdentifier> nodes(ReserveCapacityTag { }, [nodesToSkip count]);
     for (_WKJSHandle *handle in nodesToSkip.get()) {
@@ -988,7 +989,8 @@ static size_t countTextItemsWithUncertainVisibility(const WebCore::TextExtractio
         return WebKit::jsHandleIdentifierInFrame(frame, configuration.targetNode);
     };
 
-    auto makeRequest = [&](Ref<WebKit::WebFrameProxy>&& frame) {
+    auto makeRequest = [&](Ref<WebKit::WebFrameProxy>&& frameMoveIn) {
+        const Ref frame = WTF::move(frameMoveIn);
         return WebCore::TextExtraction::Request {
             .clientNodeAttributes = extractClientNodeAttributes(frame.copyRef(), configuration),
             .collectionRectInRootView = rectInRootView,
@@ -1181,7 +1183,7 @@ static size_t countTextItemsWithUncertainVisibility(const WebCore::TextExtractio
         }
 
         if (!result.describesInteractionTarget) {
-            RELEASE_LOG_ERROR(TextExtraction, "<%@: %p> Unable to describe the target of an interaction with node %" PUBLIC_LOG_STRING, [strongSelf class], strongSelf.get(), makeUTF8CString(staleNodeResolution.requestedIdentifier));
+            RELEASE_LOG_ERROR(TextExtraction, "<%@: %p> Unable to describe the target of an interaction with node %" PUBLIC_LOG_STRING, [strongSelf class], strongSelf.get(), staleNodeResolution.requestedIdentifier);
             auto errorDescription = makeString("Unable to describe the target of the interaction."_s, resolutionIsStale ? staleNodeIdentifierGuidance : ""_s);
             completionHandler(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:@{
                 NSDebugDescriptionErrorKey: errorDescription.createNSString()
@@ -1246,11 +1248,11 @@ static size_t countTextItemsWithUncertainVisibility(const WebCore::TextExtractio
     ](std::optional<WebKit::ConnectedRemapCandidate>&& candidate) mutable {
         RetainPtr strongSelf = weakSelf.get();
         if (!strongSelf || !candidate) {
-            RELEASE_LOG_ERROR(TextExtraction, "<%@: %p> Describe target missing; every node that uid=%" PUBLIC_LOG_STRING " could be re-resolved to is also stale", [strongSelf class], strongSelf.get(), makeUTF8CString(requestedIdentifier));
+            RELEASE_LOG_ERROR(TextExtraction, "<%@: %p> Describe target missing; every node that uid=%" PUBLIC_LOG_STRING " could be re-resolved to is also stale", [strongSelf class], strongSelf.get(), requestedIdentifier);
             return reportStaleNode();
         }
 
-        RELEASE_LOG(TextExtraction, "<%@: %p> Describe target missing; re-resolved stale node %" PUBLIC_LOG_STRING " to a connected node and retrying", [strongSelf class], strongSelf.get(), makeUTF8CString(requestedIdentifier));
+        RELEASE_LOG(TextExtraction, "<%@: %p> Describe target missing; re-resolved stale node %" PUBLIC_LOG_STRING " to a connected node and retrying", [strongSelf class], strongSelf.get(), requestedIdentifier);
         interaction.nodeIdentifier = candidate->nodeIdentifier;
         [strongSelf _describeInteraction:WTF::move(interaction) inFrame:RefPtr { candidate->frame.ptr() } staleNodeResolution:WebKit::StaleNodeResolutionState {
             .requestedIdentifier = requestedIdentifier,

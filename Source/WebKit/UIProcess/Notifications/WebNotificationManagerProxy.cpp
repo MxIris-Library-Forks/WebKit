@@ -117,8 +117,9 @@ bool WebNotificationManagerProxy::showPersistent(const WebsiteDataStore& dataSto
     return showImpl(nullptr, WTF::move(notification), WTF::move(notificationResources));
 }
 
-bool WebNotificationManagerProxy::showImpl(WebPageProxy* webPage, Ref<WebNotification>&& notification, RefPtr<WebCore::NotificationResources>&& notificationResources)
+bool WebNotificationManagerProxy::showImpl(WebPageProxy* webPage, Ref<WebNotification>&& notificationMoveIn, RefPtr<WebCore::NotificationResources>&& notificationResources)
 {
+    const Ref notification = WTF::move(notificationMoveIn);
     m_globalNotificationMap.set(notification->identifier(), notification->coreNotificationID());
     m_notifications.set(notification->coreNotificationID(), notification);
     return m_provider->show(webPage, notification.get(), WTF::move(notificationResources));
@@ -321,7 +322,7 @@ static Vector<String> apiArrayToSecurityOriginStrings(API::Array* origins)
 
 void WebNotificationManagerProxy::providerDidUpdateNotificationPolicy(const API::SecurityOrigin* origin, bool enabled)
 {
-    RELEASE_LOG(Notifications, "Provider did update notification policy for origin %" SENSITIVE_LOG_STRING " to %d", makeUTF8CString(origin->securityOrigin().toString()), enabled);
+    RELEASE_LOG(Notifications, "Provider did update notification policy for origin %" SENSITIVE_LOG_STRING " to %d", origin->securityOrigin().toString(), enabled);
 
     auto originString = origin->securityOrigin().toString();
     if (originString.isEmpty())

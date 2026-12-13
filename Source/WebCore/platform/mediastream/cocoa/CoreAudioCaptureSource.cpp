@@ -69,8 +69,9 @@ CoreAudioCaptureSourceFactory& CoreAudioCaptureSourceFactory::singleton()
 }
 #endif
 
-static CaptureSourceOrError initializeCoreAudioCaptureSource(Ref<CoreAudioCaptureSource>&& source, const MediaConstraints* constraints)
+static CaptureSourceOrError initializeCoreAudioCaptureSource(Ref<CoreAudioCaptureSource>&& sourceMoveIn, const MediaConstraints* constraints)
 {
+    Ref source = WTF::move(sourceMoveIn);
     if (constraints) {
         if (auto result = source->applyConstraints(*constraints))
             return CaptureSourceOrError(CaptureSourceError { result->invalidConstraint });
@@ -388,7 +389,7 @@ void CoreAudioCaptureSource::handleNewCurrentMicrophoneDevice(const CaptureDevic
     if (!isProducingData() || persistentID() == device.persistentId())
         return;
 
-    RELEASE_LOG_INFO(WebRTC, "CoreAudioCaptureSource switching from '%s' to '%s'", makeUTF8CString(name()), makeUTF8CString(device.label()));
+    RELEASE_LOG_INFO(WebRTC, "CoreAudioCaptureSource switching from '%s' to '%s'", name(), device.label());
 
     setName(AtomString { device.label() });
     setPersistentId(device.persistentId());

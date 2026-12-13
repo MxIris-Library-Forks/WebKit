@@ -176,7 +176,8 @@ void RemoteGPU::requestAdapter(const WebGPU::RequestAdapterOptions& options, Web
     ASSERT(backing);
 
     Ref objectHeap = m_objectHeap;
-    backing->requestAdapter(options, [callback = WTF::move(callback), objectHeap, streamConnection = protect(*m_streamConnection), identifier, gpuConnectionToWebProcess = m_gpuConnectionToWebProcess.get(), gpu = protect(*this)](RefPtr<::WebGPU::Adapter>&& adapter) mutable {
+    backing->requestAdapter(options, [callback = WTF::move(callback), objectHeap, streamConnection = protect(*m_streamConnection), identifier, gpuConnectionToWebProcess = m_gpuConnectionToWebProcess.get(), gpu = protect(*this)](RefPtr<::WebGPU::Adapter>&& adapterMoveIn) mutable {
+        const RefPtr adapter = WTF::move(adapterMoveIn);
         if (!adapter) {
             callback(std::nullopt);
             return;
@@ -292,7 +293,7 @@ Vector<UniqueRef<WebCore::IOSurface>> RemoteGPU::createRenderBuffers(unsigned wi
 
     Vector<UniqueRef<WebCore::IOSurface>> ioSurfaces;
 
-    constexpr auto surfaceCount = 2;
+    constexpr auto surfaceCount = 3;
     for (auto i = 0; i < surfaceCount; ++i) {
         if (auto buffer = WebCore::IOSurface::create(nullptr, WebCore::IntSize(width, height), colorSpace, WebCore::IOSurface::Name::WebGPU, colorFormat)) {
             buffer->setOwnershipIdentity(processIdentity);

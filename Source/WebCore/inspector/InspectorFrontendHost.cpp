@@ -508,8 +508,9 @@ bool InspectorFrontendHost::canLoad()
     return false;
 }
 
-void InspectorFrontendHost::load(const String& path, Ref<DeferredPromise>&& promise)
+void InspectorFrontendHost::load(const String& path, Ref<DeferredPromise>&& promiseMoveIn)
 {
+    Ref promise = WTF::move(promiseMoveIn);
     RefPtr client = m_client;
     if (!client) {
         promise->reject(ExceptionCode::InvalidStateError);
@@ -531,8 +532,9 @@ bool InspectorFrontendHost::canPickColorFromScreen()
     return false;
 }
 
-void InspectorFrontendHost::pickColorFromScreen(Ref<DeferredPromise>&& promise)
+void InspectorFrontendHost::pickColorFromScreen(Ref<DeferredPromise>&& promiseMoveIn)
 {
+    Ref promise = WTF::move(promiseMoveIn);
     RefPtr client = m_client;
     if (!client) {
         promise->reject(ExceptionCode::InvalidStateError);
@@ -651,7 +653,7 @@ bool InspectorFrontendHost::isUnderTest()
 void InspectorFrontendHost::unbufferedLog(const String& message)
 {
     // This is used only for debugging inspector tests.
-    SAFE_WTFLOGALWAYS("%s", makeUTF8CString(message));
+    SAFE_WTFLOGALWAYS("%s", message);
 }
 
 void InspectorFrontendHost::beep()

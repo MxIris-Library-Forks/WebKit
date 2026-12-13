@@ -1578,6 +1578,7 @@ bool TestController::resetStateToConsistentValues(const TestOptions& options, Re
         WKPageClose(auxiliaryWebView->page());
 
     WKPageSetCustomUserAgent(m_mainWebView->page(), nullptr);
+    WKPageSetMuted(m_mainWebView->page(), kWKMediaNoneMuted);
 
     auto resetMessageBody = adoptWK(WKMutableDictionaryCreate());
 
@@ -2228,7 +2229,7 @@ WKURLRef TestController::createTestURL(std::span<const char> pathOrURL)
         auto path = testPath(url.get());
         auto pathString = String::fromUTF8(std::span { path });
         if (!m_usingServerMode && !WTF::FileSystemImpl::fileExists(pathString)) {
-            SAFE_PRINTF("Failed: File for URL ‘%s’ was not found or is inaccessible\n", makeUTF8CString(pathString));
+            SAFE_PRINTF("Failed: File for URL ‘%s’ was not found or is inaccessible\n", pathString);
             return nullptr;
         }
         return url.leakRef();
@@ -2240,7 +2241,7 @@ WKURLRef TestController::createTestURL(std::span<const char> pathOrURL)
     auto path = testPath(url.get());
     auto pathString = String::fromUTF8(std::span { path });
     if (!m_usingServerMode && !FileSystem::fileExists(pathString)) {
-        SAFE_PRINTF("Failed: File ‘%s’ was not found or is inaccessible\n", makeUTF8CString(pathString));
+        SAFE_PRINTF("Failed: File ‘%s’ was not found or is inaccessible\n", pathString);
         return nullptr;
     }
     return url.leakRef();
@@ -2580,6 +2581,7 @@ if (window.testRunner) {
     testRunner.setPageScaleFactor = (scaleFactor, x, y) => post(['SetPageScaleFactor', { scaleFactor: scaleFactor, x: x, y: y }]);
     testRunner.setObscuredContentInsets = (top, right, bottom, left) => post(['SetObscuredContentInsets', [top, right, bottom, left]]);
     testRunner.setScrollbarStyleOverride = style => post(['SetScrollbarStyleOverride', style ?? '']);
+    testRunner.setAudioMuted = muted => post(['SetAudioMuted', muted]);
     testRunner.setResourceMonitorList = (rulesText) => post(['SetResourceMonitorList', rulesText]);
     testRunner.findStringMatchesInPage = (target, options) => post(['FindStringMatches', { String: target, FindOptions: options }]);
     testRunner.setAuthenticationUsername = username => post(['SetAuthenticationUsername', username]);
@@ -2768,6 +2770,11 @@ void TestController::didReceiveScriptMessage(WKScriptMessageRef message, Complet
 
     if (WKStringIsEqualToUTF8CString(command, "SetScrollbarStyleOverride"))
         return setScrollbarStyleOverride(toWTFString(stringValue(argument)), WTF::move(completionHandler));
+
+    if (WKStringIsEqualToUTF8CString(command, "SetAudioMuted")) {
+        WKPageSetMuted(mainWebView()->page(), booleanValue(argument) ? kWKMediaAudioMuted : kWKMediaNoneMuted);
+        return completionHandler(nullptr);
+    }
 
     if (WKStringIsEqualToUTF8CString(command, "UpdatePresentation"))
         return updatePresentation(WTF::move(completionHandler));
@@ -3987,6 +3994,8 @@ static ASCIILiteral terminationReasonToString(WKProcessTerminationReason reason)
         return "requested by client"_s;
     case kWKProcessTerminationReasonCrash:
         return "crash"_s;
+    case kWKProcessTerminationReasonInvalidMessage:
+        return "invalid message"_s;
     default:
         break;
     }
@@ -4224,7 +4233,7 @@ void TestController::didFailProvisionalNavigation(WKPageRef page, WKErrorRef err
     auto errorDescription = toWTFString(adoptWK(WKErrorCopyLocalizedDescription(error)));
     int errorCode = WKErrorGetErrorCode(error);
     auto errorMessage = makeString("Failed: "_s, errorDescription, " (errorDomain="_s, errorDomain, ", code="_s, errorCode, ") for URL "_s, failingURLString);
-    SAFE_PRINTF("%s\n", makeUTF8CString(errorMessage));
+    SAFE_PRINTF("%s\n", errorMessage);
 }
 
 WKRetainPtr<WKStringRef> TestController::lastProvisionalNavigationFailureURL() const

@@ -63,6 +63,7 @@ class ReplacedPainter;
 class RenderImage : public RenderReplaced {
     WTF_MAKE_TZONE_ALLOCATED(RenderImage);
     WTF_OVERRIDE_DELETE_FOR_CHECKED_PTR(RenderImage);
+    friend class StyleChangeInvalidation;
     friend class Paint::ReplacedPainter;
     friend class RenderTreeUpdater;
 public:
@@ -155,8 +156,6 @@ protected:
     RenderReplaced* embeddedSVGRoot() const final;
     bool foregroundIsKnownToBeOpaqueInRect(const LayoutRect& localRect, unsigned maxDepthToTest) const override;
 
-    void styleDidChange(Style::Difference, const Style::ComputedStyle*) override;
-
     void imageChanged(const Style::Image&, const IntRect* = nullptr) override;
     void forEachStyleImage(NOESCAPE const ScopedLambda<void(Style::Image&)>&) override final;
 
@@ -202,11 +201,14 @@ private:
     // Update the size of the image to be rendered. Object-fit may cause this to be different from the CSS box's content rect.
     IntSize imageContainerSize() const;
 
-    void paintAreaElementFocusRing(PaintInfo&, const LayoutPoint& paintOffset) const;
+    void paintAreaElementFocusRing(PaintInfo&, const LayoutPoint& origin) const;
 
     bool hasShadowContent() const { return m_hasShadowControls || m_hasImageOverlay; }
 
     bool imageRepresentsNothing() const;
+
+    bool needsToSetSizeForAltText() const { return m_needsToSetSizeForAltText; }
+    void setNeedsToSetSizeForAltText(bool needsToSetSizeForAltText) { m_needsToSetSizeForAltText = needsToSetSizeForAltText; }
 
     // The alt text of the element; 'content'-derived alt lives in style data.
     String m_altText;

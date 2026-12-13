@@ -1046,7 +1046,7 @@ String Internals::description(JSC::JSValue value)
 
 void Internals::log(const String& value)
 {
-    SAFE_WTFLOGALWAYS("%s", makeUTF8CString(value));
+    SAFE_WTFLOGALWAYS("%s", value);
 }
 
 bool Internals::isPreloaded(const String& url)
@@ -9351,7 +9351,7 @@ JSC::JSValue Internals::dumpJSNodeStatistics()
         return obj;
     };
     result->putDirect(vm, JSC::Identifiers::nodesAtom(), makeEntry(totals));
-    for (auto& [key, entry] : stats)
+    for (auto& [key, entry] : borrow(stats))
         result->putDirect(vm, JSC::Identifier::fromString(vm, key), makeEntry(entry));
 
     return result;

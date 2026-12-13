@@ -128,6 +128,7 @@ Tests/WebKit/WKWebView/CustomUserAgent.mm @nonARC
 Tests/WebKit/WKWebView/DataDetection.mm @nonARC
 Tests/WebKit/WKWebView/WebAuthnRelatedOriginsFetch.mm @nonARC
 Tests/WebKit/WKWebView/WebAutomationBidiEvents.mm @nonARC
+Tests/WebKit/WKWebView/WebAutomationBidiWebExtension.mm @nonARC
 Tests/WebKit/WKWebView/WebAutomationPageZoom.mm @nonARC
 Tests/WebKit/WKWebView/WritingTools.mm @nonARC
 Tests/WebKit/WKWebView/DecidePolicyForNavigationAction.mm @nonARC
@@ -435,6 +436,7 @@ Tests/WebKit/WKWebView/_WKWebAuthenticationPanel.mm @nonARC
 Tests/WebKit/WKWebView/iOSMouseSupport.mm @nonARC
 Tests/WebKit/WKWebView/iOSStylusSupport.mm @nonARC
 
+Tests/WebKit/WKWebView/UI/CallToActionInPictureInPicture.mm @nonARC
 Tests/WebKit/WKWebView/UI/ElementFullscreen.mm @nonARC
 Tests/WebKit/WKWebView/UI/VideoInShadowDOMElementFullscreen.mm @nonARC
 Tests/WebKit/WKWebView/UI/VideoPresentationMode.mm @nonARC

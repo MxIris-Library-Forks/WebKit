@@ -785,7 +785,7 @@ Ref<DOMRectList> Page::nonFastScrollableRectsForTesting()
     Vector<IntRect> rects;
     if (RefPtr scrollingCoordinator = this->scrollingCoordinator()) {
         const EventTrackingRegions& eventTrackingRegions = scrollingCoordinator->absoluteEventTrackingRegions();
-        for (const auto& synchronousEventRegion : eventTrackingRegions.eventSpecificSynchronousDispatchRegions)
+        for (const auto& synchronousEventRegion : borrow(eventTrackingRegions.eventSpecificSynchronousDispatchRegions))
             rects.appendVector(synchronousEventRegion.value.rects());
     }
 
@@ -3577,7 +3577,7 @@ static constexpr Seconds mediaUserInteractionCarryForwardWindow = 10_s;
 
 void Page::noteMediaUserInteractionToCarryForwardAcrossNavigation(const SecurityOriginData& origin)
 {
-    RELEASE_LOG(Media, "%p - Page::noteMediaUserInteractionToCarryForwardAcrossNavigation: arming for %" PUBLIC_LOG_STRING, this, makeUTF8CString(origin.toString()));
+    RELEASE_LOG(Media, "%p - Page::noteMediaUserInteractionToCarryForwardAcrossNavigation: arming for %" PUBLIC_LOG_STRING, this, origin.toString());
     m_mediaUserInteractionOriginToCarryForward = origin;
     m_lastPlaybackTimeOfMediaUserInteractedWith = MonotonicTime::now();
 }
@@ -5819,9 +5819,9 @@ String Page::applyLinkDecorationFiltering(const String& urlString, LinkDecoratio
     return urlString;
 }
 
-URL Page::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url) const
+URL Page::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url, const URL& navigationSourceURL) const
 {
-    return chrome().client().adjustedLinkComponentsParametersForAdvancedPrivacyProtections(url);
+    return chrome().client().adjustedLinkComponentsParametersForAdvancedPrivacyProtections(url, navigationSourceURL);
 }
 
 void Page::willBeginScrolling()

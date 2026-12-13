@@ -293,8 +293,11 @@ static bool validateLocalValue(const JSON::Value& jsonValue, bool& usesChannel)
     return false;
 }
 
-void BidiScriptAgent::callFunction(const String& functionDeclaration, bool awaitPromise, Ref<JSON::Object>&& target, RefPtr<JSON::Array>&& arguments, std::optional<Inspector::Protocol::BidiScript::ResultOwnership>&& resultOwnership, RefPtr<JSON::Object>&& optionalSerializationOptions, RefPtr<JSON::Object>&& optionalThis, std::optional<bool>&& optionalUserActivation, CommandCallbackOf<Inspector::Protocol::BidiScript::EvaluateResultType, String, RefPtr<Inspector::Protocol::BidiScript::RemoteValue>, RefPtr<Inspector::Protocol::BidiScript::ExceptionDetails>>&& callback)
+void BidiScriptAgent::callFunction(const String& functionDeclaration, bool awaitPromise, Ref<JSON::Object>&& targetMoveIn, RefPtr<JSON::Array>&& arguments, std::optional<Inspector::Protocol::BidiScript::ResultOwnership>&& resultOwnership, RefPtr<JSON::Object>&& optionalSerializationOptionsMoveIn, RefPtr<JSON::Object>&& optionalThisMoveIn, std::optional<bool>&& optionalUserActivation, CommandCallbackOf<Inspector::Protocol::BidiScript::EvaluateResultType, String, RefPtr<Inspector::Protocol::BidiScript::RemoteValue>, RefPtr<Inspector::Protocol::BidiScript::ExceptionDetails>>&& callback)
 {
+    const Ref target = WTF::move(targetMoveIn);
+    const RefPtr optionalSerializationOptions = WTF::move(optionalSerializationOptionsMoveIn);
+    RefPtr optionalThis = WTF::move(optionalThisMoveIn);
     RefPtr session = m_session.get();
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!session, InternalError);
 
@@ -386,8 +389,9 @@ void BidiScriptAgent::callFunction(const String& functionDeclaration, bool await
         });
 }
 
-void BidiScriptAgent::disown(Ref<JSON::Array>&& handles, Ref<JSON::Object>&& target, CommandCallback<void>&& callback)
+void BidiScriptAgent::disown(Ref<JSON::Array>&& handles, Ref<JSON::Object>&& targetMoveIn, CommandCallback<void>&& callback)
 {
+    const Ref target = WTF::move(targetMoveIn);
     RefPtr session = m_session.get();
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!session, InternalError);
 
@@ -441,8 +445,10 @@ void BidiScriptAgent::disown(Ref<JSON::Array>&& handles, Ref<JSON::Object>&& tar
     });
 }
 
-void BidiScriptAgent::evaluate(const String& expression, bool awaitPromise, Ref<JSON::Object>&& target, std::optional<Inspector::Protocol::BidiScript::ResultOwnership>&& resultOwnership, RefPtr<JSON::Object>&& optionalSerializationOptions, std::optional<bool>&& optionalUserActivation, CommandCallbackOf<Inspector::Protocol::BidiScript::EvaluateResultType, String, RefPtr<Inspector::Protocol::BidiScript::RemoteValue>, RefPtr<Inspector::Protocol::BidiScript::ExceptionDetails>>&& callback)
+void BidiScriptAgent::evaluate(const String& expression, bool awaitPromise, Ref<JSON::Object>&& targetMoveIn, std::optional<Inspector::Protocol::BidiScript::ResultOwnership>&& resultOwnership, RefPtr<JSON::Object>&& optionalSerializationOptionsMoveIn, std::optional<bool>&& optionalUserActivation, CommandCallbackOf<Inspector::Protocol::BidiScript::EvaluateResultType, String, RefPtr<Inspector::Protocol::BidiScript::RemoteValue>, RefPtr<Inspector::Protocol::BidiScript::ExceptionDetails>>&& callback)
 {
+    const Ref target = WTF::move(targetMoveIn);
+    const RefPtr optionalSerializationOptions = WTF::move(optionalSerializationOptionsMoveIn);
     RefPtr session = m_session.get();
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_IF(!session, InternalError);
 
@@ -646,8 +652,9 @@ void BidiScriptAgent::updatePreloadScriptsForPages(const PreloadScriptInfo& chan
     }
 }
 
-void BidiScriptAgent::addPreloadScript(const String& functionDeclaration, RefPtr<JSON::Array>&& optionalArguments, RefPtr<JSON::Array>&& optionalContexts, const String& optionalSandbox, RefPtr<JSON::Array>&& optionalUserContexts, Inspector::CommandCallback<String>&& callback)
+void BidiScriptAgent::addPreloadScript(const String& functionDeclaration, RefPtr<JSON::Array>&& optionalArguments, RefPtr<JSON::Array>&& optionalContextsMoveIn, const String& optionalSandbox, RefPtr<JSON::Array>&& optionalUserContexts, Inspector::CommandCallback<String>&& callback)
 {
+    const RefPtr optionalContexts = WTF::move(optionalContextsMoveIn);
     // FIXME: Limit the number and total source size of preload scripts per session.
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS_IF(functionDeclaration.isEmpty(), InvalidParameter, "functionDeclaration cannot be empty"_s);
     ASYNC_FAIL_WITH_PREDEFINED_ERROR_AND_DETAILS_IF(optionalContexts && optionalUserContexts, InvalidParameter, "contexts and userContexts are mutually exclusive"_s);
@@ -748,6 +755,9 @@ Ref<Inspector::Protocol::BidiScript::RealmInfo> BidiScriptAgent::createProtocolR
     if (activeRealm.context)
         realmInfo->setContext(*activeRealm.context);
 
+    if (!activeRealm.userContext.isNull())
+        realmInfo->setUserContext(activeRealm.userContext);
+
     if (!activeRealm.owners.isEmpty()) {
         auto owners = JSON::ArrayOf<String>::create();
         for (auto owner : borrow(activeRealm.owners))
@@ -812,7 +822,8 @@ std::optional<RealmIdentifier> BidiScriptAgent::registerDedicatedWorkerRealm(con
         { },
         WTF::move(associatedTopLevelContexts),
         emitCreatedEvent,
-        std::nullopt
+        std::nullopt,
+        { }
     };
     realmInfo.owners.append(ownerRealmIdentifier);
     m_activeRealms.set(realmIdentifier, WTF::move(realmInfo));
@@ -983,7 +994,8 @@ void BidiScriptAgent::sendRealmCreatedEvent(RealmIdentifier realmIdentifier, con
             originStringFromSecurityOriginData(realmInfo.origin),
             realmInfo.type,
             realmInfo.context.value_or(nullString()),
-            WTF::move(ownerRealms)
+            WTF::move(ownerRealms),
+            realmInfo.userContext
         );
     });
 }
@@ -999,7 +1011,7 @@ void BidiScriptAgent::sendRealmDestroyedEvent(RealmIdentifier realmIdentifier, c
     });
 }
 
-void BidiScriptAgent::notifyRealmCreatedFromBrowsingContext(RealmIdentifier realmIdentifier, WebCore::FrameIdentifier frameIdentifier, BrowsingContext browsingContext, BrowsingContext topLevelContext, const WebCore::SecurityOriginData& origin)
+void BidiScriptAgent::notifyRealmCreatedFromBrowsingContext(RealmIdentifier realmIdentifier, WebCore::FrameIdentifier frameIdentifier, BrowsingContext browsingContext, BrowsingContext topLevelContext, const String& userContext, const WebCore::SecurityOriginData& origin)
 {
     if (auto previousRealmIdentifier = m_browsingContextToRealmId.getOptional(browsingContext); previousRealmIdentifier && *previousRealmIdentifier != realmIdentifier)
         notifyRealmDestroyedFromBrowsingContext(*previousRealmIdentifier, browsingContext);
@@ -1013,7 +1025,8 @@ void BidiScriptAgent::notifyRealmCreatedFromBrowsingContext(RealmIdentifier real
         { },
         { },
         true,
-        frameIdentifier
+        frameIdentifier,
+        userContext
     };
     realmInfo.associatedTopLevelContexts.add(topLevelContext);
     auto addResult = m_activeRealms.set(realmIdentifier, WTF::move(realmInfo));

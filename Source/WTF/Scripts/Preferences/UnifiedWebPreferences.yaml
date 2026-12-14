@@ -434,6 +434,15 @@ AlwaysAllowLocalWebarchive:
   condition: ENABLE(WEB_ARCHIVE)
   defaultValue: false
 
+AlwaysUseFindOverlayInUIProcess:
+  type: bool
+  status: internal
+  category: none
+  humanReadableName: "Always Use Find Overlay in UI Process"
+  humanReadableDescription: "Draw the find-in-page overlay in the UI process regardless of site isolation"
+  condition: PLATFORM(COCOA)
+  defaultValue: false
+
 AlwaysUseTouchEventRegions:
   type: bool
   status: internal
@@ -981,6 +990,22 @@ CSSConstrainedDynamicRangeLimitEnabled:
   humanReadableName: "CSS dynamic-range-limit: constrained"
   humanReadableDescription: "Enable support for CSS dynamic-range-limit value constrained"
   defaultValue: false
+
+CSSContentReplacementForBeforeAfterEnabled:
+  type: bool
+  category: css
+  status: internal
+  humanReadableName: "CSS content replacement on ::before/::after"
+  humanReadableDescription: "Make ::before and ::after with 'content: <image>' replaced elements rather than containers of a replaced element"
+  defaultValue: false
+
+CSSContentReplacementForPseudoElementsEnabled:
+  type: bool
+  category: css
+  status: stable
+  humanReadableName: "CSS content replacement on pseudo-elements"
+  humanReadableDescription: "Make pseudo-elements other than ::before and ::after (e.g. ::checkmark, ::picker-icon) with 'content: <image>' replaced elements rather than containers of a replaced element"
+  defaultValue: true
 
 CSSCornerShapeEnabled:
   type: bool
@@ -2707,11 +2732,12 @@ FindInVideoEnabled:
 FindOverlayInUIProcessEnabled:
   type: bool
   status: internal
+  defaultsOverridable: true
   category: none
   humanReadableName: "Find Overlay in UI Process"
-  humanReadableDescription: "Draw the find-in-page overlay in the UI process"
-  condition: PLATFORM(MAC)
-  defaultValue: false
+  humanReadableDescription: "Draw the find-in-page overlay in the UI process for views with site isolation"
+  condition: PLATFORM(COCOA)
+  defaultValue: true
 
 FixedFontFamily:
   type: String

@@ -561,7 +561,7 @@ void HistoryController::updateForReloadOrReplace()
 
 void HistoryController::updateForStandardLoad(HistoryUpdateType updateType)
 {
-    LOG(History, "HistoryController %p updateForStandardLoad: Updating History for standard load in frame %p (main frame %d) %s", this, m_frame.ptr(), m_frame->isMainFrame(), m_frame->loader().documentLoader()->url().string());
+    LOG(History, "HistoryController %p updateForStandardLoad: Updating History for standard load in frame %p (main frame %d) %s", this, m_frame.ptr(), m_frame->isMainFrame(), m_frame->loader().documentLoader()->url());
 
     Ref frameLoader = m_frame->loader();
 
@@ -843,7 +843,7 @@ bool HistoryController::currentItemShouldBeReplaced() const
         return false;
 
     RefPtr currentItem = m_currentItem;
-    return currentItem && !m_previousItem && equalIgnoringASCIICase(currentItem->urlString(), aboutBlankURL().string());
+    return currentItem && !m_previousItem && equalIgnoringASCIICase(currentItem->urlString().impl(), aboutBlankURL().string());
 }
 
 void HistoryController::clearPreviousItem()

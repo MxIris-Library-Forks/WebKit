@@ -707,9 +707,9 @@ void DocumentLoader::willSendRequest(ResourceRequest&& newRequest, const Resourc
         if (frame && Document::isNavigationBlockedByThirdPartyIFrameRedirectBlocking(*requester, *frame, newRequest.url())) {
             if (RefPtr document = frame->document()) {
                 auto message = makeString("Unsafe JavaScript attempt to initiate navigation for frame with URL '"_s
-                    , document->url().string()
+                    , protect(document->url().string())
                     , "' from frame with URL '"_s
-                    , requester->url.string()
+                    , protect(requester->url.string())
                     , "'. The frame attempting navigation of the top-level window is cross-origin or untrusted and the user has never interacted with the frame."_s);
                 document->addConsoleMessage(MessageSource::Security, MessageLevel::Error, message);
             }
@@ -1184,7 +1184,7 @@ void DocumentLoader::continueAfterContentPolicy(PolicyAction policy, CompletionH
 
     RefPtr frame = m_frame.get();
     if (!frame) {
-        DOCUMENTLOADER_RELEASE_LOG("continueAfterContentPolicy: policyAction=%" PUBLIC_LOG_STRING " received by DocumentLoader with null frame", toString(policy).characters());
+        DOCUMENTLOADER_RELEASE_LOG("continueAfterContentPolicy: policyAction=%" PUBLIC_LOG_STRING " received by DocumentLoader with null frame", toString(policy));
         return;
     }
 

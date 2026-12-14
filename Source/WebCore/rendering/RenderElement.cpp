@@ -183,31 +183,10 @@ RenderElement::~RenderElement()
     ASSERT(!m_firstChild);
 }
 
-NODELETE static RefPtr<Style::Image> minimallySupportedContentDataImage(const Style::Content& content)
-{
-    // Minimal support for content properties replacing an entire element.
-    // Works only if we have exactly one piece of content and it's a URL.
-    // Otherwise acts as if we didn't support this feature.
-    auto* data = content.tryData();
-    if (!data)
-        return nullptr;
-    if (data->visible.size() != 1)
-        return nullptr;
-    auto* image = std::get_if<Style::Content::Image>(&data->visible[0]);
-    if (!image)
-        return nullptr;
-    return image->image.value.ptr();
-}
-
-bool RenderElement::isContentDataSupported(const Style::Content& content)
-{
-    return minimallySupportedContentDataImage(content) != nullptr;
-}
-
 RenderPtr<RenderElement> RenderElement::createFor(Element& element, UniqueRef<Style::ComputedStyle>&& style, OptionSet<ConstructBlockLevelRendererFor> rendererTypeOverride)
 {
     if (!rendererTypeOverride) {
-        if (RefPtr styleImage = minimallySupportedContentDataImage(style->content()); styleImage && !element.isPseudoElement()) {
+        if (RefPtr styleImage = style->contentReplacementImage(protect(element.document()))) {
             Style::loadPendingResources(style, protect(element.document()), &element);
             auto image = createRenderer<RenderImage>(RenderObject::Type::Image, element, WTF::move(style), styleImage.get());
             image->setIsGeneratedContent();
@@ -626,7 +605,7 @@ void RenderElement::initializeStyle()
     LayoutIntegration::BoxTreeUpdater::updateFirstLineStyleState(*this);
     styleChangeInvalidation.invalidateAfterChange(nullptr);
 
-    // We shouldn't have any text children that would need styleDidChange at this point.
+    // We shouldn't have any text children that would need StyleChangeInvalidation::invalidateTextAfterChange() at this point.
     ASSERT(!childrenOfType<RenderText>(*this).first());
 
     // It would be nice to assert that !parent() here, but some RenderLayer subrenderers
@@ -695,12 +674,12 @@ UniqueRef<Style::ComputedStyle> RenderElement::setStyle(UniqueRef<Style::Compute
         // The old style has the old inherited values of the text.
         for (CheckedRef child : childrenOfType<RenderText>(*this)) {
             if (!child->inheritsStyleFromDisplayContentsParent())
-                child->styleDidChange(diff, &oldStyle);
+                StyleChangeInvalidation::invalidateTextAfterChange(child, diff, &oldStyle);
         }
     }
 
     // FIXME: |this| might be destroyed here. This can currently happen for a RenderTextFragment when
-    // its first-letter block gets an update in RenderTextFragment::styleDidChange. For RenderTextFragment(s),
+    // its first-letter block gets an update in StyleChangeInvalidation::invalidateTextAfterChange(). For RenderTextFragment(s),
     // we will safely bail out with the detachedFromParent flag. We might want to broaden this condition
     // in the future as we move renderer changes out of layout and into style changes.
     if (detachedFromParent)
@@ -725,7 +704,7 @@ UniqueRef<Style::ComputedStyle> RenderElement::setStyle(UniqueRef<Style::Compute
 void RenderElement::didAttachChild(RenderObject& child, RenderObject*)
 {
     if (CheckedPtr textRenderer = dynamicDowncast<RenderText>(child))
-        textRenderer->styleDidChange(Style::DifferenceResult::Equal, nullptr);
+        StyleChangeInvalidation::invalidateTextAfterChange(*textRenderer, Style::DifferenceResult::Equal, nullptr);
 
     // The following only applies to the legacy SVG engine -- LBSE always creates layers
     // independent of the position in the render tree, see comment in layerCreationAllowedForSubtree().
@@ -2373,7 +2352,13 @@ void RenderElement::repaintOldAndNewPositionsForSVGRenderer() const
     repaint();
 }
 
-static RenderObject::BlockContentHeightType includeNonFixedHeight(const RenderObject& renderer)
+enum class HeightTypeForTextAutosizing : uint8_t {
+    Fixed,
+    Flexible,
+    FixedWithOverflow
+};
+
+static HeightTypeForTextAutosizing heightTypeForTextAutosizing(const RenderObject& renderer)
 {
     CheckedRef style = renderer.style();
     if (auto fixedHeight = style->height().tryFixed()) {
@@ -2381,11 +2366,43 @@ static RenderObject::BlockContentHeightType includeNonFixedHeight(const RenderOb
             // For fixed height styles, if the overflow size of the element spills out of the specified
             // height, assume we can apply text auto-sizing.
             if (block->effectiveOverflowY() == Overflow::Visible && fixedHeight->resolveZoom(style->usedZoomForLength()) < block->layoutOverflowRect().maxY())
-                return RenderObject::OverflowHeight;
+                return HeightTypeForTextAutosizing::FixedWithOverflow;
         }
-        return RenderObject::FixedHeight;
+        return HeightTypeForTextAutosizing::Fixed;
     }
-    return RenderObject::FlexibleHeight;
+    return HeightTypeForTextAutosizing::Flexible;
+}
+
+// Minimal distance between the block with fixed height and overflowing content and the text block to apply text autosizing.
+// The greater this constant is the more potential places we have where autosizing is turned off.
+// So it should be as low as possible. There are sites that break at 2.
+static constexpr unsigned textAutosizingFixedHeightDepth = 3;
+
+static void forEachBlockForTextAutosizing(RenderElement& root, NOESCAPE const Function<void(RenderBlockFlow&)>& function)
+{
+    // We don't apply autosizing to nodes with fixed height normally.
+    // But we apply it to nodes which are located deep enough
+    // (nesting depth is greater than some const) inside of a parent block
+    // which has fixed height but its content overflows intentionally.
+    auto isNearBlockWithOverflowingFixedHeight = [&](const RenderBlockFlow& blockFlow) {
+        CheckedPtr<const RenderObject> ancestor = &blockFlow;
+        for (unsigned distance = 0; distance <= textAutosizingFixedHeightDepth && ancestor != &root; ++distance) {
+            if (heightTypeForTextAutosizing(*ancestor) == HeightTypeForTextAutosizing::FixedWithOverflow)
+                return true;
+            ancestor = ancestor->parent();
+        }
+        return false;
+    };
+
+    for (CheckedPtr descendant = RenderObjectTraversal::firstChild(root); descendant;) {
+        if (heightTypeForTextAutosizing(*descendant) == HeightTypeForTextAutosizing::Fixed) {
+            descendant = RenderObjectTraversal::nextSkippingChildren(*descendant, &root);
+            continue;
+        }
+        if (CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(*descendant); blockFlow && !blockFlow->isRenderListItem() && !isNearBlockWithOverflowingFixedHeight(*blockFlow))
+            function(*blockFlow);
+        descendant = RenderObjectTraversal::next(*descendant, &root);
+    }
 }
 
 void RenderElement::adjustFontSizesOnBlocks(float size, float visibleWidth)
@@ -2394,25 +2411,9 @@ void RenderElement::adjustFontSizesOnBlocks(float size, float visibleWidth)
     if (!document)
         return;
 
-    Vector<int> depthStack;
-    int currentDepth = 0;
-    int newFixedDepth = 0;
-
-    // We don't apply autosizing to nodes with fixed height normally.
-    // But we apply it to nodes which are located deep enough
-    // (nesting depth is greater than some const) inside of a parent block
-    // which has fixed height but its content overflows intentionally.
-    for (CheckedPtr descendant = traverseNext(this, includeNonFixedHeight, currentDepth, newFixedDepth); descendant; descendant = descendant->traverseNext(this, includeNonFixedHeight, currentDepth, newFixedDepth)) {
-        while (!depthStack.isEmpty() && currentDepth <= depthStack.last())
-            depthStack.removeLast();
-        if (newFixedDepth)
-            depthStack.append(newFixedDepth);
-
-        int stackSize = depthStack.size();
-        if (CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(*descendant); blockFlow && !blockFlow->isRenderListItem() && (!stackSize || currentDepth - depthStack[stackSize - 1] > TextAutoSizingFixedHeightDepth))
-            blockFlow->adjustFontSizes(size, visibleWidth);
-        newFixedDepth = 0;
-    }
+    forEachBlockForTextAutosizing(*this, [&](RenderBlockFlow& blockFlow) {
+        blockFlow.adjustFontSizes(size, visibleWidth);
+    });
 
     // Remove style from auto-sizing table that are no longer valid.
     document->textAutoSizing().updateRenderTree();
@@ -2428,21 +2429,9 @@ void RenderElement::resetTextAutosizing()
 
     document->textAutoSizing().reset();
 
-    Vector<int> depthStack;
-    int currentDepth = 0;
-    int newFixedDepth = 0;
-
-    for (CheckedPtr descendant = traverseNext(this, includeNonFixedHeight, currentDepth, newFixedDepth); descendant; descendant = descendant->traverseNext(this, includeNonFixedHeight, currentDepth, newFixedDepth)) {
-        while (!depthStack.isEmpty() && currentDepth <= depthStack.last())
-            depthStack.removeLast();
-        if (newFixedDepth)
-            depthStack.append(newFixedDepth);
-
-        int stackSize = depthStack.size();
-        if (auto* blockFlow = dynamicDowncast<RenderBlockFlow>(*descendant); blockFlow && !blockFlow->isRenderListItem() && (!stackSize || currentDepth - depthStack[stackSize - 1] > TextAutoSizingFixedHeightDepth))
-            blockFlow->resetFontSize();
-        newFixedDepth = 0;
-    }
+    forEachBlockForTextAutosizing(*this, [](RenderBlockFlow& blockFlow) {
+        blockFlow.resetFontSize();
+    });
 }
 
 std::unique_ptr<Style::ComputedStyle> RenderElement::animatedStyle()
@@ -2468,14 +2457,14 @@ static constexpr size_t pseudoElementRendererIndex(PseudoElementType type)
     }
 }
 
-SingleThreadWeakPtr<RenderBlockFlow> RenderElement::pseudoElementRenderer(PseudoElementType type) const
+SingleThreadWeakPtr<RenderBox> RenderElement::pseudoElementRenderer(PseudoElementType type) const
 {
     if (!hasRareData())
         return nullptr;
     return rareData().pseudoElementRenderers[pseudoElementRendererIndex(type)];
 }
 
-void RenderElement::setPseudoElementRenderer(PseudoElementType type, RenderBlockFlow& renderer)
+void RenderElement::setPseudoElementRenderer(PseudoElementType type, RenderBox& renderer)
 {
     ensureRareData().pseudoElementRenderers[pseudoElementRendererIndex(type)] = renderer;
 }

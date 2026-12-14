@@ -26,6 +26,8 @@
 #include "config.h"
 #include "GPUDevice.h"
 
+#if ENABLE(WEBGPU)
+
 #include "ContextDestructionObserverInlines.h"
 #include "DOMPromiseProxy.h"
 #include "EventLoop.h"
@@ -743,7 +745,7 @@ ExceptionOr<Ref<GPUShaderModule>> GPUDevice::createShaderModule(GPUShaderModuleD
     auto backingDescriptor = descriptor;
 #if ENABLE(WEBXR)
     // FIXME: Remove once https://bugs.webkit.org/show_bug.cgi?id=297538 is addressed
-    if (RefPtr context = scriptExecutionContext(); context && context->url().string().contains("toji.github.io/webgpu-metaballs"_s))
+    if (RefPtr context = scriptExecutionContext(); context && contains(context->url().string(), "toji.github.io/webgpu-metaballs"_s))
         backingDescriptor.code = makeStringByReplacingAll(descriptor.code, "fma(depthSample"_s, "fma(min(depthSample, 0.95)"_s);
 #endif
     RefPtr shaderModule = WebCore::createShaderModule(m_backing, backingDescriptor);
@@ -1204,3 +1206,5 @@ void createRenderPipelineWithPipelineLayoutFromPipelineAsync(WebGPU::Device& dev
 }
 
 }
+
+#endif // ENABLE(WEBGPU)

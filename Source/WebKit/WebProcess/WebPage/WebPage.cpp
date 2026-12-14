@@ -408,6 +408,7 @@
 
 #if PLATFORM(COCOA)
 #include "DefaultWebBrowserChecks.h"
+#include "FindMatchRectsCollector.h"
 #include "InsertTextOptions.h"
 #include "PlaybackSessionManager.h"
 #include "RemoteLayerTreeDrawingArea.h"
@@ -500,6 +501,7 @@
 
 #if ENABLE(MODEL_PROCESS)
 #include "ModelProcessConnection.h"
+#include "ModelProcessModelPlayerManager.h"
 #endif
 
 #if ENABLE(CONNECTED_VOLUMETRIC_SCENE)
@@ -698,6 +700,9 @@ WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
     , m_loaderClient(makeUnique<API::InjectedBundle::PageLoaderClient>())
     , m_resourceLoadClient(makeUnique<API::InjectedBundle::ResourceLoadClient>())
     , m_uiClient(makeUnique<API::InjectedBundle::PageUIClient>())
+#if PLATFORM(COCOA)
+    , m_findMatchRectsCollector { makeUniqueRef<FindMatchRectsCollector>(*this) }
+#endif
     , m_findController(makeUniqueRef<FindController>(this))
     , m_foundTextRangeController(makeUniqueRef<WebFoundTextRangeController>(*this))
     , m_userContentController(WebUserContentController::getOrCreate(WTF::move(parameters.userContentControllerParameters)))
@@ -1239,6 +1244,9 @@ WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
     if (parameters.remotePageParameters && parameters.remotePageParameters->pageScaleFactor != 1)
         didScalePage(parameters.remotePageParameters->pageScaleFactor, { });
 
+    if (parameters.remotePageParameters)
+        foundTextRangeController().setTextSearchOperationIsActive(parameters.remotePageParameters->textSearchOperationIsActive);
+
     page->addLayoutMilestones(parameters.observedLayoutMilestones);
 
 #if PLATFORM(COCOA)
@@ -1487,6 +1495,7 @@ void WebPage::frameGeometryChangedInAnotherProcess(Vector<FrameGeometryUpdate>&&
 #endif
 #if PLATFORM(MAC)
     frameInspectorHighlightsNeedUpdate();
+    findController().frameGeometryChangedInAnotherProcess();
 #endif
 }
 
@@ -2727,6 +2736,8 @@ bool WebPage::suspendForProcessSwap()
     if (!page)
         return false;
 
+    findController().hideFindUI();
+
     // FIXME: Make this work if the main frame is not a LocalFrame.
     RefPtr currentHistoryItem = m_mainFrame->coreLocalFrame()->loader().history().currentItem();
     if (!currentHistoryItem)
@@ -2824,6 +2835,9 @@ void WebPage::loadDidCommitInAnotherProcess(WebCore::FrameIdentifier frameID, We
     RefPtr frame = WebProcess::singleton().webFrame(frameID);
     if (!frame || frame->page() != this)
         return completionHandler(DidCacheOutgoingDocument::No);
+
+    if (frame->isMainFrame())
+        foundTextRangeController().removeLayerForFindOverlay();
 
     auto didCache = frame->loadDidCommitInAnotherProcess(hostingProcessID, layerHostingContextIdentifier, WTF::move(cacheIdentifiers));
 
@@ -4489,8 +4503,7 @@ void WebPage::requestContextMenuForDrag(std::optional<FrameIdentifier> frameID, 
 
 void WebPage::mouseEvent(FrameIdentifier frameID, Ref<WebMouseEvent>&& mouseEventRefMoveIn, std::optional<Vector<SandboxExtension::Handle>>&& sandboxExtensions, CompletionHandler<void(bool, std::optional<RemoteUserInputEventData>)>&& completionHandler)
 {
-    const Ref mouseEventRef = WTF::move(mouseEventRefMoveIn);
-    const auto& mouseEvent = mouseEventRef.get();
+    const Ref mouseEvent = WTF::move(mouseEventRefMoveIn);
     SetForScope userIsInteractingChange { m_userIsInteracting, true };
 
     m_internals->userActivity.impulse();
@@ -4537,13 +4550,13 @@ void WebPage::mouseEvent(FrameIdentifier frameID, Ref<WebMouseEvent>&& mouseEven
         if (!drawingArea)
             return false;
 
-        if (mouseEvent.type() != WebEventType::MouseMove)
+        if (mouseEvent->type() != WebEventType::MouseMove)
             return false;
 
-        if (mouseEvent.button() != WebMouseEventButton::None)
+        if (mouseEvent->button() != WebMouseEventButton::None)
             return false;
 
-        if (mouseEvent.force())
+        if (mouseEvent->force())
             return false;
 
         return true;
@@ -4565,7 +4578,7 @@ void WebPage::mouseEvent(FrameIdentifier frameID, Ref<WebMouseEvent>&& mouseEven
     completionHandler(handled, std::nullopt);
 
 #if PLATFORM(IOS_FAMILY)
-    if (mouseEvent.type() == WebEventType::MouseUp)
+    if (mouseEvent->type() == WebEventType::MouseUp)
         removeTextInteractionSources(TextInteractionSource::Mouse);
 #endif
 }
@@ -4645,9 +4658,8 @@ void WebPage::flushDeferredDidReceiveMouseEvent()
 
 void WebPage::performHitTestForModifierFlagsChangeOnMouseEvent(FrameIdentifier frameID, Ref<WebMouseEvent>&& eventRefMoveIn, CompletionHandler<void(Variant<WebHitTestResultData, RemoteUserInputEventData>&&, OptionSet<WebEventModifier>)>&& completionHandler)
 {
-    const Ref eventRef = WTF::move(eventRefMoveIn);
-    const auto& event = eventRef.get();
-    auto modifiers = event.modifiers();
+    const Ref event = WTF::move(eventRefMoveIn);
+    auto modifiers = event->modifiers();
     RefPtr frame = WebFrame::webFrame(frameID);
     RefPtr localFrame = frame ? frame->coreLocalFrame() : nullptr;
     if (!localFrame || !localFrame->view())
@@ -4660,7 +4672,7 @@ void WebPage::performHitTestForModifierFlagsChangeOnMouseEvent(FrameIdentifier f
         if (RefPtr remoteFrameView = remoteFrame->view()) {
             return completionHandler(RemoteUserInputEventData {
                 remoteFrame->frameID(),
-                remoteFrameView->convertFromRootView(roundedIntPoint(event.position()))
+                remoteFrameView->convertFromRootView(roundedIntPoint(event->position()))
             }, modifiers);
         }
     }
@@ -4676,8 +4688,7 @@ void WebPage::performHitTestForModifierFlagsChangeOnMouseEvent(FrameIdentifier f
 
 void WebPage::handleWheelEvent(FrameIdentifier frameID, Ref<WebWheelEvent>&& eventRefMoveIn, const OptionSet<WheelEventProcessingSteps>& processingSteps, std::optional<bool> willStartSwipe, CompletionHandler<void(std::optional<WebCore::ScrollingNodeID>, std::optional<WebCore::WheelScrollGestureState>, bool, std::optional<RemoteUserInputEventData>)>&& completionHandler)
 {
-    const Ref eventRef = WTF::move(eventRefMoveIn);
-    const auto& event = eventRef.get();
+    const Ref event = WTF::move(eventRefMoveIn);
 #if ENABLE(ASYNC_SCROLLING)
     RefPtr remoteScrollingCoordinator = dynamicDowncast<RemoteScrollingCoordinator>(scrollingCoordinator());
     if (remoteScrollingCoordinator)
@@ -4737,8 +4748,7 @@ void WebPage::dispatchWheelEventWithoutScrolling(FrameIdentifier frameID, Ref<We
 
 void WebPage::keyEvent(FrameIdentifier frameID, Ref<WebKeyboardEvent>&& keyboardEventRefMoveIn, CompletionHandler<void(bool)>&& completionHandler)
 {
-    const Ref keyboardEventRef = WTF::move(keyboardEventRefMoveIn);
-    const auto& keyboardEvent = keyboardEventRef.get();
+    const Ref keyboardEvent = WTF::move(keyboardEventRefMoveIn);
     SetForScope userIsInteractingChange { m_userIsInteracting, true };
 
     m_internals->userActivity.impulse();
@@ -6048,8 +6058,11 @@ void WebPage::updateRendering()
 {
     protect(corePage())->updateRendering();
 
+#if PLATFORM(COCOA)
+    findMatchRectsCollector().updateMatchRectsIfNeeded();
+#endif
 #if PLATFORM(MAC)
-    findController().updateMatchRectsIfNeeded();
+    findController().hideFindIndicatorIfStale();
 #endif
 
 #if PLATFORM(IOS_FAMILY)
@@ -6710,6 +6723,23 @@ void WebPage::stageModeSessionDidEnd(std::optional<FrameIdentifier> frameID, std
     if (RefPtr localRoot = localRootFrame(frameID))
         localRoot->eventHandler().stageModeSessionDidEnd(nodeID);
 }
+
+#if ENABLE(SPATIAL_PORTAL)
+void WebPage::setPortalInteractionRegionContexts(PlatformLayerIdentifier modelLayerIdentifier, Vector<std::pair<NodeIdentifier, LayerHostingContextID>>&& contexts)
+{
+    if (contexts.isEmpty())
+        m_portalInteractionRegionContexts.remove(modelLayerIdentifier);
+    else
+        m_portalInteractionRegionContexts.set(modelLayerIdentifier, WTF::move(contexts));
+
+    WebProcess::singleton().modelProcessModelPlayerManager().portalInteractionRegionContextsDidChange(*this, modelLayerIdentifier);
+}
+
+Vector<std::pair<NodeIdentifier, LayerHostingContextID>> WebPage::portalInteractionRegionContexts(PlatformLayerIdentifier modelLayerIdentifier) const
+{
+    return m_portalInteractionRegionContexts.get(modelLayerIdentifier);
+}
+#endif
 #endif
 
 WebUndoStep* WebPage::webUndoStep(WebUndoStepID stepID)
@@ -6908,9 +6938,9 @@ void WebPage::clearAllDecoratedFoundText()
     foundTextRangeController().clearAllDecoratedFoundText();
 }
 
-void WebPage::didBeginTextSearchOperation()
+void WebPage::setTextSearchOperationIsActive(bool textSearchOperationIsActive)
 {
-    foundTextRangeController().didBeginTextSearchOperation();
+    foundTextRangeController().setTextSearchOperationIsActive(textSearchOperationIsActive);
 }
 
 void WebPage::requestRectForFoundTextRange(const WebFoundTextRange& range, CompletionHandler<void(WebCore::FloatRect)>&& completionHandler)
@@ -6948,6 +6978,13 @@ void WebPage::hideFindUI()
 {
     findController().hideFindUI();
 }
+
+#if PLATFORM(IOS_FAMILY)
+void WebPage::hideFindIndicator()
+{
+    findController().hideFindIndicator();
+}
+#endif
 
 void WebPage::updateFindUIAfterFindingAllMatches(bool found, const String& string, OptionSet<FindOptions> options, uint32_t maxMatchCount, bool shouldUpdateFindIndicator)
 {

@@ -539,6 +539,11 @@ void RenderTreeUpdater::updateElementRenderer(Element& element, const Style::Ele
         return;
     CheckedRef renderer = *element.renderer();
 
+    if (elementUpdate.relayout) {
+        updateRendererStyle(renderer, WTF::move(elementUpdateStyle), Style::DifferenceResult::Layout);
+        return;
+    }
+
     if (elementUpdate.recompositeLayer) {
         updateRendererStyle(renderer, WTF::move(elementUpdateStyle), Style::DifferenceResult::RecompositeLayer);
         return;
@@ -1053,6 +1058,9 @@ void RenderTreeUpdater::tearDownRenderersInternal(Element& root, TeardownType te
                 SUPPRESS_UNCHECKED_ARG builder.destroyAndCleanUpAnonymousWrappers(*element->renderer(), root.renderer());
                 element->setRenderer(nullptr);
             }
+
+            // The stored style is only valid while the render tree update reaches the element.
+            element->clearDisplayContentsOrNoneStyle();
 
             if (element->hasCustomStyleResolveCallbacks())
                 element->didDetachRenderers();

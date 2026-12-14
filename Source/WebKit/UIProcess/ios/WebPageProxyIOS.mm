@@ -465,7 +465,7 @@ bool WebPageProxy::requestAutocorrectionContextAndWaitForReply(Seconds timeout)
     if (error == IPC::Error::NoError)
         return true;
 
-    WEBPAGEPROXY_RELEASE_LOG_ERROR(TextInput, "requestAutocorrectionContextAndWaitForReply: %" PUBLIC_LOG_STRING " waiting for process %d, webPageID %llu, frameID %llu, isMainFrame %d, hasFocusedFrame %d, focused element process %llu", IPC::errorAsString(error).characters(), process->processID(), pageID.toUInt64(), frameID ? frameID->toUInt64() : 0, frame && frame->isMainFrame(), !!m_focusedFrame, m_focusedElementProcessID ? m_focusedElementProcessID->toUInt64() : 0);
+    WEBPAGEPROXY_RELEASE_LOG_ERROR(TextInput, "requestAutocorrectionContextAndWaitForReply: %" PUBLIC_LOG_STRING " waiting for process %d, webPageID %llu, frameID %llu, isMainFrame %d, hasFocusedFrame %d, focused element process %llu", IPC::errorAsString(error), process->processID(), pageID.toUInt64(), frameID ? frameID->toUInt64() : 0, frame && frame->isMainFrame(), !!m_focusedFrame, m_focusedElementProcessID ? m_focusedElementProcessID->toUInt64() : 0);
     return false;
 }
 
@@ -2064,6 +2064,13 @@ RefPtr<PortalPresentationManagerProxy> WebPageProxy::portalPresentationManagerPr
 {
     return internals().portalPresentationManagerProxy;
 }
+
+#if ENABLE(SPATIAL_PORTAL)
+void WebPageProxy::setPortalInteractionRegionContexts(WebCore::PlatformLayerIdentifier modelLayerIdentifier, const Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>>& contexts)
+{
+    protect(m_legacyMainFrameProcess)->send(Messages::WebPage::SetPortalInteractionRegionContexts(modelLayerIdentifier, contexts), webPageIDInMainFrameProcess());
+}
+#endif
 #endif
 
 #if ENABLE(CONNECTED_VOLUMETRIC_SCENE)

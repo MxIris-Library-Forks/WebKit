@@ -584,6 +584,32 @@ void main()
         EXPECT_GL_NO_ERROR();
         EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green) << statements;
     }
+
+    // Draws with a fragment shader that runs |statements|, which set the bool ok, and checks that
+    // it outputs green, which it does if ok is true. The uniform one is 1, so that the expressions
+    // that use it are not constant folded.
+    void testIntMinimumStatements(const char *statements)
+    {
+        std::stringstream fs;
+        fs << R"(#version 300 es
+precision highp float;
+precision highp int;
+uniform int one;
+out vec4 color;
+void main()
+{
+    bool ok = true;
+)" << statements
+           << R"(
+    color = ok ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+})";
+        ANGLE_GL_PROGRAM(program, essl3_shaders::vs::Simple(), fs.str().c_str());
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "one"), 1);
+        drawQuad(program, essl3_shaders::PositionAttrib(), 0.5f);
+        EXPECT_GL_NO_ERROR();
+        EXPECT_PIXEL_COLOR_EQ(0, 0, GLColor::green) << statements;
+    }
 };
 
 // Tests that screen-space derivatives are correct along the edge that two triangles of one draw
@@ -27136,6 +27162,87 @@ TEST_P(GLSLTest_ES3, ConstantAmountOutOfRange)
     ok = ok || (r0 + int(r1) + r2.x + int(r3.x)) == 0;)");
 }
 
+// Test the int constant -2147483648 as an operand. It is a 32-bit int, so the operations that use
+// it wrap.
+TEST_P(GLSLTest_ES3, IntMinimumInExpression)
+{
+    testIntMinimumStatements(R"(
+    ok = ok && (int(0x80000000u) - one) == 2147483647;
+    ok = ok && (-2147483648 - one) > 0;
+    ok = ok && ((-2147483647 - 1) << one) == 0;
+    ok = ok && (int(0x80000000u) * (one + 1)) == 0;
+    ok = ok && ((one - 1 + int(0x80000000u)) >> 31) == -1;
+    ok = ok && uint(one - 1 + int(0x80000000u)) == 0x80000000u;)");
+}
+
+// Test the int constant -2147483648 as a function argument.
+TEST_P(GLSLTest_ES3, IntMinimumFunctionArgument)
+{
+    testIntMinimumStatements(R"(
+    ok = ok && max(one, int(0x80000000u)) == 1;
+    ok = ok && min(one, -2147483648) == int(0x80000000u);
+    ok = ok && clamp(int(0x80000000u), one - 1, one) == 0;)");
+}
+
+// Test the int constant -2147483648 as an operand of the ternary operator.
+TEST_P(GLSLTest_ES3, IntMinimumTernary)
+{
+    testIntMinimumStatements(R"(
+    ok = ok && ((one == 1 ? int(0x80000000u) : one) - one) == 2147483647;
+    ok = ok && ((one != 1 ? one : -2147483648) << one) == 0;)");
+}
+
+// Test a const variable with the value -2147483648.
+TEST_P(GLSLTest_ES3, IntMinimumConstVariable)
+{
+    testIntMinimumStatements(R"(
+    const int kMinimum = int(0x80000000u);
+    ok = ok && (kMinimum - one) == 2147483647;
+    ok = ok && max(one, kMinimum) == 1;)");
+}
+
+// Test vectors with the element -2147483648.
+TEST_P(GLSLTest_ES3, IntMinimumVectorElement)
+{
+    testIntMinimumStatements(R"(
+    const ivec2 kMinimumAndOne = ivec2(int(0x80000000u), 1);
+    ok = ok && (kMinimumAndOne.x - one) == 2147483647;
+    ok = ok && max(one, kMinimumAndOne.x) == 1;
+    ok = ok && (kMinimumAndOne[one - 1] - one) == 2147483647;
+    ok = ok && (ivec2(-2147483648, one).x - one) == 2147483647;
+    ok = ok && max(ivec2(one), kMinimumAndOne) == ivec2(1);)");
+}
+
+// Test -2147483648 as a case label.
+TEST_P(GLSLTest_ES3, IntMinimumCaseLabel)
+{
+    testIntMinimumStatements(R"(
+    int r = 0;
+    switch (one - 1 + int(0x80000000u))
+    {
+        case int(0x80000000u):
+            r = 1;
+            break;
+        case 0:
+            r = 2;
+            break;
+        default:
+            r = 3;
+            break;
+    }
+    ok = ok && r == 1;
+    switch (one + 2147483647)
+    {
+        case -2147483648:
+            r = 4;
+            break;
+        default:
+            r = 5;
+            break;
+    }
+    ok = ok && r == 4;)");
+}
+
 // Test that inactive fragment inout variable compiles fine, with inout locations start from
 // non-zero
 TEST_P(GLSLTest_ES31, InactiveFragmentInout)
@@ -31649,6 +31756,65 @@ TEST_P(GLSLBuiltInTest_ES3, ConstructorsWithMixedTypes)
     ok = ok && mat2x4(uone) == mat2x4(1.0) && mat4x3(t) == mat4x3(1.0);
     ok = ok && mat4x2(ivec4(i2, i2), uvec4(u2, u2)) == mat4x2(-1.0, 2.0, -1.0, 2.0, 1.0, 2.0, 1.0, 2.0);
     ok = ok && mat3x2(i2, uvec3(u2, 3u), one) == mat3x2(-1.0, 2.0, 1.0, 2.0, 3.0, 1.0);)");
+}
+
+// Test constants that are infinities and NaNs, in expressions, in constants and in the initializers
+// of variables. ESSL 1.00 doesn't require infinities, so this only tests that the shaders compile
+// and run.
+TEST_P(GLSLBuiltInTest, NonFiniteConstants)
+{
+    testStatements(R"(
+    const float localInf = 1e40;
+    const vec2 localNaN = vec2(0.0 / 0.0, 1.0);
+    float x = 1.0 / 0.0 * one + localInf + localNaN.x + kInf + kNegInf + kNaN + kVec.x + gInf;
+    ok = ok || x == 0.0;)",
+                   R"(
+const float kInf = 1e40;
+const float kNegInf = -1.0 / 0.0;
+const float kNaN = 0.0 / 0.0;
+const vec2 kVec = vec2(1e40, 2.0);
+float gInf = -1e40;
+)");
+}
+
+// Test the values of the literals and the constant expressions that are infinities, which ESSL 3.00
+// requires (GLSL ES 3.00 sections 4.1.4 and 4.5.1), in expressions.
+TEST_P(GLSLBuiltInTest_ES3, InfinityInExpressions)
+{
+    testESSL3Statements(R"(
+    float x = -1.0 / 0.0;
+    ok = ok && x < -3.0e38 * one && 1e40 * one > 3.0e38 && -1e40 * one < -3.0e38;
+    ok = ok && vec2(1e40, 1.0).x * one > 3.0e38;)");
+}
+
+// Test the values of the constants that are infinities, global and local, of which some are indexed
+// dynamically.
+TEST_P(GLSLBuiltInTest_ES3, InfinityConstants)
+{
+    testESSL3Statements(R"(
+    const float localInf = 2e40;
+    const float localValues[2] = float[2](1.0, -1e40);
+    ok = ok && kInf > 3.0e38 * one && kNegInf < -3.0e38 * one && localInf > 3.0e38 * one;
+    ok = ok && localValues[ione] < -3.0e38 && localValues[ione - 1] == 1.0;
+    ok = ok && kValues[ione] > 3.0e38 && kValues[2 * ione] < -3.0e38 && kValues[0] == 1.0;
+    ok = ok && kVec.x > 3.0e38 * one && kVec.y == 2.0 * one;)",
+                        R"(
+const float kInf = 1e40;
+const float kNegInf = -1.0 / 0.0;
+const float kValues[3] = float[3](1.0, 1e40, -1e40);
+const vec2 kVec = vec2(1e40, 2.0);
+)");
+}
+
+// Test the values of the global variables that are initialized with infinities.
+TEST_P(GLSLBuiltInTest_ES3, InfinityGlobalInitializers)
+{
+    testESSL3Statements(R"(
+    ok = ok && gInf > 3.0e38 * one && gValues[ione] < -3.0e38 && gValues[0] == 1.0 * one;)",
+                        R"(
+float gInf = 1e40;
+float gValues[2] = float[2](1.0, -1e40);
+)");
 }
 
 }  // anonymous namespace

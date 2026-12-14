@@ -1436,7 +1436,7 @@ void WebProcessProxy::assumeReadAccessToBaseURL(WebPageProxy& page, const String
     // There's a chance that urlString does not point to a directory.
     // Get url's base URL to add to m_localPathsWithAssumedReadAccess.
     auto baseURL = url.truncatedForUseAsBase();
-    auto path = baseURL.fileSystemPath();
+    String path = baseURL.fileSystemPath();
     WEBPROCESSPROXY_RELEASE_LOG(Sandbox, "assumeReadAccessToBaseURL(%u): path = %" PRIVATE_LOG_STRING, baseURL.isValid() ? WTF::URLHash::hash(baseURL) : 0, path);
     if (path.isNull())
         return completionHandler();
@@ -1488,7 +1488,7 @@ void WebProcessProxy::assumeReadAccessToBaseURLs(WebPageProxy& page, const Vecto
 
         // There's a chance that urlString does not point to a directory.
         // Get url's base URL to add to m_localPathsWithAssumedReadAccess.
-        auto path = url.truncatedForUseAsBase().fileSystemPath();
+        String path = url.truncatedForUseAsBase().fileSystemPath();
         if (path.isNull())
             return completionHandler();
         paths.append(path);
@@ -1577,10 +1577,10 @@ bool WebProcessProxy::checkURLReceivedFromWebProcess(const URL& url, CheckBackFo
             if (!m_pageMap.contains(item->pageID()))
                 continue;
             URL itemURL { item->url() };
-            if (itemURL.protocolIsFile() && itemURL.fileSystemPath() == path)
+            if (itemURL.protocolIsFile() && equal(itemURL.fileSystemPath(), path.impl()))
                 return true;
             URL itemOriginalURL { item->originalURL() };
-            if (itemOriginalURL.protocolIsFile() && itemOriginalURL.fileSystemPath() == path)
+            if (itemOriginalURL.protocolIsFile() && equal(itemOriginalURL.fileSystemPath(), path.impl()))
                 return true;
         }
     }
@@ -1739,7 +1739,7 @@ void WebProcessProxy::gpuProcessDidFinishLaunching()
 
 void WebProcessProxy::gpuProcessExited(ProcessTerminationReason reason)
 {
-    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "gpuProcessExited: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason).characters());
+    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "gpuProcessExited: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason));
     m_gpuProcessConnectionIdentifier = std::nullopt;
     for (Ref page : pages())
         page->gpuProcessExited(reason);
@@ -1771,7 +1771,7 @@ void WebProcessProxy::modelProcessDidFinishLaunching()
 
 void WebProcessProxy::modelProcessExited(ProcessTerminationReason reason)
 {
-    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "modelProcessExited: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason).characters());
+    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "modelProcessExited: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason));
 
     for (Ref page : pages())
         page->modelProcessExited(reason);
@@ -1964,7 +1964,7 @@ void WebProcessProxy::processDidTerminateOrFailedToLaunch(ProcessTerminationReas
 {
     auto pid = lastProcessID();
 
-    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "processDidTerminateOrFailedToLaunch: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason).characters());
+    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "processDidTerminateOrFailedToLaunch: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason));
 
     // Protect ourselves, as the call to shutDown() below may otherwise cause us
     // to be deleted before we can finish our work.
@@ -2197,7 +2197,7 @@ auto WebProcessProxy::visiblePageToken() const -> VisibleWebPageToken
 void WebProcessProxy::addPreviouslyApprovedFileURL(const URL& url)
 {
     ASSERT(url.protocolIsFile());
-    auto fileSystemPath = url.fileSystemPath();
+    String fileSystemPath = url.fileSystemPath();
     if (!fileSystemPath.isEmpty())
         m_previouslyApprovedFilePaths.add(fileSystemPath);
 }
@@ -2217,7 +2217,7 @@ void WebProcessProxy::addPreviouslyApprovedFileURLsFromFrameStateTree(const Fram
 bool WebProcessProxy::wasPreviouslyApprovedFileURL(const URL& url) const
 {
     ASSERT(url.protocolIsFile());
-    auto fileSystemPath = url.fileSystemPath();
+    String fileSystemPath = url.fileSystemPath();
     if (fileSystemPath.isEmpty())
         return false;
     return m_previouslyApprovedFilePaths.contains(fileSystemPath);
@@ -2483,7 +2483,7 @@ void WebProcessProxy::requestTermination(ProcessTerminationReason reason, std::o
         return;
 
     Ref protectedThis { *this };
-    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "requestTermination: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason).characters());
+    WEBPROCESSPROXY_RELEASE_LOG_ERROR(Process, "requestTermination: reason=%" PUBLIC_LOG_STRING, processTerminationReasonToString(reason));
 
     AuxiliaryProcessProxy::terminate(invalidMessageName);
 

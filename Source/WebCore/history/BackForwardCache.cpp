@@ -382,7 +382,7 @@ void BackForwardCache::dump() const
     for (auto& item : borrow(m_cachedPageMap)) {
         if (auto* cachedPage = std::get_if<UniqueRef<CachedPage>>(&item.value)) {
             RefPtr document = (*cachedPage)->document();
-            SAFE_WTFLOGALWAYS("  Page %p, document %p %s", protect((*cachedPage)->page()).ptr(), document.get(), document ? document->url().string() : ""_si);
+            SAFE_WTFLOGALWAYS("  Page %p, document %p %s", protect((*cachedPage)->page()).ptr(), document.get(), document ? protect(document->url().string()) : ""_si);
         }
     }
 }
@@ -720,7 +720,7 @@ CachedPage* BackForwardCache::get(HistoryItem& item, Page* page)
         if (page && &cachedPage->page() != page)
             return nullptr;
         if (cachedPage->hasExpired() || (page && page->isResourceCachingDisabledByDeveloperTools())) {
-            LOG(BackForwardCache, "Not restoring page for %s from back/forward cache because cache entry has expired", item.url().string());
+            LOG(BackForwardCache, "Not restoring page for %s from back/forward cache because cache entry has expired", item.url());
             logBackForwardCacheFailureDiagnosticMessage(page, DiagnosticLoggingKeys::expiredKey());
             shouldRemove = true;
             return nullptr;

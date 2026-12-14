@@ -139,6 +139,11 @@ public:
     FloatRect snappedOuterRect(float deviceScaleFactor) const;
     FloatRect snappedInnerRect(float deviceScaleFactor) const;
 
+    // The bounds of the outer edge. For a border-shape, these can extend beyond the border box.
+    FloatRect outerShapeBounds(float deviceScaleFactor) const;
+    // The bounds of the inner edge, which can also extend beyond the border box.
+    FloatRect innerShapeBounds(float deviceScaleFactor) const;
+
     bool hasNonZeroRadii() const { return m_borderRect.hasNonZeroRadii(); }
 
     NODELETE bool outerShapeIsRectangular() const;
@@ -231,6 +236,9 @@ private:
     // The edges of the border-shape, before any offsetting.
     Path pathForBorderShapeOuterEdge(float deviceScaleFactor) const;
     Path pathForBorderShapeInnerEdge(float deviceScaleFactor) const;
+    // The outer edge of the border-shape, offset outwards by `distance` (inwards if negative).
+    Path pathForBorderShapeOuterEdgeOffsetBy(float distance, float deviceScaleFactor) const;
+    std::optional<Path> offsetBorderShapeAnalytically(float distance, float deviceScaleFactor) const;
     FloatRect borderShapeReferenceRect(const PathOperation&, bool isInnerShape, float deviceScaleFactor) const;
     Path pathForBorderShape(const PathOperation&, bool isInnerShape, float deviceScaleFactor) const;
     // For a single border-shape, the area covered by the stroke. Null if the platform can't compute it.

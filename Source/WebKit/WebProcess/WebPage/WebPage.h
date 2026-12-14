@@ -457,6 +457,7 @@ class CallbackID;
 class ContextMenuContextData;
 class DrawingArea;
 class FindController;
+class FindMatchRectsCollector;
 class FrameState;
 class JavaScriptEvaluationResult;
 class GPUProcessConnection;
@@ -540,6 +541,7 @@ enum class DidCacheOutgoingDocument : bool;
 enum class DragControllerAction : uint8_t;
 enum class FindOptions : uint16_t;
 enum class FindDecorationStyle : uint8_t;
+enum class FindOverlayOwnerType : uint8_t;
 enum class FrameTraversalResult : uint8_t;
 enum class ImageOption : uint8_t;
 enum class InputType : uint8_t;
@@ -640,6 +642,7 @@ using ImageBufferBackendHandle = Variant<
 #endif
 >;
 using ImageOptions = OptionSet<ImageOption>;
+using LayerHostingContextID = uint32_t;
 using PDFPluginIdentifier = ObjectIdentifier<PDFPluginIdentifierType>;
 using SnapshotOptions = OptionSet<SnapshotOption>;
 using StorageNamespaceIdentifier = ObjectIdentifier<StorageNamespaceIdentifierType>;
@@ -649,7 +652,6 @@ using TransactionIdentifier = MonotonicObjectIdentifier<TransactionIDType>;
 using TransactionID = WebCore::ProcessQualified<TransactionIdentifier>;
 using UserContentControllerIdentifier = ObjectIdentifier<UserContentControllerIdentifierType>;
 using VisitedLinkTableIdentifier = ObjectIdentifier<VisitedLinkTableIdentifierType>;
-using WKEventModifiers = uint32_t;
 using WebPageProxyIdentifier = ObjectIdentifier<WebPageProxyIdentifierType>;
 using WebURLSchemeHandlerIdentifier = ObjectIdentifier<WebURLSchemeHandlerIdentifierType>;
 using WebUndoStepID = ObjectIdentifier<WebUndoStepIDType>;
@@ -1148,6 +1150,11 @@ public:
 
     FindController& findController() LIFETIME_BOUND { return m_findController.get(); }
     WebFoundTextRangeController& foundTextRangeController() LIFETIME_BOUND { return m_foundTextRangeController.get(); }
+#if PLATFORM(COCOA)
+    FindMatchRectsCollector& findMatchRectsCollector() LIFETIME_BOUND { return m_findMatchRectsCollector.get(); }
+#endif
+    void setFindMatchRectsAreRequested(FindOverlayOwnerType, bool);
+    void setFindMatchRectsNeedUpdate();
 
 #if ENABLE(GEOLOCATION)
     GeolocationPermissionRequestManager& geolocationPermissionRequestManager() LIFETIME_BOUND { return m_geolocationPermissionRequestManager.get(); }
@@ -1574,6 +1581,10 @@ public:
     void stageModeSessionDidBegin(std::optional<WebCore::FrameIdentifier>, WebCore::NodeIdentifier, const WebCore::TransformationMatrix&);
     void stageModeSessionDidUpdate(std::optional<WebCore::FrameIdentifier>, std::optional<WebCore::NodeIdentifier>, const WebCore::TransformationMatrix&);
     void stageModeSessionDidEnd(std::optional<WebCore::FrameIdentifier>, std::optional<WebCore::NodeIdentifier>);
+#if ENABLE(SPATIAL_PORTAL)
+    void setPortalInteractionRegionContexts(WebCore::PlatformLayerIdentifier, Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>>&&);
+    Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>> portalInteractionRegionContexts(WebCore::PlatformLayerIdentifier) const;
+#endif
 #endif
 
     void beginPrinting(WebCore::FrameIdentifier, const PrintInfo&);
@@ -2734,6 +2745,9 @@ private:
     void selectFindMatch(uint32_t matchIndex);
     void indicateFindMatch(uint32_t matchIndex);
     void hideFindUI();
+#if PLATFORM(IOS_FAMILY)
+    void hideFindIndicator();
+#endif
     void updateFindUIAfterFindingAllMatches(bool found, const String&, OptionSet<FindOptions>, uint32_t maxMatchCount, bool shouldUpdateFindIndicator);
     void countStringMatches(const String&, OptionSet<FindOptions>, uint32_t maxMatchCount, CompletionHandler<void(uint32_t)>&&);
     void replaceMatches(const Vector<uint32_t>& matchIndices, const String& replacementText, bool selectionOnly, CompletionHandler<void(uint64_t)>&&);
@@ -2743,7 +2757,7 @@ private:
     void decorateTextRangeWithStyle(const WebFoundTextRange&, WebKit::FindDecorationStyle);
     void scrollTextRangeToVisible(const WebFoundTextRange&);
     void clearAllDecoratedFoundText();
-    void didBeginTextSearchOperation();
+    void setTextSearchOperationIsActive(bool);
 
     void requestRectForFoundTextRange(const WebFoundTextRange&, CompletionHandler<void(WebCore::FloatRect)>&&);
     void addLayerForFindOverlay(CompletionHandler<void(std::optional<WebCore::PlatformLayerIdentifier>)>&&);
@@ -3186,6 +3200,10 @@ private:
     std::unique_ptr<API::InjectedBundle::PageLoaderClient> m_loaderClient;
     std::unique_ptr<API::InjectedBundle::ResourceLoadClient> m_resourceLoadClient;
     std::unique_ptr<API::InjectedBundle::PageUIClient> m_uiClient;
+
+#if PLATFORM(COCOA)
+    const UniqueRef<FindMatchRectsCollector> m_findMatchRectsCollector;
+#endif
 
     const UniqueRef<FindController> m_findController;
 
@@ -3696,6 +3714,10 @@ private:
     HashMap<WebCore::NodeIdentifier, VolumetricSceneRequest> m_volumetricSceneElements;
 #endif
 
+#if ENABLE(MODEL_PROCESS) && ENABLE(SPATIAL_PORTAL)
+    HashMap<WebCore::PlatformLayerIdentifier, Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>>> m_portalInteractionRegionContexts;
+#endif
+
     mutable RefPtr<Logger> m_logger;
 
     bool m_backgroundTextExtractionEnabled { false };
@@ -3723,6 +3745,8 @@ inline bool WebPage::shouldAvoidComputingPostLayoutDataForEditorState() const { 
 
 #if !PLATFORM(COCOA)
 inline URL WebPage::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const URL& url, const URL&) { return url; }
+inline void WebPage::setFindMatchRectsAreRequested(FindOverlayOwnerType, bool) { }
+inline void WebPage::setFindMatchRectsNeedUpdate() { }
 #endif
 
 } // namespace WebKit

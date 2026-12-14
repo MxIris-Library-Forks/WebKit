@@ -907,10 +907,10 @@ void SpeculativeJIT::silentFillImpl(const SilentRegisterSavePlan& plan)
         loadLinkableConstant(LinkableConstant(*this, plan.node()->constant()->value().asCell()), plan.gpr());
         break;
     case SetTrustedJSConstant:
-        move(valueOfJSConstantAsImm64(plan.node()).asTrustedImm64(), plan.gpr());
+        moveTrustedValue(plan.node()->asJSValue(), plan.gpr(), HaveTagRegisters);
         break;
     case SetJSConstant:
-        move(valueOfJSConstantAsImm64(plan.node()), plan.gpr());
+        moveValue(plan.node()->asJSValue(), plan.gpr(), HaveTagRegisters);
         break;
     case SetDoubleConstant:
         move64ToDouble(Imm64(reinterpretDoubleToInt64(plan.node()->asNumber())), plan.fpr());
@@ -2459,9 +2459,7 @@ void SpeculativeJIT::compileContiguousPutByVal(Node* node)
     if (arrayMode.isOutOfBounds()) {
         addSlowPathGenerator(slowPathCall(
             slowCase, this,
-            node->ecmaMode().isStrict() ?
-                (node->op() == PutByValDirect ? operationPutByValDirectBeyondArrayBoundsStrict : operationPutByValBeyondArrayBoundsStrict) :
-                (node->op() == PutByValDirect ? operationPutByValDirectBeyondArrayBoundsSloppy : operationPutByValBeyondArrayBoundsSloppy),
+            selectPutByValBeyondArrayBoundsOperation(arrayMode.isOutOfBoundsSaneChain(), node->ecmaMode().isStrict(), node->op() == PutByValDirect),
             NoResult, LinkableConstant::globalObject(*this, node), baseReg, propertyReg, valueGPR));
     }
 
@@ -2541,9 +2539,7 @@ void SpeculativeJIT::compileDoublePutByVal(Node* node)
         addSlowPathGenerator(
             slowPathCall(
                 slowCase, this,
-                node->ecmaMode().isStrict() ?
-                    (node->op() == PutByValDirect ? operationPutDoubleByValDirectBeyondArrayBoundsStrict : operationPutDoubleByValBeyondArrayBoundsStrict) :
-                    (node->op() == PutByValDirect ? operationPutDoubleByValDirectBeyondArrayBoundsSloppy : operationPutDoubleByValBeyondArrayBoundsSloppy),
+                selectPutDoubleByValBeyondArrayBoundsOperation(arrayMode.isOutOfBoundsSaneChain(), node->ecmaMode().isStrict(), node->op() == PutByValDirect),
                 NoResult, LinkableConstant::globalObject(*this, node), baseReg, propertyReg, valueReg));
     }
 

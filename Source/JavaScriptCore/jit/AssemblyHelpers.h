@@ -199,14 +199,33 @@ public:
     JumpList hasMegamorphicProperty(VM&, GPRReg baseGPR, GPRReg uidGPR, UniquedStringImpl*, GPRReg resultGPR, GPRReg scratch1GPR, GPRReg scratch2GPR, GPRReg scratch3GPR);
     JumpList loadCacheableIdentifierImpl(GPRReg propertyGPR, GPRReg destGPR, bool propertyIsString, bool propertyIsSymbol, bool canBeRope = true);
 
-    void moveValue(JSValue value, GPRReg valueGPR)
+    void moveValue(JSValue value, GPRReg valueGPR, TagRegistersMode mode = DoNotHaveTagRegisters)
     {
+        if (mode == HaveTagRegisters && tryMoveValueFromNumberTag(value, valueGPR))
+            return;
         move(Imm64(JSValue::encode(value)), valueGPR);
     }
 
-    void moveTrustedValue(JSValue value, GPRReg valueGPR)
+    void moveTrustedValue(JSValue value, GPRReg valueGPR, TagRegistersMode mode = DoNotHaveTagRegisters)
     {
+        if (mode == HaveTagRegisters && tryMoveValueFromNumberTag(value, valueGPR))
+            return;
         move(TrustedImm64(JSValue::encode(value)), valueGPR);
+    }
+
+    bool tryMoveValueFromNumberTag(JSValue value, GPRReg valueGPR)
+    {
+#if CPU(ARM64)
+        // A small boxed int32 takes two instructions to build but is one add from the number tag.
+        if (value.isInt32() && value.asInt32() > 0 && isUInt12(value.asInt32())) {
+            add64(TrustedImm32(value.asInt32()), GPRInfo::numberTagRegister, valueGPR);
+            return true;
+        }
+#else
+        UNUSED_PARAM(value);
+        UNUSED_PARAM(valueGPR);
+#endif
+        return false;
     }
 
     void storeValue(JSValue value, Address address)
@@ -1258,7 +1277,6 @@ public:
     void emitLoadStructure(RegisterID cell, RegisterID dest);
     void emitNonNullDecodeZeroExtendedStructureID(RegisterID source, RegisterID dest);
     void emitLoadPrototype(GPRReg objectGPR, GPRReg resultGPR, JumpList& slowPath);
-    void emitEncodeStructureID(RegisterID source, RegisterID dest);
 
     void emitStoreStructureWithTypeInfo(TrustedImmPtr structure, RegisterID dest, RegisterID)
     {
@@ -1267,9 +1285,11 @@ public:
 
     void emitStoreStructureWithTypeInfo(RegisterID structure, RegisterID dest, RegisterID scratch)
     {
-        // Store the StructureID
-        emitEncodeStructureID(structure, scratch);
-        store32(scratch, MacroAssembler::Address(dest, JSCell::structureIDOffset()));
+        // A StructureID is the low 32 bits of the Structure's address, which is what a 32-bit store writes.
+#if CPU(ADDRESS64)
+        static_assert(StructureID::structureIDMask == UINT32_MAX);
+#endif
+        store32(structure, MacroAssembler::Address(dest, JSCell::structureIDOffset()));
         // Store all the info flags using a single 32-bit wide load and store.
         load32(MacroAssembler::Address(structure, Structure::indexingModeIncludingHistoryOffset()), scratch);
         store32(scratch, MacroAssembler::Address(dest, JSCell::indexingTypeAndMiscOffset()));

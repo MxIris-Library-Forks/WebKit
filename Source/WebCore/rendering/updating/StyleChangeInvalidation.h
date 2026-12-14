@@ -32,6 +32,7 @@
 namespace WebCore {
 
 class RenderElement;
+class RenderText;
 
 namespace Style {
 class ComputedStyle;
@@ -46,7 +47,18 @@ public:
     void invalidateBeforeChange(const Style::ComputedStyle& newStyle);
     void invalidateAfterChange(const Style::ComputedStyle* oldStyle);
 
+    static void invalidateTextAfterChange(RenderText&, Style::Difference, const Style::ComputedStyle* oldStyle);
+
 private:
+    void invalidateCanvasBackground(const Style::ComputedStyle& newStyle);
+    void invalidateLineLayout(const Style::ComputedStyle& newStyle);
+    void invalidateContainingBlockForPositionChange(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
+    void invalidateOutOfFlowDescendants(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
+    void clearClipRects(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
+    void dirtyVisibleContentStatus(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
+    void invalidateEventRegion(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
+    void invalidateEnclosingFragmentedFlowInfo(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle);
+
     void updateRenderer(const Style::ComputedStyle* oldStyle);
     void updateChildren(const Style::ComputedStyle* oldStyle);
     void invalidateDependents(const Style::ComputedStyle* oldStyle);

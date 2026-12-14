@@ -1836,6 +1836,7 @@ html/canvas/CanvasLayerContextSwitcher.cpp
 html/canvas/CanvasPaintEvent.cpp
 html/canvas/CanvasPath.cpp
 html/canvas/CanvasPattern.cpp
+html/canvas/CanvasPrintRecorder.cpp
 html/canvas/CanvasRenderingContext.cpp
 html/canvas/CanvasRenderingContext2D.cpp @header:RenderStyleGetters @cost:8
 html/canvas/CanvasRenderingContext2DBase.cpp @header:RenderStyleGetters @cost:9
@@ -2731,6 +2732,7 @@ platform/graphics/FloatRoundedRect.cpp
 platform/graphics/FloatSegment.cpp
 platform/graphics/FloatSize.cpp
 platform/graphics/Font.cpp
+platform/graphics/FontAccessor.cpp
 platform/graphics/FontBase.cpp
 platform/graphics/FontCache.cpp
 platform/graphics/FontCascade.cpp
@@ -2738,6 +2740,7 @@ platform/graphics/FontCascadeCache.cpp
 platform/graphics/FontCascadeDescription.cpp
 platform/graphics/FontCascadeFonts.cpp
 platform/graphics/FontDescription.cpp
+platform/graphics/FontDescriptionKey.cpp
 platform/graphics/FontFamilySpecificationNull.cpp
 platform/graphics/FontFeatureValues.cpp
 platform/graphics/FontGenericFamilies.cpp
@@ -2840,6 +2843,7 @@ platform/graphics/StringTruncator.cpp
 platform/graphics/SystemFallbackFontCache.cpp
 platform/graphics/SystemFontDatabase.cpp
 platform/graphics/TextRun.cpp
+platform/graphics/TextShapingResult.cpp
 platform/graphics/TextTrackRepresentation.cpp
 platform/graphics/TextTransform.cpp
 platform/graphics/TrackBuffer.cpp
@@ -3038,6 +3042,7 @@ platform/text/QuotedPrintable.cpp
 platform/text/SegmentedString.cpp
 platform/text/TextBoundaries.cpp
 platform/text/TextFlags.cpp
+platform/text/TextRenderingPolicies.cpp
 platform/text/TextSpacing.cpp
 platform/text/UnicodeBidi.cpp
 platform/text/UnicodeHelpers.cpp

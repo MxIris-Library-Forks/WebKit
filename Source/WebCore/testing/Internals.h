@@ -915,7 +915,7 @@ public:
 
     String getImageSourceURL(Element&);
 
-    NODELETE String blobInternalURL(const Blob&);
+    String blobInternalURL(const Blob&);
     void isBlobInternalURLRegistered(const String&, DOMPromiseDeferred<IDLBoolean>&&);
 
 #if ENABLE(VIDEO)
@@ -1052,6 +1052,7 @@ public:
     };
     ExceptionOr<Ref<MockPageOverlay>> installMockPageOverlay(PageOverlayType, const MockPageOverlayOptions&);
     ExceptionOr<String> pageOverlayLayerTreeAsText(unsigned short flags) const;
+    ExceptionOr<unsigned> pageOverlayCount() const;
 
     void setPageMuted(StringView);
     String pageMediaState();
@@ -1818,6 +1819,7 @@ public:
 
 #if ENABLE(MODEL_PROCESS)
     void modelSceneGraphAsText(Element&, const ModelSceneGraphAsTextOptions&, DOMPromiseDeferred<IDLDOMString>&&);
+    void modelLayerTreeAsText(Element&, unsigned, DOMPromiseDeferred<IDLDOMString>&&);
 #endif
 
 #if ENABLE(SPATIAL_PORTAL)

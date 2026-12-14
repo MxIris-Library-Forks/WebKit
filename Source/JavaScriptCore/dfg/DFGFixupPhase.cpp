@@ -247,7 +247,7 @@ private:
                 break;
             }
 
-            if (Node::shouldSpeculateUntypedForArithmetic(node->child1().node(), node->child2().node())) {
+            if (m_graph.binaryArithShouldSpeculateUntyped(node)) {
                 fixEdge<UntypedUse>(child1);
                 fixEdge<UntypedUse>(child2);
                 break;
@@ -658,7 +658,7 @@ private:
             // 
             // In such scenario, we need to emit ValueMul(Untyped, Untyped), so the runtime can throw 
             // an exception whenever it gets excuted.
-            if (Node::shouldSpeculateUntypedForArithmetic(leftChild.node(), rightChild.node())) {
+            if (m_graph.binaryArithShouldSpeculateUntyped(node)) {
                 fixEdge<UntypedUse>(leftChild);
                 fixEdge<UntypedUse>(rightChild);
                 break;
@@ -690,7 +690,7 @@ private:
                 break;
             }
 
-            if (Node::shouldSpeculateUntypedForArithmetic(leftChild.node(), rightChild.node())) {
+            if (m_graph.binaryArithShouldSpeculateUntyped(node)) {
                 fixEdge<UntypedUse>(leftChild);
                 fixEdge<UntypedUse>(rightChild);
                 break;
@@ -774,7 +774,7 @@ private:
                 break;
             }
 
-            if (Node::shouldSpeculateUntypedForArithmetic(node->child1().node(), node->child2().node())) {
+            if (m_graph.binaryArithShouldSpeculateUntyped(node)) {
                 fixEdge<UntypedUse>(node->child1());
                 fixEdge<UntypedUse>(node->child2());
                 break;
@@ -1434,6 +1434,22 @@ private:
             }
 
             blessArrayOperation(child1, child2, m_graph.varArgChild(node, 3));
+
+            if (node->op() != PutByValDirectResolved) {
+                ArrayMode arrayMode = node->arrayMode();
+                switch (arrayMode.type()) {
+                case Array::Int32:
+                case Array::Double:
+                case Array::Contiguous:
+                    if (arrayMode.isEffectfulOutOfBounds()
+                        && arrayMode.isJSArrayWithOriginalStructure()
+                        && watchSaneChain(node))
+                        node->setArrayMode(arrayMode.withSpeculation(Array::OutOfBoundsSaneChain));
+                    break;
+                default:
+                    break;
+                }
+            }
             
             switch (node->arrayMode().modeForPut().type()) {
             case Array::SelectUsingPredictions:

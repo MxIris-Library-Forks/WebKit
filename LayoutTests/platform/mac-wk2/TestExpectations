@@ -54,7 +54,6 @@ pdf [ Pass ]
 tiled-drawing [ Pass ]
 ipc/cocoa [ Pass ]
 ipc/mac [ Pass ]
-ipc/restrictedendpoints/mac [ Pass ]
 fast/page-color-sampling [ Pass ]
 [ Sequoia+ ] webanimations/threaded-animations [ Pass ]
 [ Sequoia+ ] webanimations/threaded-animations/ios [ Skip ]
@@ -141,10 +140,6 @@ imported/w3c/web-platform-tests/dom/events/scrolling/wheel-event-transactions-ta
 imported/w3c/web-platform-tests/dom/events/scrolling/wheel-event-transactions-target-removal.html [ Pass ]
 imported/w3c/web-platform-tests/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-false [ Pass ]
 imported/w3c/web-platform-tests/dom/events/scrolling/wheel-event-transactions-target-resize.html?include=passive-true [ Pass ]
-
-# These tests are checking that WebContent is terminated when performing an invalid IPC operation for WK2.
-# They crash in debug (as expected) so we skip them there. <rdar://problem/117742950>
-[ Debug ] ipc/restrictedendpoints/mac/deny-access-modelElement.html [ Skip ]
 
 # DigitalCredentials is enabled in debug Cocoa builds but not release; this DC-availability
 # test diverges from the DC-off baseline only on debug.
@@ -1232,6 +1227,10 @@ webkit.org/b/332403 [ x86_64 ] compositing/corner-shape-box-shadow-composited.ht
 # VideoEncoder.isConfigSupported() accepts HEVC configurations that then fail to encode on Intel Macs.
 webkit.org/b/334622 [ x86_64 ] http/wpt/webcodecs/videoEncoder-high-bit-depth.html [ Failure ]
 webkit.org/b/334622 [ x86_64 ] media/video-with-alpha-10bit-encode-decode.html [ Failure ]
+
+# Realtime H.264 frames are held by the decoder on Intel Macs.
+webkit.org/b/335802 [ x86_64 ] http/wpt/webcodecs/h264-encoder-realtime-decode-without-delay.https.any.html [ Skip ]
+webkit.org/b/335802 [ x86_64 ] http/wpt/webcodecs/h264-encoder-realtime-decode-without-delay.https.any.worker.html [ Skip ]
 
 webkit.org/b/259464 fast/events/wheel/redispatched-wheel-event.html [ Pass Failure ]
 

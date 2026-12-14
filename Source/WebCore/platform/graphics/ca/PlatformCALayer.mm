@@ -130,7 +130,7 @@ void PlatformCALayer::drawRepaintIndicator(GraphicsContext& graphicsContext, Pla
 
     graphicsContext.setFillColor(platformCALayer->acceleratesDrawing() ? acceleratedContextLabelColor : unacceleratedContextLabelColor);
 
-    graphicsContext.drawText(cascade, textRun, FloatPoint(indicatorBox.x() + horizontalMargin, indicatorBox.y() + fontSize));
+    cascade.drawText(graphicsContext, textRun, FloatPoint(indicatorBox.x() + horizontalMargin, indicatorBox.y() + fontSize));
     graphicsContext.endTransparencyLayer();
 }
 
@@ -255,6 +255,12 @@ void PlatformCALayer::setTonemappingEnabled(bool)
 bool PlatformCALayer::tonemappingEnabled() const
 {
     return false;
+}
+#endif
+
+#if ENABLE(SPATIAL_PORTAL) && ENABLE(INTERACTION_REGIONS_IN_EVENT_REGION)
+void PlatformCALayer::setPortalInteractionLayers(const Vector<PortalInteractionLayer>&, PlatformLayerIdentifier)
+{
 }
 #endif
 

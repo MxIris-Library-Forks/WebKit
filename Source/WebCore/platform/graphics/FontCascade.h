@@ -28,6 +28,8 @@
 #include <WebCore/FontCascadeDescription.h>
 #include <WebCore/FontCascadeEnums.h>
 #include <WebCore/GlyphBuffer.h>
+#include <WebCore/TextRenderingPolicies.h>
+#include <WebCore/TextShapingResult.h>
 #include <optional>
 #include <wtf/TZoneMalloc.h>
 #include <wtf/WeakPtr.h>
@@ -65,21 +67,6 @@ namespace Style {
 class ComputedStyle;
 }
 
-#if USE(CORE_TEXT)
-AffineTransform computeBaseOverallTextMatrix(const std::optional<AffineTransform>& syntheticOblique);
-AffineTransform computeBaseVerticalTextMatrix(const AffineTransform& previousTextMatrix);
-// The text matrix to use when drawing a run of `font`, including the Y-flip, synthetic oblique and, for vertical
-// fonts, the upright rotation.
-AffineTransform computeTextMatrix(const FontBase&);
-#endif
-
-struct TextShapingResult {
-    WTF_MAKE_TZONE_ALLOCATED_INLINE(TextShapingResult);
-public:
-    float width { 0.f };
-    GlyphBuffer glyphBuffer;
-};
-
 enum class ForTextEmphasis : bool { No, Yes };
 
 // FontCascade is a value type that is frequently embedded in other objects (e.g. Style::FontData,
@@ -114,8 +101,8 @@ public:
 
     using CustomFontNotReadyAction = FontCascadeCustomFontNotReadyAction;
     WEBCORE_EXPORT FloatSize drawText(GraphicsContext&, const TextRun&, const FloatPoint&, unsigned from = 0, std::optional<unsigned> to = std::nullopt, CustomFontNotReadyAction = CustomFontNotReadyAction::DoNotPaintIfFontNotReady) const;
-    static void drawGlyphs(GraphicsContext&, const FontBase&, std::span<const GlyphBufferGlyph>, std::span<const GlyphBufferAdvance>, const FloatPoint&, FontSmoothingMode);
     void drawEmphasisMarks(GraphicsContext&, const TextRun&, const AtomString& mark, const FloatPoint&, unsigned from = 0, std::optional<unsigned> to = std::nullopt) const;
+    WEBCORE_EXPORT void drawBidiText(GraphicsContext&, const TextRun&, const FloatPoint&, CustomFontNotReadyAction = CustomFontNotReadyAction::DoNotPaintIfFontNotReady) const;
 
     Vector<FloatSegment> lineSegmentsForIntersectionsWithRect(const TextRun&, const FloatPoint& textOrigin, const FloatRect& lineExtents) const;
 
@@ -159,7 +146,7 @@ public:
     inline bool isPlatformFont() const; // Defined in FontCascadeInlines.h
 
     inline const FontMetrics& metricsOfPrimaryFont() const; // Defined in FontCascadeInlines.h
-    WEBCORE_EXPORT float zeroWidth() const;
+    WEBCORE_EXPORT std::optional<float> zeroWidth() const;
     float tabWidth(const Font&, const TabSize&, float) const;
     bool hasValidAverageCharWidth() const;
     bool fastAverageCharWidthIfAvailable(float &width) const; // returns true on success
@@ -176,9 +163,6 @@ public:
 
     // Sets matchedPrecomposedCharacter when the font was chosen for the precomposed character that the sequence is canonically equivalent to.
     RefPtr<const Font> fontForCombiningCharacterSequence(StringView, std::optional<char32_t>& matchedPrecomposedCharacter) const;
-
-    NODELETE static bool isCJKIdeograph(char32_t);
-    NODELETE static bool isCJKIdeographOrSymbol(char32_t);
 
     // FIXME: This is a layering violation. Platform code should not reference types in the Style namespace.
     NODELETE static bool canUseGlyphDisplayList(const Style::ComputedStyle&);
@@ -198,8 +182,6 @@ public:
 
     bool primaryFontIsSystemFont() const;
 
-    static constexpr float syntheticObliqueAngle() { return 14; }
-
     RefPtr<const DisplayList::DisplayList> displayListForTextRun(GraphicsContext&, const TextRun&, unsigned from = 0, std::optional<unsigned> to = { }, CustomFontNotReadyAction = CustomFontNotReadyAction::DoNotPaintIfFontNotReady) const;
     RefPtr<const DisplayList::DisplayList> displayListForGlyphBuffer(GraphicsContext&, const GlyphBuffer&, CustomFontNotReadyAction) const;
 
@@ -217,7 +199,7 @@ private:
     void adjustSelectionRectForSimpleTextWithFixedPitch(const TextRun&, LayoutRect& selectionRect, unsigned from, unsigned to) const;
     float width(CodePath, const TextRun&, SingleThreadWeakHashSet<const Font>* fallbackFonts = nullptr, GlyphOverflow* = nullptr) const;
     WEBCORE_EXPORT float widthForSimpleTextSlow(StringView text, TextDirection, DirectionalOverride, GlyphGeometryCacheEntry*) const;
-    NODELETE ALWAYS_INLINE bool canHandleRunAsSimpleText(const TextRun&, unsigned from, unsigned to) const;
+    ALWAYS_INLINE bool canHandleRunAsSimpleText(const TextRun&, unsigned from, unsigned to) const;
 
     std::optional<GlyphData> getEmphasisMarkGlyphData(const AtomString&) const;
     const Font* fontForEmphasisMark(const AtomString&) const;
@@ -251,19 +233,7 @@ public:
     bool hasFontSelector() const { return !!m_fontSelector; }
     inline FontSelector* fontSelector() const; // Defined in FontCascadeInlines.h
 
-    inline static bool isInvisibleReplacementObjectCharacter(char32_t); // Defined in FontCascadeInlines.h
-    inline static bool treatAsSpace(char32_t); // Defined in FontCascadeInlines.h
-    inline static bool isCharacterWhoseGlyphsShouldBeDeletedForTextRendering(char32_t); // Defined in FontCascadeInlines.h
-    // FIXME: Callers of treatAsZeroWidthSpace() and treatAsZeroWidthSpaceInComplexScript() should probably be calling isCharacterWhoseGlyphsShouldBeDeletedForTextRendering() instead.
-    inline static bool treatAsZeroWidthSpace(char32_t); // Defined in FontCascadeInlines.h
-    inline static bool treatAsZeroWidthSpaceInComplexScript(char32_t); // Defined in FontCascadeInlines.h
     static bool canReceiveTextEmphasis(char32_t);
-
-    inline static char16_t normalizeSpaces(char16_t); // Defined in FontCascadeInlines.h
-
-    static String normalizeSpaces(std::span<const Latin1Character>);
-    static String normalizeSpaces(std::span<const char16_t>);
-    static String normalizeSpaces(StringView);
 
     bool useBackslashAsYenSymbol() const { return m_useBackslashAsYenSymbol; }
     FontCascadeFonts* fonts() const LIFETIME_BOUND { return m_fonts.get(); }
@@ -275,9 +245,7 @@ public:
     void updateEnableKerning() { m_enableKerning = computeEnableKerning(); }
     void updateRequiresShaping() { m_requiresShaping = computeRequiresShaping(); }
 
-#if PLATFORM(GTK) || PLATFORM(WPE)
-    bool shouldUseComplexTextControllerForSimpleText() const;
-#endif
+    bool primaryFontCanApplyTransforms() const;
 
 private:
 
@@ -314,11 +282,7 @@ private:
             return true;
         case CodePath::Simple:
         case CodePath::SimpleWithGlyphOverflow:
-#if PLATFORM(GTK) || PLATFORM(WPE)
-            return shouldUseComplexTextControllerForSimpleText();
-#else
-            return false;
-#endif
+            return !primaryFontCanApplyTransforms();
         }
         RELEASE_ASSERT_NOT_REACHED();
     }

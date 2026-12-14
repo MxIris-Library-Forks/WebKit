@@ -197,6 +197,7 @@
 #include "Page.h"
 #include "PageInspectorController.h"
 #include "PageOverlay.h"
+#include "PageOverlayController.h"
 #include "PathUtilities.h"
 #include "PhoneNumberPossessionCoordinator.h"
 #include "PictureInPictureSupport.h"
@@ -4799,7 +4800,7 @@ void Internals::removeURLSchemeRegisteredAsBypassingContentSecurityPolicy(const 
 
 void Internals::registerDefaultPortForProtocol(unsigned short port, const String& protocol)
 {
-    registerDefaultPortForProtocolForTesting(port, protocol);
+    registerDefaultPortForProtocolForTesting(port, protocol.impl());
 }
 
 Ref<MallocStatistics> Internals::mallocStatistics() const
@@ -6662,6 +6663,15 @@ ExceptionOr<String> Internals::pageOverlayLayerTreeAsText(unsigned short flags) 
     return MockPageOverlayClient::singleton().layerTreeAsText(protect(*document->page()), protect(frame->rootFrame()), toLayerTreeAsTextOptions(flags));
 }
 
+ExceptionOr<unsigned> Internals::pageOverlayCount() const
+{
+    RefPtr document { contextDocument() };
+    if (!document || !document->page())
+        return Exception { ExceptionCode::InvalidAccessError };
+
+    return document->page()->pageOverlayController().pageOverlays().size();
+}
+
 void Internals::setPageMuted(StringView statesString)
 {
     RefPtr document = contextDocument();
@@ -6818,7 +6828,7 @@ void Internals::asyncCreateFile(const String& path, DOMPromiseDeferred<IDLInterf
     }
 
     if (RefPtr page = document->page()) {
-        auto fileSystemPath = url.fileSystemPath();
+        String fileSystemPath = url.fileSystemPath();
         page->chrome().client().registerBlobPathForTesting(fileSystemPath, [promise = WTF::move(promise), weakDocument = WeakPtr { *document }, url = WTF::move(url)] () mutable {
             RefPtr document = weakDocument;
             if (!document) {
@@ -9844,6 +9854,31 @@ void Internals::modelSceneGraphAsText(Element& element, const ModelSceneGraphAsT
         model->sceneGraphAsTextForTesting(options, WTF::move(completionHandler));
         return;
     }
+
+    completionHandler({ });
+}
+
+void Internals::modelLayerTreeAsText(Element& element, unsigned options, DOMPromiseDeferred<IDLDOMString>&& promise)
+{
+    protect(element.document())->updateStyleIfNeeded();
+
+    auto completionHandler = [promise = WTF::move(promise)](String&& layerTree) mutable {
+        if (layerTree.isNull()) {
+            promise.reject(Exception { ExceptionCode::InvalidStateError, "The element has no loaded model"_s });
+            return;
+        }
+        promise.resolve(WTF::move(layerTree));
+    };
+
+#if ENABLE(SPATIAL_PORTAL)
+    CheckedPtr controller = element.spatialPortalController();
+    if (controller) {
+        controller->layerTreeAsTextForTesting(options, WTF::move(completionHandler));
+        return;
+    }
+#else
+    UNUSED_PARAM(options);
+#endif
 
     completionHandler({ });
 }

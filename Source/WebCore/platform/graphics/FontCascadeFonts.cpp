@@ -139,7 +139,6 @@ void FontCascadeFonts::determinePitch(const FontCascadeDescription& description,
 
 void FontCascadeFonts::determineCanTakeFixedPitchFastContentMeasuring(const FontCascadeDescription& description, FontSelector* fontSelector)
 {
-#if PLATFORM(COCOA)
     // Upright glyphs use their vertical advance, which differs from the space width that fixed pitch measuring uses for every character.
     if (description.orientation() == FontOrientation::Vertical && description.nonCJKGlyphOrientation() == NonCJKGlyphOrientation::Upright) {
         m_canTakeFixedPitchFastContentMeasuring = TriState::False;
@@ -151,11 +150,6 @@ void FontCascadeFonts::determineCanTakeFixedPitchFastContentMeasuring(const Font
         m_canTakeFixedPitchFastContentMeasuring = triState(primaryRanges.fontForFirstRange().canTakeFixedPitchFastContentMeasuring());
     else
         m_canTakeFixedPitchFastContentMeasuring = TriState::False;
-#else
-    UNUSED_PARAM(description);
-    UNUSED_PARAM(fontSelector);
-    m_canTakeFixedPitchFastContentMeasuring = TriState::False;
-#endif
 }
 
 bool FontCascadeFonts::isLoadingCustomFonts() const
@@ -394,7 +388,7 @@ GlyphData FontCascadeFonts::glyphDataForSystemFallback(char32_t character, const
         systemFallbackFont = const_cast<Font*>(&systemFallbackFont->invisibleFont());
     }
 
-    if (systemFallbackFont->platformData().orientation() == FontOrientation::Vertical && !systemFallbackFont->hasVerticalGlyphs() && FontCascade::isCJKIdeographOrSymbol(character))
+    if (systemFallbackFont->platformData().orientation() == FontOrientation::Vertical && !systemFallbackFont->hasVerticalGlyphs() && isCJKIdeographOrSymbol(character))
         variant = FontVariant::BrokenIdeograph;
 
     GlyphData fallbackGlyphData;
@@ -404,7 +398,7 @@ GlyphData FontCascadeFonts::glyphDataForSystemFallback(char32_t character, const
         fallbackGlyphData = protect(systemFallbackFont->variantFont(description, variant))->glyphDataForCharacter(character);
 
     if (fallbackGlyphData.font && fallbackGlyphData.font->platformData().orientation() == FontOrientation::Vertical && !fallbackGlyphData.font->isTextOrientationFallback()) {
-        if (variant == FontVariant::Normal && !FontCascade::isCJKIdeographOrSymbol(character))
+        if (variant == FontVariant::Normal && !isCJKIdeographOrSymbol(character))
             fallbackGlyphData = glyphDataForNonCJKCharacterWithGlyphOrientation(character, description.nonCJKGlyphOrientation(), fallbackGlyphData);
     }
 
@@ -450,14 +444,12 @@ GlyphData FontCascadeFonts::glyphDataForVariant(char32_t character, const FontCa
         if (!data.isValid())
             continue;
 
-#if PLATFORM(COCOA) || USE(SKIA)
         if (fontRanges.isGenericFontFamily()) {
             if (resolvedEmojiPolicy == ResolvedEmojiPolicy::RequireText && data.colorGlyphType == ColorGlyphType::Color)
                 continue;
             if (resolvedEmojiPolicy == ResolvedEmojiPolicy::RequireEmoji && data.colorGlyphType == ColorGlyphType::Outline)
                 continue;
         }
-#endif
 
         if (data.font->isInterstitial()) {
             policy = ExternalResourceDownloadPolicy::Forbid;
@@ -473,7 +465,7 @@ GlyphData FontCascadeFonts::glyphDataForVariant(char32_t character, const FontCa
 
         if (variant == FontVariant::Normal) {
             if (data.font->platformData().orientation() == FontOrientation::Vertical && !data.font->isTextOrientationFallback()) {
-                if (!FontCascade::isCJKIdeographOrSymbol(character))
+                if (!isCJKIdeographOrSymbol(character))
                     return glyphDataForNonCJKCharacterWithGlyphOrientation(character, description.nonCJKGlyphOrientation(), data);
 
                 if (!data.font->hasVerticalGlyphs()) {

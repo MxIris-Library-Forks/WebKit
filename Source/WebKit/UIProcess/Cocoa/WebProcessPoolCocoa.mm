@@ -1872,9 +1872,9 @@ void WebProcessPool::registerUserInstalledFonts(WebProcessProxy& process)
             continue;
         RetainPtr cfFontURL = checked_cf_cast<CFURLRef>(CFDictionaryGetValue(fontDictionary.get(), CFSTR("NSCTFontFileURLAttribute")));
         URL fontURL(cfFontURL.get());
-        if (fontURL.string().startsWith("file:///System/Library/Fonts/"_s))
+        if (startsWith(fontURL.string(), "file:///System/Library/Fonts/"_s))
             continue;
-        if (fontURL.string().startsWith("file:///System/Library/PrivateFrameworks/"_s))
+        if (startsWith(fontURL.string(), "file:///System/Library/PrivateFrameworks/"_s))
             continue;
         RetainPtr fontNameAttribute = checked_cf_cast<CFStringRef>(CFDictionaryGetValue(fontDictionary.get(), CFSTR("NSFontNameAttribute")));
         RetainPtr fontFamilyNameAttribute = checked_cf_cast<CFStringRef>(CFDictionaryGetValue(fontDictionary.get(), CFSTR("NSFontFamilyAttribute")));
@@ -1978,7 +1978,7 @@ void WebProcessPool::registerAssetFonts(WebProcessProxy& process)
                 protectedThis->m_assetFontURLs = Vector<URL> { };
                 for (auto& fontName : borrow(assetFonts)) {
                     URL fontURL = fontURLFromName(fontName);
-                    RELEASE_LOG(Process, "Registering font name %s with url %s", fontName.characters(), fontURL.string());
+                    RELEASE_LOG(Process, "Registering font name %s with url %s", fontName, fontURL);
                     protectedThis->m_assetFontURLs->append(WTF::move(fontURL));
                 }
             }

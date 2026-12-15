@@ -1564,6 +1564,13 @@ void WebPage::broadcastFrameGeometryUpdatesIfNeeded()
         send(Messages::WebPageProxy::HandleFrameGeometryUpdates(updates));
 }
 
+void WebPage::scrollAndCallAfterRemoteParentScrolls(NOESCAPE const Function<void()>& scroll, CompletionHandler<void()>&& completionHandler)
+{
+    Ref callbackAggregator { CallbackAggregator::create(WTF::move(completionHandler)) };
+    SetForScope scope { m_remoteParentScrollCallbackAggregator, callbackAggregator.copyRef() };
+    scroll();
+}
+
 void WebPage::setFixedContainerEdgeSamplingSides(FrameIdentifier frameID, RectEdges<bool> sides)
 {
     RefPtr webFrame = WebProcess::singleton().webFrame(frameID);
@@ -1685,8 +1692,8 @@ void WebPage::updateChildFrameVisibleRectsFromParentRemoteFrame(WebCore::RemoteF
 
             // FIXME: if this frame has a remote descendant, then we have to propagate this frame's
             // windowClipRect to it via broadcastFrameGeometryUpdatesIfNeeded(), and that currently only
-            // happens in updateRendering. We should see if we can figure out a more efficient way
-            // of doing this.
+            // happens in updateRendering and before a reply to ScrollRectToVisibleContinuingFromFrameAndNotifyWhenScrolled.
+            // We should see if we can figure out a more efficient way of doing this.
             if (!needsRenderingUpdate && localChild->tree().hasRemoteFrameDescendant())
                 needsRenderingUpdate = true;
         }
@@ -3004,7 +3011,7 @@ void WebPage::loadData(LoadParameters&& loadParameters)
     if (loadParameters.baseURLString.isEmpty())
         baseURL = aboutBlankURL();
     else {
-        baseURL = URL { WTF::move(loadParameters.baseURLString) };
+        baseURL = URL { WTF::move(loadParameters.baseURLString).releaseImpl() };
         if (baseURL.isValid() && !baseURL.protocolIsInHTTPFamily())
             LegacySchemeRegistry::registerURLSchemeAsHandledBySchemeHandler(baseURL.protocol().toString());
     }
@@ -3024,9 +3031,9 @@ void WebPage::loadAlternateHTML(LoadParameters&& loadParameters)
 {
     platformDidReceiveLoadParameters(loadParameters);
 
-    URL baseURL = loadParameters.baseURLString.isEmpty() ? aboutBlankURL() : URL { WTF::move(loadParameters.baseURLString) };
-    URL unreachableURL = loadParameters.unreachableURLString.isEmpty() ? URL() : URL { WTF::move(loadParameters.unreachableURLString) };
-    URL provisionalLoadErrorURL = loadParameters.provisionalLoadErrorURLString.isEmpty() ? URL() : URL { WTF::move(loadParameters.provisionalLoadErrorURLString) };
+    URL baseURL = loadParameters.baseURLString.isEmpty() ? aboutBlankURL() : URL { WTF::move(loadParameters.baseURLString).releaseImpl() };
+    URL unreachableURL = loadParameters.unreachableURLString.isEmpty() ? URL() : URL { WTF::move(loadParameters.unreachableURLString).releaseImpl() };
+    URL provisionalLoadErrorURL = loadParameters.provisionalLoadErrorURLString.isEmpty() ? URL() : URL { WTF::move(loadParameters.provisionalLoadErrorURLString).releaseImpl() };
     RefPtr sharedBuffer = loadParameters.data;
     if (!sharedBuffer) {
         ASSERT_NOT_REACHED();
@@ -5765,7 +5772,7 @@ void WebPage::getResourceDataFromFrame(FrameIdentifier frameID, const String& re
 {
     RefPtr<FragmentedSharedBuffer> buffer;
     if (RefPtr frame = WebProcess::singleton().webFrame(frameID)) {
-        URL resourceURL { resourceURLString };
+        URL resourceURL { resourceURLString.impl() };
         buffer = resourceDataForFrame(protect(frame->coreLocalFrame()).get(), resourceURL);
     }
 
@@ -6455,12 +6462,12 @@ void WebPage::sendReportToEndpoints(FrameIdentifier frameID, URL&& baseURL, cons
         if (RefPtr docLoader = localFrame->loader().provisionalDocumentLoader()) {
             auto referrer = docLoader->request().httpReferrer();
             if (!referrer.isEmpty())
-                localFrame->loader().setOutgoingReferrer(URL { referrer });
+                localFrame->loader().setOutgoingReferrer(URL { referrer.impl() });
         }
     }
 
     for (auto& url : borrow(endpointURIs))
-        PingLoader::sendViolationReport(*localFrame, URL { baseURL, url }, Ref { *report }, reportType);
+        PingLoader::sendViolationReport(*localFrame, URL { baseURL, url.impl() }, Ref { *report }, reportType);
 
     RefPtr document = localFrame->document();
     if (!document)
@@ -6468,7 +6475,7 @@ void WebPage::sendReportToEndpoints(FrameIdentifier frameID, URL&& baseURL, cons
 
     for (auto& token : borrow(endpointTokens)) {
         if (auto url = document->endpointURIForToken(token); !url.isEmpty())
-            PingLoader::sendViolationReport(*localFrame, URL { baseURL, url }, Ref { *report }, reportType);
+            PingLoader::sendViolationReport(*localFrame, URL { baseURL, url.impl() }, Ref { *report }, reportType);
     }
 }
 
@@ -7062,9 +7069,9 @@ void WebPage::extendSandboxForFilesFromOpenPanel(Vector<SandboxExtension::Handle
 #endif
 
 #if ENABLE(GEOLOCATION)
-void WebPage::didReceiveGeolocationPermissionDecision(GeolocationIdentifier geolocationID, const String& authorizationToken)
+void WebPage::didReceiveGeolocationPermissionDecision(GeolocationIdentifier geolocationID, const String& authorizationToken, WebCore::AccuracyMode grantedAccuracyMode)
 {
-    m_geolocationPermissionRequestManager->didReceiveGeolocationPermissionDecision(geolocationID, authorizationToken);
+    m_geolocationPermissionRequestManager->didReceiveGeolocationPermissionDecision(geolocationID, authorizationToken, grantedAccuracyMode);
 }
 #endif
 
@@ -11794,6 +11801,12 @@ void WebPage::contentsToMainFrameViewRect(FrameIdentifier frameID, FloatRect rec
         return;
     }
     completionHandler(view->contentsToMainFrameView(rect));
+}
+
+RefPtr<InjectedBundleScriptWorld> WebPage::scriptWorldForContentWorld(const ContentWorldData& worldData)
+{
+    m_userContentController->addContentWorldIfNecessary(worldData);
+    return m_userContentController->worldForIdentifier(worldData.identifier);
 }
 
 void WebPage::hitTestAtPoint(WebCore::FrameIdentifier frameID, WebCore::FloatPoint point, const ContentWorldData& worldData, CompletionHandler<void(NodeHitTestResult)>&& completionHandler)

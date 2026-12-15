@@ -32,7 +32,10 @@ namespace WebCore {
 class Element;
 class HTMLImageElement;
 class RenderElement;
+class HTMLSelectElement;
 class RenderImage;
+class RenderListBox;
+class RenderMenuList;
 class RenderMathMLFraction;
 class RenderMathMLMenclose;
 class RenderMathMLPadded;
@@ -54,9 +57,16 @@ public:
     static std::optional<ImageMapFocusRing> imageMapFocusRing(const HTMLImageElement&, const ImageMap*);
     // An element, usually earlier in the tree, whose renderer state is built from the style of the given element.
     static RefPtr<Element> elementWithRendererStateDependingOnStyle(const Element&);
+#if ASSERT_ENABLED
+    // Whether the list box state matches the <select>, unless an update is pending.
+    static bool listBoxSelectStateIsCurrent(const RenderListBox&);
+    static bool menuListSelectStateIsCurrent(const RenderMenuList&);
+#endif
 
 private:
     static void updateTextArea(const Element&, RenderTextControlMultiLine&);
+    static void updateListBox(const Element&, RenderListBox&);
+    static void updateMenuList(const Element&, RenderMenuList&);
 #if ENABLE(MATHML)
     static void updateMathMLSpace(const Element&, RenderMathMLSpace&);
     static void updateMathMLPadded(const Element&, RenderMathMLPadded&);

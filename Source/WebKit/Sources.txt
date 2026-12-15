@@ -222,7 +222,6 @@ NetworkProcess/webtransport/NetworkTransportStream.cpp
 Platform/IPC/DaemonCoders.cpp
 Platform/IPC/FormDataReference.cpp
 
-Shared/ActivityAssertion.cpp
 Shared/AuxiliaryProcess.cpp
 Shared/BlobDataFileReferenceWithSandboxExtension.cpp
 Shared/CacheModel.cpp
@@ -315,8 +314,6 @@ Shared/API/c/WKURLRequest.cpp
 Shared/API/c/WKURLResponse.cpp
 Shared/API/c/WKUserContentURLPattern.cpp
 
-Shared/Databases/IndexedDB/IDBUtilities.cpp
-
 Shared/Extensions/WebExtensionFrameIdentifier.cpp
 Shared/Extensions/WebExtensionSQLiteDatabase.cpp
 Shared/Extensions/WebExtensionSQLiteStatement.cpp
@@ -387,7 +384,6 @@ UIProcess/TextCheckerCompletion.cpp
 UIProcess/TextExtractionAssertionScope.cpp
 UIProcess/TextExtractionCache.cpp
 UIProcess/UIProcessLogInitialization.cpp
-UIProcess/UserMediaPermissionCheckProxy.cpp
 UIProcess/UserMediaPermissionRequestManagerProxy.cpp @cost:5
 UIProcess/UserMediaPermissionRequestProxy.cpp
 UIProcess/UserMediaProcessManager.cpp
@@ -507,7 +503,6 @@ UIProcess/API/C/WKOpenPanelResultListener.cpp
 UIProcess/API/C/WKQueryPermissionResultCallback.cpp
 UIProcess/API/C/WKPage.cpp
 UIProcess/API/C/WKPageConfigurationRef.cpp
-UIProcess/API/C/WKPageGroup.cpp
 UIProcess/API/C/WKPreferences.cpp
 UIProcess/API/C/WKProtectionSpace.cpp
 UIProcess/API/C/WKResourceCacheManager.cpp
@@ -694,8 +689,6 @@ WebProcess/InjectedBundle/InjectedBundlePageUIClient.cpp
 WebProcess/InjectedBundle/InjectedBundleScriptWorld.cpp
 
 WebProcess/InjectedBundle/API/c/WKBundle.cpp
-WebProcess/InjectedBundle/API/c/WKBundleBackForwardList.cpp
-WebProcess/InjectedBundle/API/c/WKBundleBackForwardListItem.cpp
 WebProcess/InjectedBundle/API/c/WKBundleDOMWindowExtension.cpp
 WebProcess/InjectedBundle/API/c/WKBundleFrame.cpp @cost:3
 WebProcess/InjectedBundle/API/c/WKBundleHitTestResult.cpp
@@ -918,7 +911,6 @@ WebProcess/WebPage/WebBackForwardListProxy.cpp
 WebProcess/WebPage/WebContextMenu.cpp
 WebProcess/WebPage/WebCookieCache.cpp
 WebProcess/WebPage/WebCookieJar.cpp
-WebProcess/WebPage/WebDisplayRefreshMonitor.cpp
 WebProcess/WebPage/WebFoundTextRangeController.cpp @cost:3
 WebProcess/WebPage/WebFrame.cpp @cost:6
 WebProcess/WebPage/WebHistoryItemClient.cpp

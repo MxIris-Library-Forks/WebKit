@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include <unicode/uchar.h>
 #include <wtf/Forward.h>
 #include <wtf/text/CharacterProperties.h>
 #include <wtf/unicode/CharacterNames.h>
@@ -42,6 +43,15 @@ inline bool isInvisibleReplacementObjectCharacter(char32_t character)
 #if PLATFORM(COCOA)
     // We make an exception for Books because some already available books when converted to EPUBS might contain object replacement character that should not be visible to the user.
     return WTF::CocoaApplication::isAppleBooks();
+#else
+    return false;
+#endif
+}
+
+constexpr bool skipsDefaultIgnorableCharacters()
+{
+#if USE(FREETYPE)
+    return true;
 #else
     return false;
 #endif
@@ -94,6 +104,16 @@ inline char16_t normalizeSpaces(char16_t character)
         return zeroWidthSpace;
 
     return character;
+}
+
+inline char32_t mirrorCharacterIfNeeded(char32_t character)
+{
+#if HAVE(CORE_TEXT_BIDI_MIRRORING)
+    // CTFontShapeGlyphs applies Bidi_Mirroring_Glyph automatically when shaping with kCTFontShapeRightToLeft.
+    return character;
+#else
+    return u_charMirror(character);
+#endif
 }
 
 String normalizeSpaces(std::span<const Latin1Character>);

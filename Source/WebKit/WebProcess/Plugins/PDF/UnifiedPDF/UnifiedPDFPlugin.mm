@@ -167,9 +167,11 @@
 #import <UIKit/UIColor.h>
 #endif
 
+#if ENABLE(PDF_HUD)
 // FIXME: We should rationalize these with the values in ViewGestureController.
 // For now, we'll leave them differing as they do in PDFPlugin.
 static constexpr double zoomIncrement = 1.18920;
+#endif
 
 namespace WebKit {
 using namespace WebCore;
@@ -4687,7 +4689,7 @@ void UnifiedPDFPlugin::setDisplayModeAndUpdateLayout(PDFPluginDisplayMode mode)
     if (anchoringInfo)
         presentationController->restorePDFPosition(*anchoringInfo);
 
-    bool wantsWheelEvents = presentationController->wantsWheelEvents();
+    bool wantsWheelEvents = protect(m_presentationController)->wantsWheelEvents();
     if (didWantWheelEvents != wantsWheelEvents)
         wantsWheelEventsChanged();
 }

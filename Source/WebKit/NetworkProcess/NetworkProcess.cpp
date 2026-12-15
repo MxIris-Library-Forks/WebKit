@@ -76,7 +76,6 @@
 #include "WebsiteDataStoreParameters.h"
 #include "WebsiteDataType.h"
 #include <WebCore/ClientOrigin.h>
-#include <WebCore/CommonAtomStrings.h>
 #include <WebCore/ContentFilterUnblockHandler.h>
 #include <WebCore/CookieJar.h>
 #include <WebCore/CrossOriginPreflightResultCache.h>
@@ -467,7 +466,6 @@ void NetworkProcess::initializeNetworkProcess(NetworkProcessCreationParameters&&
     platformInitializeNetworkProcess(parameters);
 
     WTF::Thread::setCurrentThreadIsUserInitiated();
-    WebCore::initializeCommonAtomStrings();
 
     m_suppressMemoryPressureHandler = parameters.shouldSuppressMemoryPressureHandler;
     if (!m_suppressMemoryPressureHandler) {
@@ -796,8 +794,8 @@ void NetworkProcess::removeAuthorizedDownload(DownloadID downloadID)
 #if PLATFORM(COCOA)
 static void addPathsBlockedForSandboxExtensions(const WebsiteDataStoreParameters& parameters)
 {
-    String cacheDirectory = FileSystem::parentPath(parameters.networkSessionParameters.networkCacheDirectory);
-    String websiteDataDirectory = FileSystem::parentPath(parameters.networkSessionParameters.indexedDBDirectory);
+    String cacheDirectory = FileSystem::parentPath(parameters.networkSessionParameters.networkCacheDirectory.impl());
+    String websiteDataDirectory = FileSystem::parentPath(parameters.networkSessionParameters.indexedDBDirectory.impl());
 #if PLATFORM(MAC)
     std::optional<String> optionalHomeDirectory = FileSystem::homeDirectory();
     RELEASE_ASSERT(optionalHomeDirectory);
@@ -2179,7 +2177,7 @@ void NetworkProcess::fetchWebsiteData(PAL::SessionID sessionID, OptionSet<Websit
         session->privateClickMeasurement().fetchRegistrableDomains([callbackAggregator](auto&& domains) mutable {
             for (auto& domain : borrow(domains)) {
                 WebsiteData::Entry entry {
-                    WebCore::SecurityOriginData::fromURL(URL { makeString("https://"_s, domain.string()) }),
+                    WebCore::SecurityOriginData::fromURL(URL { makeString("https://"_s, domain.string()).releaseImpl() }),
                     WebsiteDataType::PrivateClickMeasurements,
                     0
                 };
@@ -2337,13 +2335,13 @@ static void deleteCacheRecordsForOrigin(NetworkCache::Cache& cache, const Client
     // registered again.
     auto deletionTime = WallTime::now();
     for (auto& key : cache.compressionDictionaryKeys(cachePartition)) {
-        if (matches(URL { key.identifier() }))
+        if (matches(URL { key.identifier().impl() }))
             cacheKeysToDelete.append(key);
     }
     // Likewise, a resource stored moments ago may still be waiting to be written.
     if (recordsToDelete == CacheRecordsToDelete::AllTypes) {
         for (auto& key : cache.pendingKeys({ NetworkCache::RecordType::Resource }, cachePartition)) {
-            if (matches(URL { key.identifier() }))
+            if (matches(URL { key.identifier().impl() }))
                 cacheKeysToDelete.append(key);
         }
     }
@@ -2969,6 +2967,16 @@ void NetworkProcess::loadersAwaitingWebProcessTransferCountForTesting(PAL::Sessi
         return completionHandler(0);
 
     completionHandler(session->loadersAwaitingWebProcessTransferCount());
+}
+
+void NetworkProcess::webProcessConnectionCountForTesting(PAL::SessionID sessionID, CompletionHandler<void(uint64_t)>&& completionHandler) const
+{
+    uint64_t count = 0;
+    for (auto& connection : m_webProcessConnections.values()) {
+        if (connection->sessionID() == sessionID)
+            ++count;
+    }
+    completionHandler(count);
 }
 
 void NetworkProcess::isStorageSuspendedForTesting(PAL::SessionID sessionID, CompletionHandler<void(bool)>&& completionHandler)

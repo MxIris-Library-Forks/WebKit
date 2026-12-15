@@ -2539,7 +2539,7 @@ bool RenderBlock::hasDefiniteLogicalHeightForPercentageResolutionFromStyle() con
     if (is<RenderView>(*this) || stretchesToViewport())
         return true;
 
-    if (isOutOfFlowPositioned() && !style().logicalTop().isAuto() && !style().logicalBottom().isAuto())
+    if (isOutOfFlowPositioned() && style().insetsConstrainLogicalHeight())
         return true;
 
     // An out-of-flow box always gets computed used dimensions, even when an ancestor's style height is
@@ -2978,8 +2978,9 @@ String RenderBlock::updateSecurityDiscCharacters(const Style::ComputedStyle& sty
         return WTF::move(string);
     // This PUA character in the system font is used to render password field dots on Cocoa platforms.
     constexpr char16_t textSecurityDiscPUACodePoint = 0xF79A;
-    Ref font = style.fontCascade().primaryFont();
-    if (!(font->platformData().isSystemFont() && font->glyphForCharacter(textSecurityDiscPUACodePoint)))
+    GlyphData glyphData = style.fontCascade().glyphDataForCharacter(textSecurityDiscPUACodePoint, false);
+    RefPtr font = glyphData.font;
+    if (!glyphData.glyph || !font || !font->platformData().isSystemFont())
         return WTF::move(string);
 
     // See RenderText::setRenderedText()

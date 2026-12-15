@@ -85,7 +85,7 @@ void Download::resume(std::span<const uint8_t> resumeData, const String& path, S
 #if HAVE(MODERN_DOWNLOADPROGRESS)
     if (RetainPtr<NSData> placeholderURLBookmark = [dictionary objectForKey:@"ResumePlaceholderURLBookmarkData"]) {
         RetainPtr nsActivityAccessToken = toNSData(activityAccessToken);
-        RetainPtr pathString = WTF::FileSystemImpl::fileSystemRepresentation(path).createNSString();
+        RetainPtr pathString = WTF::FileSystemImpl::fileSystemRepresentation(path.impl()).createNSString();
         RetainPtr destinationURL = adoptNS([[NSURL alloc] initFileURLWithPath:pathString.get() isDirectory:NO]);
 
         BOOL bookmarkDataIsStale = NO;
@@ -156,7 +156,7 @@ auto Download::resumeInfoFromResumeData(std::span<const uint8_t> resumeData) -> 
     return {
         OptionSet<WebCore::AdvancedPrivacyProtections>::fromRaw([protections unsignedShortValue]),
         static_cast<bool>([dynamic_objc_cast<NSNumber>([dictionary objectForKey:wasPrivateRelayedResumeKey]) boolValue]),
-        URL { String { urlString.get() } }
+        URL { String { urlString.get() }.releaseImpl() }
     };
 }
 

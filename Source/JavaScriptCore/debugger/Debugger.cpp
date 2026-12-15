@@ -35,6 +35,7 @@
 #include "SourceOrigin.h"
 #include "SourceProvider.h"
 #include "VMEntryScopeInlines.h"
+#include "VMInlines.h"
 #include "VMTrapsInlines.h"
 #include "WasmModuleInformation.h"
 #include <atomic>
@@ -148,6 +149,7 @@ Debugger::Debugger(VM& vm)
     : m_vm(vm)
     , m_blackboxBreakpointEvaluations(false)
     , m_pauseAtNextOpportunity(false)
+    , m_pauseAtNextOpportunityIsStep(false)
     , m_pastFirstExpressionInStatement(false)
     , m_isPaused(false)
     , m_breakpointsActivated(false)
@@ -445,7 +447,7 @@ void Debugger::sourceParsed(JSGlobalObject* globalObject, JSWebAssemblyModule* m
     if (url.isEmpty()) {
         static std::atomic<uint64_t> nextWasmURLIdentifier { 0 };
         auto identifier = ++nextWasmURLIdentifier;
-        URL resolvedURL(baseURL, makeString(identifier, ".wasm"_s));
+        URL resolvedURL(baseURL, makeString(identifier, ".wasm"_s).releaseImpl());
         if (resolvedURL.isValid())
             url = resolvedURL.string();
         else
@@ -893,6 +895,7 @@ void Debugger::setBreakpointsActivated(bool activated)
 void Debugger::schedulePauseAtNextOpportunity()
 {
     m_pauseAtNextOpportunity = true;
+    m_isDeferredPauseRequested = true;
 
     setSteppingMode(SteppingModeEnabled);
 }
@@ -900,6 +903,7 @@ void Debugger::schedulePauseAtNextOpportunity()
 void Debugger::cancelPauseAtNextOpportunity()
 {
     m_pauseAtNextOpportunity = false;
+    m_pauseAtNextOpportunityIsStep = false;
 }
 
 bool Debugger::schedulePauseForSpecialBreakpoint(Breakpoint& breakpoint)
@@ -950,8 +954,11 @@ void Debugger::continueProgram()
     resetEventualPauseState();
     m_deferredBreakpoints.clear();
 
-    if (!m_isPaused)
+    if (!m_isPaused) {
+        // A step that ends with the VM going idle is abandoned for the Debuggers it armed too.
+        endStepsOfOtherDebuggers();
         return;
+    }
 
     m_doneProcessingDebuggerEvents = true;
 }
@@ -972,8 +979,18 @@ void Debugger::stepIntoStatement()
     if (!m_isPaused)
         return;
 
+    if (!m_pauseAtNextOpportunity)
+        m_pauseAtNextOpportunityIsStep = true;
     m_pauseAtNextOpportunity = true;
     setSteppingMode(SteppingModeEnabled);
+
+    if (sharesSteppingWithOtherDebuggers()) {
+        m_vm.forEachDebugger([&](Debugger& debugger) {
+            if (&debugger != this && debugger.sharesSteppingWithOtherDebuggers())
+                debugger.followStepInto();
+        });
+    }
+
     m_doneProcessingDebuggerEvents = true;
 }
 
@@ -993,9 +1010,12 @@ void Debugger::stepOutOfFunction()
         return;
 
     EntryFrame* topEntryFrame = m_vm.topEntryFrame;
-    m_pauseOnCallFrame = m_currentCallFrame ? m_currentCallFrame->callerFrame(topEntryFrame) : nullptr;
-    m_pauseOnStepOut = true;
-    setSteppingMode(SteppingModeEnabled);
+    CallFrame* callerFrame = m_currentCallFrame ? m_currentCallFrame->callerFrame(topEntryFrame) : nullptr;
+    if (!handOffStepOut(callerFrame, true)) {
+        m_pauseOnCallFrame = callerFrame;
+        m_pauseOnStepOut = true;
+        setSteppingMode(SteppingModeEnabled);
+    }
     m_doneProcessingDebuggerEvents = true;
 }
 
@@ -1004,6 +1024,77 @@ static inline JSGlobalObject* lexicalGlobalObjectForCallFrame(VM& vm, CallFrame*
     if (!callFrame)
         return nullptr;
     return callFrame->lexicalGlobalObject(vm);
+}
+
+Debugger* Debugger::debuggerSharingSteppingWithCodeOf(CallFrame* callFrame) const
+{
+    if (!callFrame || !sharesSteppingWithOtherDebuggers())
+        return nullptr;
+
+    JSGlobalObject* globalObject = lexicalGlobalObjectForCallFrame(m_vm, callFrame);
+    Debugger* debugger = globalObject ? globalObject->debugger() : nullptr;
+    if (!debugger || debugger == this || !debugger->sharesSteppingWithOtherDebuggers())
+        return nullptr;
+    return debugger;
+}
+
+bool Debugger::handOffStepOut(CallFrame* callerFrame, bool pauseAtNextExpression)
+{
+    Debugger* debugger = debuggerSharingSteppingWithCodeOf(callerFrame);
+    if (!debugger)
+        return false;
+
+    debugger->followStepOut(callerFrame, pauseAtNextExpression);
+    return true;
+}
+
+void Debugger::followStepInto()
+{
+    // A debugger that already waits for the next statement keeps its own reason for it, so that the end of this step does not cancel it.
+    if (m_globalObjects.isEmpty() || m_pauseAtNextOpportunity)
+        return;
+
+    m_pauseAtNextOpportunity = true;
+    m_pauseAtNextOpportunityIsStep = true;
+    setSteppingMode(SteppingModeEnabled);
+}
+
+void Debugger::followStepOut(CallFrame* callerFrame, bool pauseAtNextExpression)
+{
+    m_pauseOnCallFrame = callerFrame;
+    m_pauseOnStepOut = pauseAtNextExpression;
+    setSteppingMode(SteppingModeEnabled);
+}
+
+void Debugger::stepEndedInAnotherDebugger()
+{
+    ASSERT(!m_isPaused);
+
+    if (m_pauseAtNextOpportunityIsStep)
+        m_pauseAtNextOpportunity = false;
+    m_pauseAtNextOpportunityIsStep = false;
+    resetEventualPauseState();
+
+    if (!m_pauseAtNextOpportunity && !m_specialBreakpoint) {
+        setSteppingMode(SteppingModeDisabled);
+        m_currentCallFrame = nullptr;
+    }
+
+    dispatchFunctionToObservers([&](Observer& observer) {
+        observer.didStepEndInAnotherDebugger();
+    });
+}
+
+void Debugger::endStepsOfOtherDebuggers()
+{
+    if (!sharesSteppingWithOtherDebuggers())
+        return;
+
+    // A Debugger that is evaluating a breakpoint condition is paused for the time being, and has no step to end.
+    m_vm.forEachDebugger([&](Debugger& debugger) {
+        if (&debugger != this && debugger.sharesSteppingWithOtherDebuggers() && !debugger.isPaused())
+            debugger.stepEndedInAnotherDebugger();
+    });
 }
 
 void Debugger::updateCallFrame(JSGlobalObject* globalObject, CallFrame* callFrame, CallFrameUpdateAction action)
@@ -1081,12 +1172,13 @@ void Debugger::pauseIfNeeded(JSGlobalObject* globalObject)
         return;
 
     bool afterBlackboxedScript = m_afterBlackboxedScript;
+    bool deferredPauseIsRequested = m_isDeferredPauseRequested;
     bool hadPauseAtNextOpportunity = m_pauseAtNextOpportunity;
     bool pauseNow = false;
     bool didPauseForStep = false;
     if (m_pauseAtNextOpportunity) {
         pauseNow = true;
-        didPauseForStep = !afterBlackboxedScript;
+        didPauseForStep = !afterBlackboxedScript || deferredPauseIsRequested || m_pauseOnCallFrame == m_currentCallFrame;
     } else if (m_pauseOnCallFrame == m_currentCallFrame) {
         pauseNow = true;
         didPauseForStep = true;
@@ -1137,6 +1229,7 @@ void Debugger::pauseIfNeeded(JSGlobalObject* globalObject)
             m_afterBlackboxedScriptBreakpoint = WTF::move(afterBlackboxedScriptBreakpoint);
 
         schedulePauseAtNextOpportunity();
+        m_isDeferredPauseRequested = didPauseForStep;
         return true;
     };
 
@@ -1172,7 +1265,6 @@ void Debugger::pauseIfNeeded(JSGlobalObject* globalObject)
 
         if (shouldContinue) {
             if (!didPauseForStep && !hasDeferredBreakpointPause) {
-                // FIXME: <https://webkit.org/b/332051> A pause deferred past a blackboxed script for a step or Debugger.pause is dropped here too.
                 if (hadPauseAtNextOpportunity) {
                     dispatchFunctionToObservers([&](Observer& observer) {
                         observer.didDropPauseAtNextOpportunity();
@@ -1224,6 +1316,9 @@ void Debugger::handlePause(JSGlobalObject* globalObject)
     });
 
     didPause(globalObject);
+
+    // After the observers, so that a frontend hears about this pause before it hears that another debugger's step is over.
+    endStepsOfOtherDebuggers();
 
     m_doneProcessingDebuggerEvents = false;
     runEventLoopWhilePaused();
@@ -1423,8 +1518,12 @@ void Debugger::returnEvent(CallFrame* callFrame)
 
     // Treat stepping over a return statement like a step-out.
     if (m_currentCallFrame == m_pauseOnCallFrame) {
-        m_pauseOnCallFrame = callerFrame;
-        m_pauseOnStepOut = true;
+        if (handOffStepOut(callerFrame, true))
+            resetEventualPauseState();
+        else {
+            m_pauseOnCallFrame = callerFrame;
+            m_pauseOnStepOut = true;
+        }
     }
 
     updateCallFrame(lexicalGlobalObjectForCallFrame(m_vm, callerFrame), callerFrame, NoPause);
@@ -1444,8 +1543,12 @@ void Debugger::unwindEvent(CallFrame* callFrame)
     CallFrame* callerFrame = m_currentCallFrame->callerFrame(topEntryFrame);
 
     // Treat stepping over an exception location like a step-out.
-    if (m_currentCallFrame == m_pauseOnCallFrame)
-        m_pauseOnCallFrame = callerFrame;
+    if (m_currentCallFrame == m_pauseOnCallFrame) {
+        if (handOffStepOut(callerFrame, false))
+            resetEventualPauseState();
+        else
+            m_pauseOnCallFrame = callerFrame;
+    }
 
     updateCallFrame(lexicalGlobalObjectForCallFrame(m_vm, callerFrame), callerFrame, NoPause);
 }
@@ -1475,6 +1578,7 @@ void Debugger::didExecuteProgram(CallFrame* callFrame)
     TextPosition position = DebuggerCallFrame::positionForCallFrame(m_vm, m_currentCallFrame);
     bool shouldKeepPause = m_pauseAtNextOpportunity && !blackboxFlagsAtPosition(sourceID, position).isEmpty();
     bool wasAfterBlackboxedScript = m_afterBlackboxedScript;
+    bool wasDeferredPauseRequested = m_isDeferredPauseRequested;
 
     EntryFrame* topEntryFrame = m_vm.topEntryFrame;
     CallFrame* callerFrame = m_currentCallFrame->callerFrame(topEntryFrame);
@@ -1503,6 +1607,7 @@ void Debugger::didExecuteProgram(CallFrame* callFrame)
             schedulePauseAtNextOpportunity();
             m_afterBlackboxedScript = wasAfterBlackboxedScript;
             m_afterBlackboxedScriptBreakpoint = WTF::move(afterBlackboxedScriptBreakpoint);
+            m_isDeferredPauseRequested = wasDeferredPauseRequested;
         } else if (hadPauseAtNextOpportunity) {
             dispatchFunctionToObservers([&](Observer& observer) {
                 observer.didDropPauseAtNextOpportunity();
@@ -1514,8 +1619,10 @@ void Debugger::didExecuteProgram(CallFrame* callFrame)
 void Debugger::resetImmediatePauseState()
 {
     m_pauseAtNextOpportunity = false;
+    m_pauseAtNextOpportunityIsStep = false;
     m_afterBlackboxedScript = false;
     m_afterBlackboxedScriptBreakpoint = nullptr;
+    m_isDeferredPauseRequested = false;
     m_specialBreakpoint = nullptr;
 }
 

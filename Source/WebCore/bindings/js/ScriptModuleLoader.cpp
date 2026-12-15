@@ -32,7 +32,6 @@
 #include "CachedScript.h"
 #include "CachedScriptFetcher.h"
 #include "DocumentInlines.h"
-#include "EventLoop.h"
 #include "FrameDestructionObserverInlines.h"
 #include "JSCSSStyleSheet.h"
 #include "JSDOMBinding.h"
@@ -48,6 +47,7 @@
 #include "ScriptSourceCode.h"
 #include "ServiceWorkerGlobalScope.h"
 #include "SubresourceIntegrity.h"
+#include "TaskSource.h"
 #include "WebAssemblyScriptSourceCode.h"
 #include "WebCoreJSClientData.h"
 #include "WorkerModuleScriptLoader.h"
@@ -116,9 +116,9 @@ static URL parseURLLikeModuleSpecifier(const String& specifier, const URL& baseU
     // https://html.spec.whatwg.org/C#resolving-a-url-like-module-specifier
 
     if (specifier.startsWith('/') || specifier.startsWith("./"_s) || specifier.startsWith("../"_s))
-        return URL(baseURL, specifier);
+        return URL(baseURL, specifier.impl());
 
-    return URL { specifier };
+    return URL { specifier.impl() };
 }
 
 JSC::Identifier ScriptModuleLoader::resolve(JSC::JSGlobalObject* jsGlobalObject, JSC::JSModuleLoader*, JSC::JSValue moduleNameValue, JSC::JSValue importerModuleKey, RefPtr<JSC::ScriptFetcher>, bool useImportMap)
@@ -163,7 +163,7 @@ JSC::Identifier ScriptModuleLoader::resolve(JSC::JSGlobalObject* jsGlobalObject,
 
 static void rejectToPropagateNetworkError(ScriptExecutionContext& context, Ref<DeferredPromise>&& deferred, ModuleFetchFailureKind failureKind, ASCIILiteral message)
 {
-    protect(context.eventLoop())->queueTask(TaskSource::Networking, [deferred = WTF::move(deferred), failureKind, message] {
+    context.queueTask(TaskSource::Networking, [deferred = WTF::move(deferred), failureKind, message] {
         deferred->rejectWithCallback([&] (JSDOMGlobalObject& jsGlobalObject) {
             // We annotate exception with special private symbol. It allows us to distinguish these errors from the user thrown ones.
             JSC::VM& vm = jsGlobalObject.vm();
@@ -180,7 +180,7 @@ static void rejectToPropagateNetworkError(ScriptExecutionContext& context, Ref<D
 static void rejectWithFetchError(ScriptExecutionContext& context, Ref<DeferredPromise>&& deferred, ExceptionCode ec, String&& message)
 {
     // Used to signal to the promise client that the failure was from a fetch, but not one that was propagated from another context.
-    protect(context.eventLoop())->queueTask(TaskSource::Networking, [deferred = WTF::move(deferred), ec, message = WTF::move(message)] {
+    context.queueTask(TaskSource::Networking, [deferred = WTF::move(deferred), ec, message = WTF::move(message)] {
         deferred->rejectWithCallback([&] (JSDOMGlobalObject& jsGlobalObject) {
             JSC::VM& vm = jsGlobalObject.vm();
             JSC::JSObject* error = downcast<JSC::JSObject>(createDOMException(&jsGlobalObject, ec, message));
@@ -212,7 +212,7 @@ JSC::JSPromise* ScriptModuleLoader::fetch(JSC::JSGlobalObject* jsGlobalObject, J
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
 
-    URL completedURL { asString(moduleKeyValue)->value(jsGlobalObject) };
+    URL completedURL { asString(moduleKeyValue)->value(jsGlobalObject)->impl() };
     if (!completedURL.isValid()) {
         rejectWithFetchError(m_context, WTF::move(deferred), ExceptionCode::TypeError, "Module key is a valid URL."_s);
         return jsPromise;
@@ -256,7 +256,7 @@ URL ScriptModuleLoader::moduleURL(JSC::JSGlobalObject& jsGlobalObject, JSC::JSVa
         return m_context->url();
 
     ASSERT(moduleKeyValue.isString());
-    return URL { asString(moduleKeyValue)->value(&jsGlobalObject) };
+    return URL { asString(moduleKeyValue)->value(&jsGlobalObject)->impl() };
 }
 
 URL ScriptModuleLoader::responseURLFromRequestURL(JSC::JSGlobalObject& jsGlobalObject, JSC::JSValue moduleKeyValue)
@@ -283,11 +283,11 @@ URL ScriptModuleLoader::baseURLForScriptWithoutURL()
 
 URL ScriptModuleLoader::responseURLFromRequestURL(const String& requestURL)
 {
-    ASSERT_WITH_MESSAGE(URL(requestURL).isValid(), "Invalid module referrer never starts importing dependent modules.");
+    ASSERT_WITH_MESSAGE(URL(requestURL.impl()).isValid(), "Invalid module referrer never starts importing dependent modules.");
 
     auto result = m_requestURLToResponseURLMap.getOptional(requestURL);
     if (!result)
-        return URL { requestURL }; // dynamic-import().
+        return URL { requestURL.impl() }; // dynamic-import().
     ASSERT(result->isValid());
     return WTF::move(*result);
 }
@@ -387,7 +387,7 @@ JSC::JSPromise* ScriptModuleLoader::importModule(JSC::JSGlobalObject* jsGlobalOb
             scriptFetcher = WorkerScriptFetcher::create(*parameters, FetchOptions::Credentials::SameOrigin, destination, ReferrerPolicy::EmptyString);
         }
     } else {
-        baseURL = URL { sourceOrigin.string() };
+        baseURL = URL { protect(sourceOrigin.string()) };
         if (!baseURL.isValid()) {
             scope.release();
             return rejectPromise(m_context, globalObject, ExceptionCode::TypeError, "Importer module key is not a Symbol or a String."_s);
@@ -778,7 +778,7 @@ void ScriptModuleLoader::notifyFinished(ModuleScriptLoader& moduleScriptLoader, 
         }
     }
 
-    protect(m_context->eventLoop())->queueTask(TaskSource::Networking, [promise = WTF::move(promise), sourceCode = WTF::move(sourceCode)] mutable {
+    m_context->queueTask(TaskSource::Networking, [promise = WTF::move(promise), sourceCode = WTF::move(sourceCode)] mutable {
         promise->fulfillWithCallback([&, sourceCode = WTF::move(sourceCode)](JSDOMGlobalObject& jsGlobalObject) mutable {
             return WTF::switchOn(sourceCode,
                 [&](JSC::SourceCode& jsSourceCode) -> JSC::JSValue {

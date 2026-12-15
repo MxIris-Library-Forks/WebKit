@@ -187,6 +187,11 @@ void StyleChangeInvalidation::updateRenderer(const Style::ComputedStyle* oldStyl
     invalidateLayoutForStyleDifference(oldStyle);
     updateLayer(oldStyle);
     updateOutlineAuto(oldStyle);
+
+    // This reads whether the box needs layout, so it runs before anything below marks the box for other reasons, as
+    // RenderBox::styleDidChange() did before its subclasses' styleDidChange().
+    removePercentHeightDescendantAndMarkStaticPosition(oldStyle);
+
     invalidateSVGCachedGeometry(oldStyle);
     updateControlPart();
 #if ENABLE(SMART_IMAGE_RESIZER)
@@ -199,6 +204,7 @@ void StyleChangeInvalidation::updateRenderer(const Style::ComputedStyle* oldStyl
     updateImageAltTextSize();
     updateTableLayout(oldStyle);
     updateMenuListOptionsWidth(oldStyle);
+    updateListBoxOptionsWidth(oldStyle);
     updateViewForWritingModeChange(oldStyle);
 #if ENABLE(MATHML)
     invalidateMathMLGlyphs(oldStyle);
@@ -279,10 +285,6 @@ void StyleChangeInvalidation::invalidateTextAfterChange(RenderText& text, Style:
                 container->invalidateLineLayout(RenderBlockFlow::InvalidationReason::ContentChange);
         }
     }
-
-    // Accessibility reads the non-inherited properties of text from the parent.
-    if (CheckedPtr cache = text.document().existingAXObjectCache())
-        cache->onStyleChange(text, diff, oldStyle, protect(text.parent()->style()));
 
     text.setHorizontalWritingMode(newStyle->writingMode().isHorizontal());
 
@@ -433,17 +435,22 @@ NODELETE static bool borderWidthChanged(const Style::ComputedStyle* oldStyle, co
         || Style::effectiveBorderWidths(*oldStyle).bottom() != Style::effectiveBorderWidths(*newStyle).bottom();
 }
 
+// Static, relative and sticky boxes share their containing block (RenderObject::containingBlockForPositionType()), so only
+// out-of-flow and floating boxes change containing blocks or block lists with their position or float.
+static bool isOutOfFlowOrFloatingBoxWithStyle(const RenderElement& renderer, const Style::ComputedStyle& style)
+{
+    return is<RenderBox>(renderer) && (style.hasOutOfFlowPosition() || style.floating() != Float::None);
+}
+
 void StyleChangeInvalidation::invalidateCanvasBackground(const Style::ComputedStyle& newStyle)
 {
     CheckedRef renderer = m_renderer;
     if (!is<RenderBox>(renderer))
         return;
-    CheckedRef view = renderer->view();
-    if (!renderer->hasInitializedStyle()) {
-        if (renderer->isBody())
-            view->repaintRootContents();
+    // A new root or body updates the canvas when it is inserted, see RenderElement::insertedIntoTree().
+    if (!renderer->hasInitializedStyle())
         return;
-    }
+    CheckedRef view = renderer->view();
     // The background of the root element or the body element could propagate up to
     // the canvas. Issue full repaint, when our style changes substantially.
     if (m_diff < Style::DifferenceResult::Repaint || (!renderer->isDocumentElementRenderer() && !renderer->isBody()))
@@ -471,14 +478,14 @@ void StyleChangeInvalidation::invalidateLineLayout(const Style::ComputedStyle& n
 void StyleChangeInvalidation::invalidateContainingBlockForPositionChange(const Style::ComputedStyle& oldStyle, const Style::ComputedStyle& newStyle)
 {
     CheckedRef renderer = m_renderer;
-    CheckedPtr box = dynamicDowncast<RenderBox>(renderer);
-    if (!box)
+    if (!isOutOfFlowOrFloatingBoxWithStyle(renderer, oldStyle) && !isOutOfFlowOrFloatingBoxWithStyle(renderer, newStyle))
         return;
+    CheckedRef box = downcast<RenderBox>(renderer);
 
     // When a layout hint happens and an object's position style changes, we have to do a layout
     // to dirty the render tree using the old position value now.
     if (m_diff == Style::DifferenceResult::Layout && box->parent() && oldStyle.position() != newStyle.position()) {
-        if (CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(*box); blockFlow && blockFlow->containsFloats() && !blockFlow->isFloating() && !blockFlow->isOutOfFlowPositioned() && newStyle.hasOutOfFlowPosition())
+        if (CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(box); blockFlow && blockFlow->containsFloats() && !blockFlow->isFloating() && !blockFlow->isOutOfFlowPositioned() && newStyle.hasOutOfFlowPosition())
             blockFlow->markAllDescendantsWithFloatsForLayout();
 
         if (!oldStyle.hasOutOfFlowPosition() && newStyle.hasOutOfFlowPosition()) {
@@ -486,7 +493,7 @@ void StyleChangeInvalidation::invalidateContainingBlockForPositionChange(const S
             // current containing block chain for preferred widths recalculation.
             box->setNeedsLayoutAndInvalidateContentLogicalWidths();
             if (CheckedPtr flexContainer = dynamicDowncast<RenderFlexibleBox>(box->parent()))
-                flexContainer->flexItemWillBeRemoved(*box);
+                flexContainer->flexItemWillBeRemoved(box.get());
             if (isInTopLayerOrBackdrop(oldStyle, protect(box->element()).get())) {
                 // Since top layer's containing block is driven by the associated element's state (see Element::isInTopLayerOrBackdrop)
                 // and this state is set before the style changes, dirtying ancestors starting from the box fails to mark the current ancestor chain properly.
@@ -619,8 +626,12 @@ void StyleChangeInvalidation::updateSpatialPortal(const Style::ComputedStyle* ol
         if (!element)
             return;
         auto oldSpatial = oldStyle ? oldStyle->spatial() : SpatialType::None;
-        if (oldSpatial != newStyle->spatial())
+        if (oldSpatial != newStyle->spatial()) {
+            // An element that starts establishing a portal gets its properties pushed with its new controller, see
+            // updateSpatialPortalController(), and the properties only go to a controller.
             spatialPortalStyleDidChange(*element);
+            return;
+        }
 
         if (newStyle->spatial() != SpatialType::Portal)
             return;
@@ -661,6 +672,9 @@ void StyleChangeInvalidation::updateShapeOutside(const Style::ComputedStyle* old
     if (!box)
         return;
     CheckedRef newStyle = box->style();
+    // shape-outside only applies to floats.
+    if (!isOutOfFlowOrFloatingBoxWithStyle(*box, newStyle) && !(oldStyle && isOutOfFlowOrFloatingBoxWithStyle(*box, *oldStyle)))
+        return;
     if ((oldStyle && !oldStyle->shapeOutside().isNone()) || !newStyle->shapeOutside().isNone())
         box->updateShapeOutsideInfoAfterStyleChange(newStyle, oldStyle, m_diff);
 }
@@ -706,10 +720,23 @@ void StyleChangeInvalidation::updateMenuListOptionsWidth(const Style::ComputedSt
     CheckedPtr menuList = dynamicDowncast<RenderMenuList>(m_renderer);
     if (!menuList)
         return;
-    if (oldStyle && oldStyle->fontCascadeEqual(protect(menuList->style())))
+    if (oldStyle && oldStyle->fontCascadeEqual(protect(menuList->style())) && oldStyle->textTransform() == menuList->style().textTransform())
         return;
     menuList->updateOptionsWidth();
     menuList->setOptionsChanged(false);
+}
+
+void StyleChangeInvalidation::updateListBoxOptionsWidth(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr listBox = dynamicDowncast<RenderListBox>(m_renderer);
+    if (!listBox)
+        return;
+    if (oldStyle && oldStyle->fontCascadeEqual(protect(listBox->style())) && oldStyle->textTransform() == listBox->style().textTransform())
+        return;
+    listBox->setOptionsChanged();
+    // Before the list box is attached, HTMLFormControlElement::didAttachRenderers() calls updateFromElement().
+    if (listBox->parent())
+        listBox->updateFromElement();
 }
 
 void StyleChangeInvalidation::updateViewForWritingModeChange(const Style::ComputedStyle* oldStyle)
@@ -858,7 +885,8 @@ void StyleChangeInvalidation::invalidateLayoutForStyleDifference(const Style::Co
         // to mark the new containing blocks for layout. The change that can
         // directly affect the containing block of this object is a change to
         // the position style.
-        if (renderer->needsLayout() && oldStyle && oldStyle->position() != newStyle->position())
+        if (renderer->needsLayout() && oldStyle && oldStyle->position() != newStyle->position()
+            && (isOutOfFlowOrFloatingBoxWithStyle(renderer, *oldStyle) || isOutOfFlowOrFloatingBoxWithStyle(renderer, newStyle)))
             renderer->scheduleLayout(protect(renderer->markContainingBlocksForLayout()));
     }
 
@@ -949,15 +977,33 @@ void StyleChangeInvalidation::updateLayer(const Style::ComputedStyle* oldStyle)
 void StyleChangeInvalidation::updateOutlineAuto(const Style::ComputedStyle* oldStyle)
 {
     CheckedRef renderer = m_renderer;
-    if (!renderer->parent())
+    // A new renderer has no children to flag and has not painted. Children attached later take the flag from their parent,
+    // see RenderTreeBuilder::attachToRenderElementInternal().
+    if (!oldStyle || !renderer->parent())
         return;
 
-    bool hadOutlineAuto = oldStyle && oldStyle->outlineStyle() == OutlineStyle::Auto;
+    bool hadOutlineAuto = oldStyle->outlineStyle() == OutlineStyle::Auto;
     bool hasOutlineAuto = renderer->style().outlineStyle() == OutlineStyle::Auto;
     if (hasOutlineAuto == hadOutlineAuto)
         return;
     renderer->updateOutlineAutoAncestor(hasOutlineAuto);
     renderer->issueRepaintForOutlineAuto(hasOutlineAuto ? renderer->usedStyle().outlineSize() : Style::effectiveOutlineSize(*oldStyle, oldStyle->usedZoomForLength(), renderer->documentState().deviceScaleFactor));
+}
+
+void StyleChangeInvalidation::removePercentHeightDescendantAndMarkStaticPosition(const Style::ComputedStyle* oldStyle)
+{
+    CheckedPtr box = dynamicDowncast<RenderBox>(m_renderer);
+    if (!oldStyle || !box || !box->needsLayout())
+        return;
+    RenderBlock::removePercentHeightDescendant(*box);
+
+    // Normally we can do optimized positioning layout for absolute/fixed positioned objects. There is one special case, however, which is
+    // when the positioned object's margin-before is changed. In this case the parent has to get a layout in order to run margin collapsing
+    // to determine the new static position.
+    CheckedRef newStyle = box->style();
+    if (box->isOutOfFlowPositioned() && newStyle->hasStaticBlockPosition(box->isHorizontalWritingMode()) && oldStyle->marginBefore() != newStyle->marginBefore()
+        && box->parent() && !box->parent()->normalChildNeedsLayout())
+        protect(box->parent())->setChildNeedsLayout();
 }
 
 void StyleChangeInvalidation::invalidateSVGCachedGeometry(const Style::ComputedStyle* oldStyle)
@@ -1075,8 +1121,12 @@ void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldSt
     auto invalidateEnclosingScrollSnapContainer = [&] {
         if (!is<RenderLayerModelObject>(renderer) || oldStyle->scrollSnapDataEquivalent(newStyle))
             return;
-        if (CheckedPtr scrollSnapBox = renderer->enclosingScrollableContainer())
-            scrollSnapBox->setNeedsLayout();
+        // A single-axis scroll container in between makes the snap containers in each axis differ.
+        CheckedPtr horizontalScrollSnapBox = renderer->enclosingScrollableContainer(BoxAxis::Horizontal);
+        if (horizontalScrollSnapBox)
+            horizontalScrollSnapBox->setNeedsLayout();
+        if (CheckedPtr verticalScrollSnapBox = renderer->enclosingScrollableContainer(BoxAxis::Vertical); verticalScrollSnapBox && verticalScrollSnapBox != horizontalScrollSnapBox)
+            verticalScrollSnapBox->setNeedsLayout();
     };
     invalidateEnclosingScrollSnapContainer();
 
@@ -1088,20 +1138,6 @@ void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldSt
 
     if (block && block->isLegend() && oldStyle->floating() == Float::None && newStyle->floating() != Float::None)
         block->setIsExcludedFromNormalLayout(false);
-
-    auto invalidatePercentHeightDescendantsAndStaticPosition = [&] {
-        if (!box->needsLayout())
-            return;
-        RenderBlock::removePercentHeightDescendant(*box);
-
-        // Normally we can do optimized positioning layout for absolute/fixed positioned objects. There is one special case, however, which is
-        // when the positioned object's margin-before is changed. In this case the parent has to get a layout in order to run margin collapsing
-        // to determine the new static position.
-        if (box->isOutOfFlowPositioned() && newStyle->hasStaticBlockPosition(box->isHorizontalWritingMode()) && oldStyle->marginBefore() != newStyle->marginBefore()
-            && box->parent() && !box->parent()->normalChildNeedsLayout())
-            protect(box->parent())->setChildNeedsLayout();
-    };
-    invalidatePercentHeightDescendantsAndStaticPosition();
 
     if (RenderBlock::hasPercentHeightContainerMap() && box->firstChild() && oldStyle->writingMode().isHorizontal() != newStyle->writingMode().isHorizontal())
         RenderBlock::clearPercentHeightDescendantsFrom(*box);
@@ -1247,8 +1283,9 @@ void StyleChangeInvalidation::invalidateLayout(const Style::ComputedStyle* oldSt
     invalidateFlexItems();
 
     auto clearLegacyLineClamp = [&] {
+        // The line clamp only applies to vertical boxes, see RenderDeprecatedFlexibleBox::layoutVerticalBox().
         CheckedPtr deprecatedFlexibleBox = dynamicDowncast<RenderDeprecatedFlexibleBox>(*box);
-        if (!deprecatedFlexibleBox || !oldStyle->hasLegacyLineClamp())
+        if (!deprecatedFlexibleBox || !oldStyle->hasLegacyLineClamp() || oldStyle->boxOrient() == BoxOrient::Horizontal)
             return;
         if (newStyle->hasLegacyLineClamp() && newStyle->boxOrient() != BoxOrient::Horizontal)
             return;
@@ -1591,7 +1628,7 @@ void StyleChangeInvalidation::updateRegistrations(const Style::ComputedStyle* ol
         CheckedRef layoutContext = box->layoutContext();
         if (wasAnchorPositioned && !isAnchorPositioned) {
             // Only out-of-flow code manages these, so if we're changing we need to clear them.
-            // Keep this in sync with RenderBox::willBeDestroyed().
+            // Keep this in sync with RenderElement::clearViewRegistrations().
             layoutContext->unregisterAnchorScrollAdjusterFor(*box);
         }
         if ((box->layer() && m_diff == Style::DifferenceResult::Layout && box->hasNonVisibleOverflow()) || oldStyle->isOverflowVisible() != newStyle->isOverflowVisible())
@@ -1753,7 +1790,9 @@ void StyleChangeInvalidation::updateScrollbars(const Style::ComputedStyle* oldSt
     auto invalidateScrollbarsForColorSchemeChange = [&] {
         if (oldStyle->colorScheme() == newStyle->colorScheme())
             return;
-        if (CheckedPtr scrollableArea = layer->scrollableArea())
+        if (isDocumentElementRenderer)
+            protect(box->view().frameView())->invalidateScrollbars();
+        else if (CheckedPtr scrollableArea = layer->scrollableArea())
             scrollableArea->invalidateScrollbars();
     };
     invalidateScrollbarsForColorSchemeChange();
@@ -1763,7 +1802,8 @@ void StyleChangeInvalidation::updateScrollbars(const Style::ComputedStyle* oldSt
 void StyleChangeInvalidation::notifyViewOfRootOrBodyStyleChange(const Style::ComputedStyle* oldStyle)
 {
     CheckedRef renderer = m_renderer;
-    if (!renderer->isDocumentElementRenderer() && !renderer->isBody())
+    // A new root or body updates the canvas when it is inserted, see RenderElement::insertedIntoTree().
+    if (!oldStyle || (!renderer->isDocumentElementRenderer() && !renderer->isBody()))
         return;
     CheckedRef view = renderer->view();
     Ref frameView = view->frameView();
@@ -2007,13 +2047,19 @@ void StyleChangeInvalidation::notifyTextManipulationController()
 
 void StyleChangeInvalidation::invalidateRenderingDependentRegions(const Style::ComputedStyle* oldStyle)
 {
-    if (!oldStyle)
-        return;
     CheckedRef renderer = m_renderer;
-    CheckedRef newStyle = renderer->style();
-    if (!effectiveVisibilityOrZIndexChanged(*oldStyle, newStyle))
-        return;
-    protect(renderer->document())->invalidateRenderingDependentRegions();
+    auto regionsMayHaveChanged = [&] {
+        if (oldStyle && effectiveVisibilityOrZIndexChanged(*oldStyle, protect(renderer->style())))
+            return true;
+#if ENABLE(IOS_TOUCH_EVENTS)
+        // The layer may have moved.
+        if (renderer->hasLayer() && (m_diff == Style::DifferenceResult::RecompositeLayer || m_diff >= Style::DifferenceResult::LayoutOutOfFlowMovementOnly))
+            return true;
+#endif
+        return false;
+    };
+    if (regionsMayHaveChanged())
+        protect(renderer->document())->invalidateRenderingDependentRegions();
 }
 
 #if !PLATFORM(IOS_FAMILY)

@@ -29,12 +29,12 @@
 #include "AXObjectCacheInlines.h"
 #include "AccessibilityObject.h"
 #include "CharacterData.h"
+#include "CommonAtomStrings.h"
 #include "ContainerNodeInlines.h"
 #include "DocumentView.h"
 #include "EditingInlines.h"
 #include "ElementAncestorIteratorInlines.h"
 #include "ElementRareData.h"
-#include "EventLoop.h"
 #include "FontCascadeInlines.h"
 #include "FrameDestructionObserverInlines.h"
 #include "HTMLBRElement.h"
@@ -53,6 +53,7 @@
 #include "ScriptDisallowedScope.h"
 #include "ShadowRoot.h"
 #include "StyleComputedStyle+GettersInlines.h"
+#include "TaskSource.h"
 #include "Text.h"
 #include "TextIterator.h"
 #include "TextManipulationItem.h"
@@ -615,7 +616,7 @@ void TextManipulationController::scheduleObservationUpdate()
 
     m_didScheduleObservationUpdate = true;
 
-    protect(protect(m_document)->eventLoop())->queueTask(TaskSource::InternalAsyncTask, [weakThis = WeakPtr { *this }] {
+    protect(m_document)->queueTask(TaskSource::InternalAsyncTask, [weakThis = WeakPtr { *this }] {
         CheckedPtr controller = weakThis.get();
         if (!controller)
             return;
@@ -838,7 +839,7 @@ static void updateEnclosingBlockDirectionAfterReplacement(Node& replacedContentC
     if (!renderer || renderer->writingMode().bidiDirection() == *newDirection)
         return;
 
-    block->setAttribute(HTMLNames::dirAttr, *newDirection == TextDirection::RTL ? "rtl"_s : "ltr"_s);
+    block->setAttribute(HTMLNames::dirAttr, *newDirection == TextDirection::RTL ? rtlAtom() : ltrAtom());
 }
 
 auto TextManipulationController::replace(const ManipulationItemData& item, const Vector<TextManipulationToken>& replacementTokens, NodeSet& containersWithoutVisualOverflowBeforeReplacement) -> std::optional<ManipulationFailure::Type>

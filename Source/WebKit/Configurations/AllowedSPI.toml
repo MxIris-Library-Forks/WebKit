@@ -290,6 +290,7 @@ selectors = [
     { name = "setSignature:", class = "PKPaymentSetupConfiguration" },
     { name = "setSignedFields:", class = "PKPaymentSetupConfiguration" },
     { name = "setThumbnailURLs:", class = "PKPaymentRequest" },
+    { name = "setUserAgent:", class = "PKPaymentRequest" },
 ]
 
 [[not-web-essential]]
@@ -305,12 +306,27 @@ requires = ["!HAVE_PASSKIT_PAYMENT_SERVICES_MERCHANT_URL_IS_DELEGATED"]
 request = "rdar://157876115"
 symbols = ["kSecAttrAlias"]
 
-# Used to attribute camera capture in the GPU process to the host app. Other
-# browsers get the same attribution through public BrowserEngineKit API
+# Used to attribute media capture and playback to the host app. Other browsers
+# get the same attribution through public BrowserEngineKit API
 # (BEMediaEnvironment / -makeCaptureSessionWithError:).
 [[equivalent-api]]
 request = "rdar://194565370"
+classes = ["LSBundleProxy"]
+selectors = [
+    { name = "bundleProxyWithAuditToken:error:", class = "?" },
+]
 symbols = ["tcc_identity_create"]
+
+# Used to bring the app to the foreground when the capture status bar shown by
+# the GPU process is tapped (internal SDK only). With BEMediaEnvironment capture,
+# other browsers get the system's standard capture indicators, which return to
+# the capturing app when tapped.
+[[equivalent-api]]
+request = "rdar://194565370"
+selectors = [
+    { name = "openApplicationWithBundleID:", class = "?" },
+]
+requires = ["USE_APPLE_INTERNAL_SDK"]
 
 [[temporary-usage]]
 request = "rdar://147535351"
@@ -351,7 +367,9 @@ selectors = [
     { name = "_setIgnoredTopics:", class = "APSConnection" },
     { name = "_setNonWakingTopics:", class = "APSConnection" },
     { name = "_setOpportunisticTopics:", class = "APSConnection" },
+    { name = "auditToken", class = "RBSProcessHandle" },
     { name = "canSendResponse", class = "BSAction" },
+    { name = "defaultWorkspace", class = "LSApplicationWorkspace" },
     { name = "emptySettings", class = "UNMutableNotificationSettings" },
     { name = "enabledTopics", class = "APSConnection" },
     { name = "hostProcess", class = "RBSProcessHandle" },
@@ -404,6 +422,7 @@ classes = [
     "BSActionResponse",
     "BSMutableSettings",
     "FBSOpenApplicationOptions",
+    "LSApplicationWorkspace",
     "OSLaunchdJob",
     "UISApplicationState",
     "UIWebClip",
@@ -1149,16 +1168,19 @@ selectors = [
     { name = "_setAllowsMultipleSelection:", class = "?" },
 ]
 
-# Used to open universal links in their app. Other browsers can use public
+# Used to open universal links in their app and to name that app in the link
+# action sheet. Other browsers can use public
 # -[UIApplication openURL:options:completionHandler:] with
 # UIApplicationOpenURLOptionUniversalLinksOnly.
 [[equivalent-api]]
 request = "rdar://194565356"
 classes = [
+    "LSAppLink",
     "_LSOpenConfiguration",
 ]
 selectors = [
     { name = "openWithURL:configuration:completionHandler:", class = "?" },
+    { name = "targetApplicationProxy", class = "?" },
 ]
 
 # Used to read accessibility settings. Other browsers can use public
@@ -1328,14 +1350,18 @@ symbols = ["xpc_connection_get_audit_token"]
 request = "rdar://194648155"
 symbols = ["xpc_transaction_exit_clean"]
 
-# Used to pass a client certificate key proxy endpoint from the UI process to
-# the Network process. Other browsers can share client certificate identities
-# with their extensions through a keychain access group.
-[[not-web-essential]]
+# Used to let the Network process use a client certificate identity held by the
+# UI process, through a key proxy endpoint. Other browsers can share client
+# certificate identities with their extensions through a public keychain access
+# group (kSecAttrAccessGroup).
+[[equivalent-api]]
 request = "rdar://194648244"
+classes = ["SecKeyProxy"]
 selectors = [
     { name = "_endpoint", class = "?" },
     { name = "_setEndpoint:", class = "?" },
+    { name = "createIdentityFromEndpoint:error:", class = "?" },
+    { name = "initWithIdentity:", class = "?" },
 ]
 
 # Used for Apple-specific features (AR Quick Look, USDZ viewing and Visual Look
@@ -2005,6 +2031,15 @@ selectors = [
     { name = "setImageAnalysis:", class = "?" },
 ]
 
+# Used for the material background of the element fullscreen controls. Other
+# browsers can use public UIVisualEffectView with UIBlurEffect and
+# UIVibrancyEffect.
+[[equivalent-api]]
+request = "rdar://195043669"
+selectors = [
+    { name = "addSubview:applyingMaterialStyle:tintEffectStyle:", class = "?" },
+]
+
 # Network SPI used by WebKit's network stack implementation (known tracker
 # disposition for WebRTC sockets). Other browser engines can, and often do,
 # provide their own network stack implementation.
@@ -2151,4 +2186,471 @@ request = "rdar://194851646"
 selectors = [
     { name = "setPaperRect:", class = "?" },
     { name = "setPrintableRect:", class = "?" },
+]
+
+# Used to get the display name passed to CARenderServerSnapshot.
+[[temporary-usage]]
+request = "rdar://158633667"
+cleanup = "rdar://158634037"
+selectors = [
+    { name = "displayConfiguration", class = "?" },
+]
+
+# Used to look up the app that handles a universal link, to show its name in the
+# link action sheet ("Open in <app>"). No public API returns that app or its
+# name, but other browsers can still open universal links in their app with public
+# -[UIApplication openURL:options:completionHandler:] and
+# UIApplicationOpenURLOptionUniversalLinksOnly behind a generic "Open in App"
+# action; only showing the app's name needs this.
+[[not-web-essential]]
+request = "rdar://195150556"
+selectors = [
+    { name = "appLinksWithURL:limit:error:", class = "?" },
+]
+
+# Used for link previews when context menus are not used. Other browsers can use
+# public UIContextMenuInteraction with a UIContextMenuConfiguration
+# previewProvider.
+[[equivalent-api]]
+request = "rdar://194565573"
+classes = ["UIPreviewItemController"]
+selectors = [
+    { name = "presentationSecondaryGestureRecognizer", class = "?" },
+    { name = "previewData", class = "?" },
+]
+
+# Used for Look Up, to find the word or phrase to look up around the selection or
+# the tapped location (RVItem, RVSelection). Other browsers can find word ranges
+# with public NLTokenizer and show definitions with the system Look Up action of
+# BETextInteraction's edit menu or UIReferenceLibraryViewController.
+[[equivalent-api]]
+request = "rdar://194565568"
+selectors = [
+    { name = "initWithText:selectedRange:", class = "?" },
+]
+
+# Used to initialize GraphicsServices in the WebContent process and share the
+# hardware keyboard state (attached, country and type) with it. Other browsers
+# handle keyboard input in the UI process, where public GCKeyboard.coalescedKeyboard
+# reports whether a hardware keyboard is attached and UIKey / BEKeyEntry provide the
+# layout-specific characters and modifier flags, and send those to their content
+# processes over their own IPC.
+[[equivalent-api]]
+request = "rdar://194568202"
+symbols = [
+    "GSEventGetHardwareKeyboardCountry",
+    "GSEventGetHardwareKeyboardType",
+    "GSEventSetHardwareKeyboardAttachedWithCountryCodeAndType",
+    "GSInitialize",
+]
+
+# Used by WebKit's own PDF viewer. Other browsers use their own PDF viewer
+# (Chromium uses PDFium and Firefox uses pdf.js).
+[[not-web-essential]]
+request = "rdar://194865021"
+classes = ["UIDocumentPasswordView"]
+selectors = [
+    { name = "areaOfInterestAtPoint:", class = "?" },
+    { name = "columnFrameAtPoint:", class = "?" },
+    { name = "enumerateRectsAndTransformsForPage:usingBlock:", class = "?" },
+    { name = "firstCharCenter", class = "?" },
+    { name = "htmlData", class = "?" },
+    { name = "initWithDocumentName:", class = "?" },
+    { name = "namedDestination:", class = "?" },
+    { name = "pageLayout", class = "?" },
+    { name = "passwordField", class = "?" },
+    { name = "rtfData", class = "?" },
+    { name = "setPasswordDelegate:", class = "?" },
+]
+symbols = [
+    "CGPDFDocumentIsTaggedPDF",
+    "CGPDFPageLayoutGetAreaOfInterestAtPoint",
+]
+
+# Used for the native look of the <select> picker (checkmarks, row text layout and
+# insets). Other browsers can use public
+# -[UIPickerViewDelegate pickerView:viewForRow:forComponent:reusingView:] with
+# their own checkmark, UITableViewCell.accessoryType
+# (UITableViewCellAccessoryCheckmark), UITableView layout margins and
+# -[NSString boundingRectWithSize:options:attributes:context:], or UIMenu with
+# UIAction.state for checked options.
+[[equivalent-api]]
+request = "rdar://194865258"
+classes = ["UIPickerContentView"]
+selectors = [
+    { name = "_checkmarkOffset", class = "?" },
+    { name = "_legacy_sizeWithFont:minFontSize:actualFontSize:forWidth:lineBreakMode:", class = "?" },
+    { name = "_setMagnifierEnabled:", class = "?" },
+    { name = "_setSectionContentInsetFollowsLayoutMargins:", class = "?" },
+    { name = "_setUsesCheckedSelection:", class = "?" },
+    { name = "setChecked:", class = "?" },
+    { name = "tableViewForColumn:", class = "?" },
+    { name = "textRectForContentRect:", class = "?" },
+]
+
+# Used to show transcoding progress for file uploads. Other browsers can use
+# public -[UIProgressView setProgress:animated:].
+[[equivalent-api]]
+request = "rdar://194865036"
+selectors = [
+    { name = "hideAnimated:allowDelay:", class = "?" },
+    { name = "setFractionCompleted:", class = "?" },
+    { name = "showAnimated:allowDelay:", class = "?" },
+]
+
+# Used to ask for confirmation of camera captures, let the user choose the file
+# size, and offer downscaled photos and videos in the file upload pickers. There's
+# no public API for these picker options, but other browsers can provide file
+# uploads with public UIImagePickerController and PHPickerViewController, and
+# resize the selected media and offer their own size choice themselves.
+[[not-web-essential]]
+request = "rdar://195150803"
+selectors = [
+    { name = "_setAllowsDownscaling:", class = "?" },
+    { name = "_setRequiresPickingConfirmation:", class = "?" },
+    { name = "_setShowsFileSizePicker:", class = "?" },
+]
+
+# Used for touch and long-press handling. Other browsers can use public
+# UITouch.type (UITouchTypeIndirectPointer) and
+# UILongPressGestureRecognizer.minimumPressDuration.
+[[equivalent-api]]
+request = "rdar://194865268"
+classes = ["_UIWebHighlightLongPressGestureRecognizer"]
+selectors = [
+    { name = "_isPointerTouch", class = "?" },
+    { name = "setDelay:", class = "?" },
+]
+
+# Used to save image data to the photo library. Other browsers can use public
+# -[PHAssetCreationRequest addResourceWithType:data:options:] or
+# UIImageWriteToSavedPhotosAlbum.
+[[equivalent-api]]
+request = "rdar://194865095"
+symbols = ["UIImageDataWriteToSavedPhotosAlbum"]
+
+# Used to detect when the embedding app's window is hosted in another process
+# (view services). A browser app's own windows are not remotely hosted.
+[[not-web-essential]]
+request = "rdar://194865392"
+selectors = [
+    { name = "_isHostedInAnotherProcess", class = "?" },
+]
+
+# Used for find in page and Use Selection for Find. Other browsers can use public
+# UIFindInteraction: the find buffer is per-app on iOS, so they can keep their own
+# and set each find interaction's searchText.
+[[equivalent-api]]
+request = "rdar://194865179"
+selectors = [
+    { name = "_setGlobalFindBuffer:", class = "?" },
+    { name = "setSearchableObject:", class = "?" },
+]
+
+# Used to bridge UITextSuggestion for WKWebView SPI clients. Other browsers can
+# create public BETextSuggestion objects directly.
+[[equivalent-api]]
+request = "rdar://194865110"
+selectors = [
+    { name = "_initWithUIKitTextSuggestion:", class = "?" },
+    { name = "_uikitTextSuggestion", class = "?" },
+]
+
+# Used to read the bold and italic traits of a font chosen with the system font
+# picker. Other browsers can use public UIFontDescriptor.symbolicTraits.
+[[equivalent-api]]
+request = "rdar://194865115"
+selectors = [
+    { name = "traits", class = "?" },
+]
+
+# Used to check and stop scroll and zoom animations when
+# HAVE(UI_SCROLL_VIEW_APIS_ADDED_IN_RADAR_112474145) is not set. Other browsers
+# can use public isScrollAnimating, isZoomAnimating and stopScrollingAndZooming.
+[[equivalent-api]]
+request = "rdar://194865149"
+selectors = [
+    { name = "_isAnimatingScroll", class = "UIScrollView" },
+    { name = "_isAnimatingZoom", class = "UIScrollView" },
+    { name = "_stopScrollingAndZoomingAnimations", class = "UIScrollView" },
+]
+requires = [ "!HAVE_UI_SCROLL_VIEW_APIS_ADDED_IN_RADAR_112474145" ]
+
+# Used to show transcoding progress for file uploads (see above).
+# FIXME: Public SDK builds bind to the former class instead of the
+# latter. Needs to be cleaned up in rdar://102246762.
+[[equivalent-api]]
+request = "rdar://194865036"
+classes = ["PUActivityProgressController"]
+requires = ["!USE_APPLE_INTERNAL_SDK"]
+
+[[equivalent-api]]
+request = "rdar://194865036"
+classes = ["PXActivityProgressController"]
+requires = ["USE_APPLE_INTERNAL_SDK"]
+
+# Used to open the interaction URL when a DataDetectors context menu preview is
+# committed. See the DataDetectors entry above.
+[[not-web-essential]]
+request = "rdar://194452876"
+selectors = [
+    { name = "openURL:withCompletionHandler:", class = "?" },
+]
+requires = [
+    # The code checks for DD_CONTEXT_MENU_SPI_VERSION, which comes from an
+    # internal SDK header.
+    "USE_APPLE_INTERNAL_SDK"
+]
+
+# Used to fine-tune scroll indicators, zooming and keyboard avoidance, and to
+# compute content insets. Other browsers can use public UIScrollView API
+# (adjustedContentInset, contentInsetAdjustmentBehavior, zoom scales) and
+# UIKeyboardLayoutGuide.
+[[equivalent-api]]
+request = "rdar://194947886"
+selectors = [
+    { name = "_contentScrollInset", class = "?" },
+    { name = "_edgesApplyingSafeAreaInsetsToContentInset", class = "?" },
+    { name = "_isFirstResponderKeyboardAvoidanceEnabled", class = "?" },
+    { name = "isZoomEnabled", class = "?" },
+]
+
+# Used to flash only the scroll indicators of the axes WebKit scrolls
+# programmatically. Public -[UIScrollView flashScrollIndicators] flashes both
+# axes; UIKit is adding API for per-axis flashing in the request radar.
+[[temporary-usage]]
+request = "rdar://116693098"
+cleanup = "rdar://195152720"
+selectors = [
+    { name = "_flashScrollIndicatorsForAxes:persistingPreviousFlashes:", class = "?" },
+    { name = "showScrollIndicatorsForContentOffsetChanges:", class = "?" },
+]
+
+# Use of CoreAnimation for layer hit-testing. Other browser engines can provide
+# their own compositor implementations.
+[[not-web-essential]]
+request = "rdar://194647690"
+selectors = [
+    { name = "setHitTestsAsOpaque:", class = "?" },
+]
+
+# Used to apply system materials for the -apple-visual-effect CSS property, which
+# is only enabled for apps that opt in (useSystemAppearance) and is not exposed to
+# web content.
+[[not-web-essential]]
+request = "rdar://157890384"
+selectors = [
+    { name = "setRecipe:", class = "?" },
+]
+
+# Used to present the Visual Look Up preview. Other browsers can use public
+# VisionKit ImageAnalysisInteraction.
+[[equivalent-api]]
+request = "rdar://194862692"
+selectors = [
+    { name = "setAppearanceActions:", class = "?" },
+    { name = "setPreviewOptions:", class = "?" },
+]
+
+# Used by WKWebView's print formatter (returned by -viewPrintFormatter) to draw
+# pages as bitmaps when UIKit doesn't request the best rendering quality, e.g. for
+# print previews. Other browsers can get the requested quality by overriding
+# public -[UIPrintPageRenderer currentRenderingQualityForRequestedRenderingQuality:].
+[[equivalent-api]]
+request = "rdar://194851646"
+selectors = [
+    { name = "requestedRenderingQuality", class = "?" },
+]
+
+# Used to host layers from another process (visionOS remote content views). Other
+# browsers can use public BrowserEngineKit API (BELayerHierarchyHostingView).
+[[equivalent-api]]
+request = "rdar://194565331"
+classes = ["_UIRemoteView"]
+
+# Used to refine text input (keyboard-specific edit menu actions, dictation
+# alternatives, input view pinning, software keyboard suppression, custom
+# selection handles and rect-based document context requests). Other browsers can
+# provide text input without it.
+[[not-web-essential]]
+request = "rdar://194866032"
+classes = ["UITextSelectionRectCustomHandleInfo"]
+selectors = [
+    { name = "_beginPinningInputViews", class = "?" },
+    { name = "_containsCJScripts", class = "?" },
+    { name = "_containsCJScriptsOnly", class = "?" },
+    { name = "_containsEmojiOnly", class = "?" },
+    { name = "_documentRect", class = "?" },
+    { name = "_endPinningInputViews", class = "?" },
+    { name = "_suppressSoftwareKeyboard", class = "?" },
+]
+symbols = [
+    "UIKeyboardEnabledInputModesAllowChineseTransliterationForText",
+    "UIKeyboardEnabledInputModesAllowOneToManyShortcuts",
+    "UIKeyboardIsRightToLeftInputModeActive",
+]
+
+# Used for grammar checking and to annotate the document context sent to the
+# keyboard. Grammar markers are not exposed to web content; other browsers can use
+# public UITextChecker for spelling and grammar checking
+# (-requestGrammarCheckingOfString:range:waitForAllResults:completionHandler:).
+[[not-web-essential]]
+request = "rdar://194865740"
+selectors = [
+    { name = "checkString:range:types:languages:options:", class = "?" },
+    { name = "grammarCheckingEnabled", class = "?" },
+    { name = "setAnnotatedText:", class = "?" },
+]
+
+# Used to fine-tune native UI (text effects window, Stage Manager, touch
+# cancellation, gesture tuning, action sheets, <datalist> color suggestions in the
+# color picker and private SF Symbols). Other browsers can provide their own
+# native UI.
+[[not-web-essential]]
+request = "rdar://194865745"
+classes = ["UITextEffectsWindow"]
+selectors = [
+    { name = "_addActionWithTitle:style:handler:shouldDismissHandler:", class = "?" },
+    { name = "_cancelAllTouches", class = "?" },
+    { name = "_enhancedWindowingEnabled", class = "?" },
+    { name = "_setAllowableSeparation:", class = "?" },
+    { name = "_setSuggestedColors:", class = "?" },
+    { name = "_systemImageNamed:", class = "?" },
+    { name = "sharedTextEffectsWindowForWindowScene:", class = "?" },
+]
+
+# Used for share sheet link metadata and the domain shown in the fullscreen
+# banner. Other browsers can use public LinkPresentation API (LPMetadataProvider,
+# LPLinkMetadata) and Foundation's URL.FormatStyle, or their own formatting, for
+# the displayed domain.
+[[equivalent-api]]
+request = "rdar://194865928"
+selectors = [
+    { name = "_lp_simplifiedDisplayString", class = "?" },
+    { name = "_setIncomplete:", class = "?" },
+    { name = "_startFetchingMetadataForURL:completionHandler:", class = "?" },
+]
+
+# Used to check the host app's camera, microphone and Photos permissions and its
+# cross-website tracking setting. Other browsers can use public AVCaptureDevice
+# and PHPhotoLibrary authorization API and their own tracking prevention setting.
+[[equivalent-api]]
+request = "rdar://194865750"
+symbols = ["TCCAccessPreflight"]
+
+# Used to observe the app's own background run time limitation and visibility, to
+# suspend WebKit's child processes when the app's run time is limited, and to take
+# a background task assertion for the app. Other browsers can use public UIKit API
+# (UIApplication.backgroundTimeRemaining,
+# -beginBackgroundTaskWithName:expirationHandler:, UIApplication / UIScene
+# activation state and lifecycle notifications) and release the BrowserEngineKit
+# process capabilities (BEProcessCapability) of their extension processes.
+[[equivalent-api]]
+request = "rdar://194852695"
+classes = [
+    "RBSProcessHandle",
+    "RBSProcessMonitor",
+    "RBSProcessPredicate",
+    "RBSProcessStateDescriptor",
+]
+selectors = [
+    { name = "activeLimitations", class = "?" },
+    { name = "currentProcess", class = "?" },
+    { name = "currentState", class = "RBSProcessHandle" },
+    { name = "endowmentNamespaces", class = "?" },
+    { name = "monitorWithConfiguration:", class = "?" },
+    { name = "predicateMatchingHandle:", class = "?" },
+    { name = "runTime", class = "?" },
+    { name = "setPredicates:", class = "?" },
+    { name = "setStateDescriptor:", class = "?" },
+    { name = "setUpdateHandler:", class = "?" },
+    { name = "taskState", class = "?" },
+]
+
+# Used to look up other processes by pid: logging a child process's remaining
+# run time, the host app's visibility for view services and extensions, webpushd
+# and the visionOS model process. Other browsers are the host app and know their
+# extension processes through BrowserEngineKit and their own IPC, and webpushd is
+# a system daemon that other browsers interact with.
+[[not-web-essential]]
+request = "rdar://194852992"
+classes = ["RBSProcessIdentifier"]
+selectors = [
+    { name = "handleForIdentifier:error:", class = "?" },
+    { name = "identifierWithPid:", class = "?" },
+]
+
+# Used to defer activity state updates until the current CoreAnimation
+# transaction commits. Other browser engines can provide their own compositor
+# implementations.
+[[not-web-essential]]
+request = "rdar://194647690"
+selectors = [
+    { name = "currentState", class = "CATransaction" },
+]
+
+# Used to identify system UI fonts when sending autocorrection fonts over IPC.
+# Public API can replace it: system UI font names begin with ".".
+[[temporary-usage]]
+request = "rdar://194460435"
+cleanup = "rdar://194460440"
+selectors = [
+    { name = "isSystemFont", class = "?" },
+]
+
+# Used to check the entitlements and code signatures of:
+# - The app embedding WebKit. WebKit is loaded into arbitrary apps and gates
+#   features on the host app's entitlements; a third-party engine ships inside
+#   its own browser app and knows its capabilities at build time.
+# - Clients of WebKit's system daemons (e.g. webpushd), which serve many apps. A
+#   third-party engine does not run system daemons.
+# - WebKit's own processes (e.g. whether they run as BrowserEngineKit
+#   extensions). A third-party engine launches its own extension processes, so
+#   it knows them.
+[[not-web-essential]]
+request = "rdar://194648096"
+symbols = [
+    "SecTaskCopySigningIdentifier",
+    "SecTaskCopyValueForEntitlement",
+    "SecTaskCreateFromSelf",
+    "SecTaskCreateWithAuditToken",
+    "SecTaskGetCodeSignStatus",
+]
+
+# Used to attribute trust evaluation to the hosting app. Other browsers' extension
+# processes already belong to their app.
+[[not-web-essential]]
+request = "rdar://194648229"
+symbols = [
+    "SecTrustSetClientAuditToken",
+]
+
+# Used to send trust objects over IPC. Other browsers can serialize the
+# certificate chain and recreate trust objects with public
+# SecTrustCreateWithCertificates.
+[[equivalent-api]]
+request = "rdar://194845552"
+symbols = [
+    "SecTrustDeserialize",
+    "SecTrustSerialize",
+]
+
+# Used to serialize access control objects over WebKit's IPC. Other browsers can
+# send the parameters over their own IPC and recreate the objects with public
+# SecAccessControlCreateWithFlags.
+[[equivalent-api]]
+request = "rdar://194845334"
+symbols = [
+    "SecAccessControlCopyData",
+    "SecAccessControlCreateFromData",
+]
+
+# Used to detect that a Web Extension's bundle changed since it was last loaded,
+# by comparing its code signature hash. Other browsers can detect extension
+# updates themselves, e.g. by hashing the extension's files.
+[[not-web-essential]]
+request = "rdar://194845221"
+symbols = [
+    "SecCodeCopySigningInformation",
+    "SecStaticCodeCreateWithPath",
 ]

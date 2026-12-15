@@ -129,6 +129,7 @@
 #include <WebCore/RemoteFrame.h>
 #include <WebCore/RemoteFrameView.h>
 #include <WebCore/RemoteUserInputEventData.h>
+#include <WebCore/RenderElementInlines.h>
 #include <WebCore/RenderLayer.h>
 #include <WebCore/RenderLayerCompositor.h>
 #include <WebCore/RenderTreeAsText.h>
@@ -1942,6 +1943,16 @@ void WebFrame::findFocusableElementContinuingFromFrame(WebCore::FocusDirection d
 
 void WebFrame::scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options)
 {
+    scrollRectToVisibleContinuingFromFrameInternal(childFrameID, rectInChildFrameView, options, { });
+}
+
+void WebFrame::scrollRectToVisibleContinuingFromFrameAndNotifyWhenScrolled(WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options, CompletionHandler<void()>&& completionHandler)
+{
+    scrollRectToVisibleContinuingFromFrameInternal(childFrameID, rectInChildFrameView, options, WTF::move(completionHandler));
+}
+
+void WebFrame::scrollRectToVisibleContinuingFromFrameInternal(WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options, CompletionHandlerCallingScope&& didScroll)
+{
     RefPtr localFrame = coreLocalFrame();
     if (!localFrame)
         return;
@@ -1951,8 +1962,29 @@ void WebFrame::scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentifier c
     if (!childFrame)
         return;
 
-    if (RefPtr view = localFrame->view())
+    RefPtr view { localFrame->view() };
+    if (!view)
+        return;
+
+    if (!didScroll) {
         view->scrollRectToVisibleContinuingFromChildFrame(*childFrame, rectInChildFrameView, options);
+        return;
+    }
+
+    RefPtr webPage { page() };
+    if (!webPage)
+        return;
+
+    webPage->scrollAndCallAfterRemoteParentScrolls([&view, &childFrame, &rectInChildFrameView, &options] {
+        view->scrollRectToVisibleContinuingFromChildFrame(*childFrame, rectInChildFrameView, options);
+    }, [weakWebPage = WeakPtr { *webPage }, didScroll = WTF::move(didScroll)] mutable {
+        // The child frame's process uses this frame geometry as soon as the reply arrives, before this process's next rendering update.
+        if (RefPtr webPage = weakWebPage; webPage && webPage->corePage()) {
+            webPage->layoutIfNeeded();
+            webPage->broadcastFrameGeometryUpdatesIfNeeded();
+        }
+        didScroll.release()();
+    });
 }
 
 static RefPtr<Node> nodeFromJSHandleIdentifier(JSHandleIdentifier identifier)
@@ -2248,6 +2280,69 @@ void WebFrame::requestContainerJSHandleForSearchTexts(Vector<String>&& searchTex
         return completion({ });
 
     completion({ WTF::move(handleAndInfo->second) });
+}
+
+static CheckedPtr<RenderLayer> nextLayerInPreOrder(RenderLayer& layer, const RenderLayer& rootLayer)
+{
+    if (CheckedPtr firstChild = layer.firstChild())
+        return firstChild;
+
+    for (CheckedPtr current = &layer; current && current != &rootLayer; current = current->parent()) {
+        if (CheckedPtr nextSibling = current->nextSibling())
+            return nextSibling;
+    }
+    return { };
+}
+
+static Vector<Ref<Element>> outOfFlowElements(const RenderView& renderView)
+{
+    Vector<Ref<Element>> elements;
+    CheckedPtr rootLayer = renderView.layer();
+    if (!rootLayer)
+        return elements;
+
+    for (CheckedPtr layer = rootLayer; layer; layer = nextLayerInPreOrder(*layer, *rootLayer)) {
+        CheckedRef renderer = layer->renderer();
+        if (!renderer->isOutOfFlowPositioned() && !renderer->isStickilyPositioned())
+            continue;
+
+        if (RefPtr element = renderer->element(); element && !element->isPseudoElement())
+            elements.append(element.releaseNonNull());
+    }
+    return elements;
+}
+
+void WebFrame::requestJSHandlesForOutOfFlowElements(const ContentWorldData& worldData, CompletionHandler<void(Vector<JSHandleInfo>&&)>&& completion)
+{
+    RefPtr frame = coreLocalFrame();
+    if (!frame)
+        return completion({ });
+
+    RefPtr page = this->page();
+    if (!page)
+        return completion({ });
+
+    RefPtr world = page->scriptWorldForContentWorld(worldData);
+    if (!world)
+        return completion({ });
+
+    RefPtr document = frame->document();
+    if (!document)
+        return completion({ });
+
+    document->updateStyleIfNeeded();
+
+    CheckedPtr renderView = document->renderView();
+    if (!renderView)
+        return completion({ });
+
+    auto elements = outOfFlowElements(*renderView);
+    completion(WTF::compactMap(elements, [&](const Ref<Element>& element) -> std::optional<JSHandleInfo> {
+        auto handleAndInfo = createAndPrepareToSendJSHandle(element.get(), *world);
+        if (!handleAndInfo)
+            return std::nullopt;
+        return WTF::move(handleAndInfo->second);
+    }));
 }
 
 void WebFrame::requestContentFrameIdentifierForNode(NodeIdentifier nodeIdentifier, CompletionHandler<void(std::optional<WebCore::FrameIdentifier>&&)>&& completion)

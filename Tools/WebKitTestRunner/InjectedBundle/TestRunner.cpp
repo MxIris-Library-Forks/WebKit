@@ -39,7 +39,6 @@
 #include <WebCore/ResourceLoadObserver.h>
 #include <WebKit/WKBase.h>
 #include <WebKit/WKBundle.h>
-#include <WebKit/WKBundleBackForwardList.h>
 #include <WebKit/WKBundleFrame.h>
 #include <WebKit/WKBundleFramePrivate.h>
 #include <WebKit/WKBundlePage.h>
@@ -772,10 +771,20 @@ void TestRunner::simulateClickBackgroundFetch(JSStringRef identifier)
     postSynchronousPageMessageWithReturnValue("SimulateClickBackgroundFetch", toWK(identifier));
 }
 
-void TestRunner::setGeolocationPermission(bool enabled)
+GeolocationPermissionOptions* toGeolocationPermissionOptions(JSContextRef context, JSValueRef argument)
+{
+    if (!JSValueIsObject(context, argument))
+        return nullptr;
+
+    static GeolocationPermissionOptions options;
+    options.approximate = booleanProperty(context, (JSObjectRef)argument, "approximate", false);
+    return &options;
+}
+
+void TestRunner::setGeolocationPermission(bool enabled, GeolocationPermissionOptions* options)
 {
     // FIXME: This should be done by frame.
-    InjectedBundle::singleton().setGeolocationPermission(enabled);
+    InjectedBundle::singleton().setGeolocationPermission(enabled, options && options->approximate);
 }
 
 void TestRunner::setScreenWakeLockPermission(bool enabled)

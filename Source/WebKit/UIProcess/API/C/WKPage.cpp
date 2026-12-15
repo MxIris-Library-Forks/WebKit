@@ -210,11 +210,6 @@ WKContextRef WKPageGetContext(WKPageRef pageRef)
     return toAPI(protect(protect(toImpl(pageRef)->configuration())->processPool()).ptr());
 }
 
-WKPageGroupRef WKPageGetPageGroup(WKPageRef pageRef)
-{
-    return nullptr;
-}
-
 WKPageConfigurationRef WKPageCopyPageConfiguration(WKPageRef pageRef)
 {
     return toAPILeakingRef(protect(toImpl(pageRef)->configuration())->copy());
@@ -223,20 +218,20 @@ WKPageConfigurationRef WKPageCopyPageConfiguration(WKPageRef pageRef)
 void WKPageLoadURL(WKPageRef pageRef, WKURLRef URLRef)
 {
     CRASH_IF_SUSPENDED;
-    protect(toImpl(pageRef))->loadRequest(URL { toWTFString(URLRef) });
+    protect(toImpl(pageRef))->loadRequest(URL { toWTFString(URLRef).impl() });
 }
 
 void WKPageLoadURLWithShouldOpenExternalURLsPolicy(WKPageRef pageRef, WKURLRef URLRef, bool shouldOpenExternalURLs)
 {
     CRASH_IF_SUSPENDED;
     WebCore::ShouldOpenExternalURLsPolicy shouldOpenExternalURLsPolicy = shouldOpenExternalURLs ? WebCore::ShouldOpenExternalURLsPolicy::ShouldAllow : WebCore::ShouldOpenExternalURLsPolicy::ShouldNotAllow;
-    protect(toImpl(pageRef))->loadRequest(URL { toWTFString(URLRef) }, shouldOpenExternalURLsPolicy);
+    protect(toImpl(pageRef))->loadRequest(URL { toWTFString(URLRef).impl() }, shouldOpenExternalURLsPolicy);
 }
 
 void WKPageLoadURLWithUserData(WKPageRef pageRef, WKURLRef URLRef, WKTypeRef userDataRef)
 {
     CRASH_IF_SUSPENDED;
-    protect(toImpl(pageRef))->loadRequest(URL { toWTFString(URLRef) }, WebCore::ShouldOpenExternalURLsPolicy::ShouldNotAllow, WebCore::NavigationUpgradeToHTTPSBehavior::BasedOnPolicy, nullptr, protect(toImpl(userDataRef)).get());
+    protect(toImpl(pageRef))->loadRequest(URL { toWTFString(URLRef).impl() }, WebCore::ShouldOpenExternalURLsPolicy::ShouldNotAllow, WebCore::NavigationUpgradeToHTTPSBehavior::BasedOnPolicy, nullptr, protect(toImpl(userDataRef)).get());
 }
 
 void WKPageLoadURLRequest(WKPageRef pageRef, WKURLRequestRef urlRequestRef)
@@ -323,7 +318,7 @@ void WKPageLoadAlternateHTMLString(WKPageRef pageRef, WKStringRef htmlStringRef,
 {
     CRASH_IF_SUSPENDED;
     String string = toWTFString(htmlStringRef);
-    protect(toImpl(pageRef))->loadAlternateHTML(dataReferenceFrom(string), encodingOf(string), URL { toWTFString(baseURLRef) }, URL { toWTFString(unreachableURLRef) }, nullptr);
+    protect(toImpl(pageRef))->loadAlternateHTML(dataReferenceFrom(string), encodingOf(string), URL { toWTFString(baseURLRef).impl() }, URL { toWTFString(unreachableURLRef).impl() }, nullptr);
 }
 
 void WKPageLoadPlainTextString(WKPageRef pageRef, WKStringRef plainTextStringRef)
@@ -1259,6 +1254,15 @@ void WKPageRequestExitFullScreen(WKPageRef pageRef)
 #endif
 }
 
+bool WKPageIsInFullScreenForTesting(WKPageRef pageRef)
+{
+#if ENABLE(FULLSCREEN_API)
+    if (RefPtr manager = toImpl(pageRef)->fullScreenManager())
+        return manager->fullscreenState() != WebFullScreenManagerProxy::FullscreenState::NotInFullscreen;
+#endif
+    return false;
+}
+
 void WKPageSetPageFormClient(WKPageRef pageRef, const WKPageFormClientBase* wkClient)
 {
     CRASH_IF_SUSPENDED;
@@ -2048,7 +2052,7 @@ void WKPageSetPageUIClient(WKPageRef pageRef, const WKPageUIClientBase* wkClient
             return true;
         }
 
-        void decidePolicyForGeolocationPermissionRequest(WebPageProxy& page, WebFrameProxy& frame, const FrameInfoData& frameInfo, WebCore::AccuracyMode, Function<void(bool)>& completionHandler) final
+        void decidePolicyForGeolocationPermissionRequest(WebPageProxy& page, WebFrameProxy& frame, const FrameInfoData& frameInfo, WebCore::AccuracyMode, Function<void(std::optional<WebCore::AccuracyMode>)>& completionHandler) final
         {
             if (!m_client.decidePolicyForGeolocationPermissionRequest)
                 return;
@@ -3401,7 +3405,7 @@ void WKPageSetPrivateClickMeasurementTokenPublicKeyURLForTesting(WKPageRef pageR
     if (!pageForTesting)
         return callback(callbackContext);
 
-    pageForTesting->setPrivateClickMeasurementTokenPublicKeyURL(URL { toWTFString(URLRef) }, [callbackContext, callback] {
+    pageForTesting->setPrivateClickMeasurementTokenPublicKeyURL(URL { toWTFString(URLRef).impl() }, [callbackContext, callback] {
         callback(callbackContext);
     });
 }
@@ -3413,7 +3417,7 @@ void WKPageSetPrivateClickMeasurementTokenSignatureURLForTesting(WKPageRef pageR
     if (!pageForTesting)
         return callback(callbackContext);
 
-    pageForTesting->setPrivateClickMeasurementTokenSignatureURL(URL { toWTFString(URLRef) }, [callbackContext, callback] {
+    pageForTesting->setPrivateClickMeasurementTokenSignatureURL(URL { toWTFString(URLRef).impl() }, [callbackContext, callback] {
         callback(callbackContext);
     });
 }
@@ -3425,7 +3429,7 @@ void WKPageSetPrivateClickMeasurementAttributionReportURLsForTesting(WKPageRef p
     if (!pageForTesting)
         return callback(callbackContext);
 
-    pageForTesting->setPrivateClickMeasurementAttributionReportURLs(URL { toWTFString(sourceURL) }, URL { toWTFString(destinationURL) }, [callbackContext, callback] {
+    pageForTesting->setPrivateClickMeasurementAttributionReportURLs(URL { toWTFString(sourceURL).impl() }, URL { toWTFString(destinationURL).impl() }, [callbackContext, callback] {
         callback(callbackContext);
     });
 }

@@ -347,19 +347,28 @@ end
 # - C calls are still given the Instruction* rather than the PC index.
 #   This requires an add before the call, and a sub after.
 const PC = t4 # When changing this, make sure LLIntPC is up to date in LLIntPCRanges.h
-if ARM64 or ARM64E or RISCV64
+if ARM64 or ARM64E
     const metadataTable = csr6
     const PB = csr7
     const numberTag = csr8
+    const numberTagMask = TagNumber
+    const notCellMask = NotCellMask
+elsif RISCV64
+    const metadataTable = csr6
+    const PB = csr7
+    const numberTag = csr8
+    const numberTagMask = numberTag
     const notCellMask = csr9
 elsif X86_64
     const metadataTable = csr1
     const PB = csr2
     const numberTag = csr3
+    const numberTagMask = numberTag
     const notCellMask = csr4
 elsif C_LOOP
     const PB = csr0
     const numberTag = csr1
+    const numberTagMask = numberTag
     const notCellMask = csr2
     const metadataTable = csr3
 end
@@ -669,6 +678,8 @@ const CallSiteIndex = ArgumentCountIncludingThis + HighWordOffset
 # String flags.
 const isRopeInPointer = constexpr JSString::isRopeInPointer
 const HashFlags8BitBuffer = constexpr StringImpl::s_hashFlag8BitBuffer
+
+const RopeLengthOffset = JSRopeString::m_compactFibers + JSRopeString::CompactFibers::m_length
 
 # Copied from PropertyOffset.h
 const firstOutOfLineOffset = constexpr firstOutOfLineOffset
@@ -1609,7 +1620,9 @@ end
     loadp CodeBlock::m_metadata[t1], metadataTable
 
     move TagNumber, numberTag
-    addq NotCellMaskLowBits, numberTag, notCellMask
+    if not (ARM64 or ARM64E)
+        addq NotCellMaskLowBits, numberTag, notCellMask
+    end
 end
 
 # Expects that CodeBlock is in t1, which is what prologue() leaves behind.
@@ -1643,7 +1656,7 @@ end
 macro doReturn()
     restoreCalleeSavesUsedByLLInt()
     restoreCallerPCAndCFR()
-    if ARM64E
+    if ARM64E and JIT_CAGE and not JIT_CAGE_RELAXATION
         leap _g_config, a2
         jmp JSCConfigGateMapOffset + (constexpr Gate::returnFromLLInt) * PtrSize[a2], NativeToJITGatePtrTag
     else
@@ -2075,9 +2088,11 @@ if ARM64E
     _exceptionHandlerTrampoline:
         jmp a0, ExceptionHandlerPtrTag
 
-    global _returnFromLLIntTrampoline
-    _returnFromLLIntTrampoline:
-        ret
+    if JIT_CAGE and not JIT_CAGE_RELAXATION
+        global _returnFromLLIntTrampoline
+        _returnFromLLIntTrampoline:
+            ret
+    end
 
     global _jsTrampolineProgramPrologue
     _jsTrampolineProgramPrologue:

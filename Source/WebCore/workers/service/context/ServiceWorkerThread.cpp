@@ -30,9 +30,7 @@
 #include "BackgroundFetchManager.h"
 #include "BackgroundFetchUpdateUIEvent.h"
 #include "CacheStorageProvider.h"
-#include "CommonAtomStrings.h"
 #include "ContentSecurityPolicyResponseHeaders.h"
-#include "EventLoop.h"
 #include "EventNames.h"
 #include "ExtendableMessageEvent.h"
 #include "IDBConnectionProxy.h"
@@ -57,6 +55,7 @@
 #include "ServiceWorkerRegistrationBackgroundFetchAPI.h"
 #include "ServiceWorkerWindowClient.h"
 #include "SocketProvider.h"
+#include "TaskSource.h"
 #include "WorkerDebuggerProxy.h"
 #include "WorkerLoaderProxy.h"
 #include "WorkerObjectProxy.h"
@@ -159,7 +158,6 @@ ServiceWorkerThread::ServiceWorkerThread(ServiceWorkerContextData&& contextData,
     , m_notificationClient(WTF::move(notificationClient))
 {
     ASSERT(isMainThread());
-    initializeCommonAtomStrings();
 }
 
 ServiceWorkerThread::~ServiceWorkerThread() = default;
@@ -179,7 +177,7 @@ void ServiceWorkerThread::runEventLoop()
 void ServiceWorkerThread::queueTaskToFireEvent(Function<void(ServiceWorkerGlobalScope&)>&& callback)
 {
     Ref serviceWorkerGlobalScope = downcast<ServiceWorkerGlobalScope>(*globalScope());
-    protect(serviceWorkerGlobalScope->eventLoop())->queueTask(TaskSource::DOMManipulation, [serviceWorkerGlobalScope, callback = WTF::move(callback)] {
+    serviceWorkerGlobalScope->queueTask(TaskSource::DOMManipulation, [serviceWorkerGlobalScope, callback = WTF::move(callback)] {
         if (serviceWorkerGlobalScope->activeDOMObjectsAreStopped())
             return;
         callback(serviceWorkerGlobalScope);

@@ -268,6 +268,7 @@ class VisiblePosition;
 class LayoutRect;
 
 enum class AccessibilityMode : uint8_t;
+enum class AccuracyMode : bool;
 enum class ActivityState : uint16_t;
 enum class AdjustViewSize : bool;
 enum class COEPDisposition : bool;
@@ -950,6 +951,8 @@ public:
     void allFrameTreeSyncDataChangedInAnotherProcess(WebCore::FrameIdentifier, Ref<WebCore::FrameTreeSyncData>&&);
 
     void broadcastFrameGeometryUpdatesIfNeeded();
+    void scrollAndCallAfterRemoteParentScrolls(NOESCAPE const Function<void()>& scroll, CompletionHandler<void()>&&);
+    CallbackAggregator* remoteParentScrollCallbackAggregator() const LIFETIME_BOUND { return m_remoteParentScrollCallbackAggregator.get(); }
 
     // Updates visible rect state (e.g. windowClipRect and exposedContentRect) in this process using
     // clipping rects from a parent frame process.
@@ -2000,6 +2003,7 @@ public:
     NODELETE void updateCurrentModifierState(OptionSet<WebCore::PlatformEventModifier> modifiers);
 
     inline UserContentControllerIdentifier userContentControllerIdentifier() const;
+    RefPtr<InjectedBundleScriptWorld> scriptWorldForContentWorld(const ContentWorldData&);
 
 #if ENABLE(WK_WEB_EXTENSIONS)
     WebExtensionControllerProxy* webExtensionControllerProxy() const
@@ -2789,7 +2793,7 @@ private:
     void extendSandboxForFilesFromOpenPanel(Vector<SandboxExtensionHandle>&&);
 #endif
 
-    void didReceiveGeolocationPermissionDecision(GeolocationIdentifier, const String& authorizationToken);
+    void didReceiveGeolocationPermissionDecision(GeolocationIdentifier, const String& authorizationToken, WebCore::AccuracyMode);
 
 #if ENABLE(MEDIA_STREAM)
     void userMediaAccessWasGranted(WebCore::UserMediaRequestIdentifier, WebCore::CaptureDevice&& audioDeviceUID, WebCore::CaptureDevice&& videoDeviceUID, WebCore::MediaDeviceHashSalts&& mediaDeviceIdentifierHashSalt, Vector<SandboxExtensionHandle>&&, CompletionHandler<void()>&&);
@@ -3408,6 +3412,7 @@ private:
         std::optional<WebCore::FrameViewportInfo> viewportInfo;
     };
     WeakHashMap<WebCore::Frame, LastSentFrameGeometry> m_lastSentFrameGeometry;
+    RefPtr<CallbackAggregator> m_remoteParentScrollCallbackAggregator;
 
     WebCore::DevicePostureType m_devicePostureType { WebCore::DevicePostureType::Continuous };
 

@@ -47,6 +47,7 @@ list(APPEND WebCore_SOURCES
 
     platform/Cursor.cpp
     platform/LocalizedStrings.cpp
+    platform/LocalizedStringsBase.cpp
     platform/StaticPasteboard.cpp
 
     platform/audio/PlatformMediaSessionManager.cpp
@@ -213,7 +214,6 @@ if (USE_CAIRO)
         platform/graphics/win/FontCustomPlatformDataWin.cpp
         platform/graphics/win/FontDescriptionWin.cpp
         platform/graphics/win/FontPlatformDataWin.cpp
-        platform/graphics/win/FontWin.cpp
         platform/graphics/win/GlyphPageTreeNodeWin.cpp
         platform/graphics/win/SimpleFontDataWin.cpp
 

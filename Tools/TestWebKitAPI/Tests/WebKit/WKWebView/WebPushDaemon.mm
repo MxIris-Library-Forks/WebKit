@@ -319,7 +319,7 @@ template<> struct TestArgumentCoder<URL> {
         auto string = decoder.template decode<String>();
         if (!string)
             return std::nullopt;
-        return { URL(WTF::move(*string)) };
+        return { URL(WTF::move(*string).releaseImpl()) };
     }
 };
 
@@ -2264,7 +2264,7 @@ TEST_F(WebPushDBuiltInTest, ImplicitSilentPushTimerIgnoredForInspectedContexts)
 
     auto setServiceWorkerIsBeingInspected = [&](const String& originString) {
         __block bool webPushDaemonDone = false;
-        sender.sendWithAsyncReplyWithoutUsingIPCConnection(Messages::PushClientConnection::SetServiceWorkerIsBeingInspected(URL(originString), true), ^() {
+        sender.sendWithAsyncReplyWithoutUsingIPCConnection(Messages::PushClientConnection::SetServiceWorkerIsBeingInspected(URL(originString.impl()), true), ^() {
             webPushDaemonDone = true;
         });
         TestWebKitAPI::Util::run(&webPushDaemonDone);
@@ -2333,7 +2333,7 @@ public:
     WebPushDBuiltInWebCentersTest()
         : WebPushDTest(LaunchOnlyOnce::Yes, htmlSource, InstallDataStoreDelegate::Yes, BuiltInNotificationsEnabled::Yes, BuiltInWebCenters::Yes)
     {
-        FileSystem::deleteNonEmptyDirectory(webCenterBundlesDirectory());
+        FileSystem::deleteNonEmptyDirectory(webCenterBundlesDirectory().impl());
     }
 
     String webCenterBundlesDirectory()
@@ -2366,7 +2366,7 @@ public:
 
     String webCenterBundle(const String& centerIdentifier)
     {
-        RetainPtr infoPlistPath = FileSystem::pathByAppendingComponents(webCenterBundlesDirectory(), std::initializer_list<StringView>({ centerIdentifier, "Contents"_s, "Info.plist"_s })).createNSString();
+        RetainPtr infoPlistPath = createNSString(FileSystem::pathByAppendingComponents(webCenterBundlesDirectory(), std::initializer_list<StringView>({ centerIdentifier, "Contents"_s, "Info.plist"_s })));
         RetainPtr<NSDictionary> info = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath.get()];
         if (!info)
             return { };

@@ -40,75 +40,17 @@ oY6V/ODyNFzbMOIJct2IHbiUf4aaoI6Khm30OcKovDlA+lame0EUE7Zns7XmZOi2JQoglzlV7YOl
 jq3mNhQIq6z+Js/yoLwjxBvSKKROIDHQ4RpOJ+Ryzzyn1Dupiq3Khx2ypYrL6g==
 '''
 
-[[legacy]]
-selectors = [
-    { name = "_setTitle:", class = "?" },
-    { name = "_title", class = "?" },
-]
-requires = ["!HAVE_LINK_PRESENTATION_CHANGE_FOR_RADAR_115801517"]
-
 # ------------------------------------------------------------------------
 # Below are uncategorized and unconditionally used SPI introduced in older
 # releases.
 # ------------------------------------------------------------------------
 
 [[legacy]]
-symbols = [
-    "CGPathAddContinuousRoundedRect",
-]
 
 [[legacy]]
 classes = [
-    "AVBackgroundView",
-    "AVOutputDeviceMenuController",
-    "AVPlayerController",
-    "AVTouchBarMediaSelectionOption",
-    "LSBundleProxy",
-    "RVItem",
-    "RVSelection",
-    "UITextEffectsWindow",
-    "__AVPlayerLayerView",
 ]
 selectors = [
-    { name = "_disambiguated_due_to_CIImage_colorWithCGColor:", class = "?" },
-    { name = "_htmlDocumentFragmentString:documentAttributes:subresources:", class = "?" },
-    { name = "_isHostedInAnotherProcess", class = "?" },
-    { name = "_setIgnoreAppSupportedOrientations:", class = "?" },
-    { name = "borderThickness", class = "?" },
-    { name = "bundleProxyWithAuditToken:error:", class = "?" },
-    { name = "currentTimeStamp", class = "?" },
-    { name = "currentValue", class = "AVValueTiming" },
-    { name = "document:attachment:forURL:", class = "?" },
-    { name = "fontWithFamilyName:traits:size:", class = "?" },
-    { name = "highlightRange", class = "?" },
-    { name = "initWithPlayerLayerView:", class = "?" },
-    { name = "initWithText:selectedRange:", class = "?" },
-    { name = "pictureInPicturePlayerLayerView", class = "?" },
-    { name = "revealRangeAtIndex:selectedRanges:shouldUpdateSelection:", class = "?" },
-    { name = "setAllowsHitTesting:", class = "?" },
-    { name = "setHeaderLevel:", class = "?" },
-    { name = "sharedTextEffectsWindowForWindowScene:", class = "?" },
-    { name = "startRoutingVideoToPictureInPicturePlayerLayerView", class = "?" },
-    { name = "stopRoutingVideoToPictureInPicturePlayerLayerView", class = "?" },
-    { name = "valueForTimeStamp:", class = "?" },
-    { name = "valueTimingWithAnchorValue:anchorTimeStamp:rate:", class = "?" },
-    { name = "viewControllerForView:", class = "?" },
 ]
 symbols = [
-    "CGContextDrawPDFPageWithAnnotations",
-    "CGIOSurfaceContextCreateImage",
-    "CGIOSurfaceContextCreateImageReference",
-    "CTFontCreateForCharactersWithLanguageAndOption",
-    "CTFontDescriptorCreateForCSSFamily",
-    "CTFontDescriptorCreateWithAttributesAndOptions",
-    "CTFontDescriptorGetOptions",
-    "CTFontGetAccessibilityBoldWeightOfWeight",
-    "FPFontCopyPostScriptName",
-    "FPFontCopySFNTData",
-    "FPFontCreateFontsFromData",
-    "SecCertificateGetSignatureHashAlgorithm",
-    "SecTrustDeserialize",
-    "SecTrustSerialize",
-    "SecTrustSetClientAuditToken",
-    "CFStringGetRangeOfCharacterClusterAtIndex",
 ]

@@ -69,10 +69,7 @@ FunctionDebugInfo& ModuleInformation::ensureFunctionDebugInfo(FunctionCodeIndex 
     auto& info = debugInfo->functionIndexToData.add(functionIndex, FunctionDebugInfo()).iterator->value;
     auto functionData = debugInfo->source.subspan(function.start, function.data.size());
 
-    // parseForDebugInfo hands the module information to IPIntGenerator and FunctionParser, which
-    // both take it non-const; nothing on this path mutates it. Same cast as WasmIPIntSlowPaths.cpp
-    // makes for BBQPlan.
-    parseForDebugInfo(functionData, rtt.get(), const_cast<ModuleInformation&>(*this), functionIndex, info);
+    parseForDebugInfo(functionData, rtt.get(), *this, functionIndex, info);
     dataLogLnIf(Options::verboseWasmDebugger(), "[ModuleDebugInfo] Debug info collection completed for function ", functionIndex, " with ", info.offsetToNextInstructions.size(), " instruction mappings and ", info.locals.size(), " locals");
     return info;
 }
@@ -113,7 +110,7 @@ String ModuleInformation::declaredName() const
         // LLDB normalizes "//" -> "/" in library names (FileSpec treats them as paths),
         // so we strip the URL scheme and store only "host/path" to avoid mangling.
         auto sourceURL = makeString(this->sourceURL);
-        URL url { sourceURL };
+        URL url { sourceURL.impl() };
         if (url.isValid() && !url.host().isEmpty())
             result.append(makeString(url.host(), url.path()));
         else

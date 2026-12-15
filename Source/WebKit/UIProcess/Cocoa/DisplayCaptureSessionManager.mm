@@ -146,7 +146,7 @@ Ref<TabCapturePicker> DisplayCaptureSessionManager::startTabPicker(WebPageProxy&
 
 Ref<TabCapturePicker> DisplayCaptureSessionManager::showTabPickerForTesting(WebPageProxy& requestingPage, CompletionHandler<void(RefPtr<WebPageProxy>&&)>&& callback)
 {
-    return startTabPicker(requestingPage, WebCore::SecurityOriginData::fromURL(URL { requestingPage.currentURL() }), WTF::move(callback));
+    return startTabPicker(requestingPage, WebCore::SecurityOriginData::fromURL(URL { requestingPage.currentURL().impl() }), WTF::move(callback));
 }
 
 void DisplayCaptureSessionManager::startTabCapture(UserMediaPermissionRequestProxy& request, WebPageProxy& capturedPage, CompletionHandler<void(std::optional<WebCore::CaptureDevice>)>&& completionHandler)
@@ -299,11 +299,28 @@ void DisplayCaptureSessionManager::promptForGetDisplayMedia(UserMediaPermissionR
 {
     ASSERT(request.isPending());
 
+    if (promptType == UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::UserChoose && protect(page.preferences())->screenCaptureForTabEnabled()) {
+        showScreenCapturePermissionPrompt(request, page, [this, weakPage = WeakPtr { page }, request = Ref { request }, origin, completionHandler = WTF::move(completionHandler)](auto chosenPromptType) mutable {
+            RefPtr protectedPage = weakPage;
+            if (!protectedPage || !chosenPromptType) {
+                completionHandler(std::nullopt);
+                return;
+            }
+
+            ASSERT(*chosenPromptType != UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::UserChoose);
+            promptForGetDisplayMedia(request, *chosenPromptType, *protectedPage, origin, WTF::move(completionHandler));
+        });
+        return;
+    }
+
     if (useMockCaptureDevices()) {
 #if HAVE(WINDOW_CAPTURE)
         if (protect(page.preferences())->screenCaptureForTabEnabled()) {
             RefPtr pageForTesting = page.pageForTesting();
-            if (RefPtr capturedPage = pageForTesting ? pageForTesting->tabPickedForGetDisplayMediaForTesting() : nullptr) {
+            RefPtr capturedPage = pageForTesting ? pageForTesting->tabPickedForGetDisplayMediaForTesting() : nullptr;
+            if (!capturedPage && promptType == UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::Tab)
+                capturedPage = &page;
+            if (capturedPage) {
                 startTabCapture(request, *capturedPage, WTF::move(completionHandler));
                 return;
             }
@@ -314,9 +331,7 @@ void DisplayCaptureSessionManager::promptForGetDisplayMedia(UserMediaPermissionR
         completionHandler([&] -> std::optional<WebCore::CaptureDevice> {
             switch (promptType) {
             case UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::Tab:
-                if (!protect(page.preferences())->screenCaptureForTabEnabled())
-                    return std::nullopt;
-                return deviceSelectedForTesting(WebCore::CaptureDevice::DeviceType::BrowserTab, index);
+                return std::nullopt;
             case UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::Window:
                 return deviceSelectedForTesting(WebCore::CaptureDevice::DeviceType::Window, index);
             case UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::WindowOrScreen:
@@ -344,20 +359,6 @@ void DisplayCaptureSessionManager::promptForGetDisplayMedia(UserMediaPermissionR
         }
 #endif
         completionHandler(std::nullopt);
-        return;
-    }
-
-    if (promptType == UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::UserChoose && protect(page.preferences())->screenCaptureForTabEnabled()) {
-        showScreenCapturePermissionPrompt(request, page, [this, weakPage = WeakPtr { page }, request = Ref { request }, origin, completionHandler = WTF::move(completionHandler)](auto chosenPromptType) mutable {
-            RefPtr protectedPage = weakPage;
-            if (!protectedPage || !chosenPromptType) {
-                completionHandler(std::nullopt);
-                return;
-            }
-
-            ASSERT(*chosenPromptType != UserMediaPermissionRequestProxy::UserMediaDisplayCapturePromptType::UserChoose);
-            promptForGetDisplayMedia(request, *chosenPromptType, *protectedPage, origin, WTF::move(completionHandler));
-        });
         return;
     }
 

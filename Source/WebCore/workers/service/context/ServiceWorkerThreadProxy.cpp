@@ -30,7 +30,6 @@
 #include "CacheStorageProvider.h"
 #include "DocumentLoader.h"
 #include "DocumentSettingsValues.h"
-#include "EventLoop.h"
 #include "EventNames.h"
 #include "FetchLoader.h"
 #include "FetchLoaderClient.h"
@@ -50,6 +49,7 @@
 #include "Settings.h"
 #include "SocketProvider.h"
 #include "StorageConnection.h"
+#include "TaskSource.h"
 #include "WebRTCProvider.h"
 #include "WorkerGlobalScope.h"
 #include <wtf/Borrow.h>
@@ -199,7 +199,7 @@ void ServiceWorkerThreadProxy::notifyNetworkStateChange(bool isOnline)
     postTaskForModeToWorkerOrWorkletGlobalScope([isOnline] (ScriptExecutionContext& context) {
         auto& globalScope = downcast<WorkerGlobalScope>(context);
         globalScope.setIsOnline(isOnline);
-        protect(globalScope.eventLoop())->queueTask(TaskSource::DOMManipulation, [globalScope = Ref { globalScope }, isOnline] {
+        globalScope.queueTask(TaskSource::DOMManipulation, [globalScope = Ref { globalScope }, isOnline] {
             globalScope->dispatchEvent(Event::create(isOnline ? eventNames().onlineEvent : eventNames().offlineEvent, Event::CanBubble::No, Event::IsCancelable::No));
         });
     }, WorkerRunLoop::defaultMode());
@@ -223,7 +223,7 @@ static inline bool isValidFetch(const ResourceRequest& request, const FetchOptio
     }
 
     String origin = request.httpOrigin();
-    URL url { origin.isEmpty() ? referrer : origin };
+    URL url { (origin.isEmpty() ? referrer : origin).impl() };
     if (url.protocolIsInHTTPFamily() && !protocolHostAndPortAreEqual(url, serviceWorkerURL)) {
         RELEASE_LOG_ERROR(ServiceWorker, "Should not intercept a non navigation load that is not originating from a same-origin context as the service worker URL");
         ASSERT(url.host() == serviceWorkerURL.host());

@@ -363,7 +363,7 @@ ALLOW_DEPRECATED_DECLARATIONS_END
     }();
 
     auto result = FileSystem::openTemporaryFile("SystemPreview"_s, fileExtension);
-    _filePath = result.first;
+    _filePath = WTF::move(result.first);
     _fileHandle = WTF::move(result.second);
     ASSERT(_fileHandle);
 
@@ -475,7 +475,7 @@ void SystemPreviewController::begin(WebProcessProxy& process, const URL& url, co
         protectedThis->m_qlPreviewControllerDelegate = adoptNS([[_WKPreviewControllerDelegate alloc] initWithSystemPreviewController:protectedThis]);
         [protectedThis->m_qlPreviewController setDelegate:protectedThis->m_qlPreviewControllerDelegate.get()];
 
-        protectedThis->m_qlPreviewControllerDataSource = adoptNS([[_WKPreviewControllerDataSource alloc] initWithSystemPreviewController:protectedThis MIMEType:@"model/vnd.usdz+zip" originatingPageURL:URL { webPageProxy->currentURL() }]);
+        protectedThis->m_qlPreviewControllerDataSource = adoptNS([[_WKPreviewControllerDataSource alloc] initWithSystemPreviewController:protectedThis MIMEType:@"model/vnd.usdz+zip" originatingPageURL:URL { webPageProxy->currentURL().impl() }]);
         [protectedThis->m_qlPreviewController setDataSource:protectedThis->m_qlPreviewControllerDataSource.get()];
 
         [presentingViewController presentViewController:protectedThis->m_qlPreviewController.get() animated:YES completion:nullptr];

@@ -19,10 +19,12 @@ symbols = [
     "CTTypesetterCreateWithUniCharProviderAndOptions",
 ]
 
-# CoreText SPI used for system UI fonts, Dynamic Type text styles and font
-# identification. Public API can replace it: CTFontCreateUIFontForLanguage,
-# UIFontDescriptor / UIFont text style API, font names (system UI fonts begin
-# with "."), CTFontDescriptorCreateWithNameAndSize and CTFontCopyTable.
+# CoreText SPI used for system UI fonts, Dynamic Type text styles, the Bold Text
+# accessibility setting and font identification. Public API can replace it:
+# CTFontCreateUIFontForLanguage, UIFontDescriptor / UIFont text style API,
+# UIAccessibilityIsBoldTextEnabled() / UITraitCollection.legibilityWeight, font
+# names (system UI fonts begin with "."), CTFontDescriptorCreateWithNameAndSize
+# and CTFontCopyTable.
 [[temporary-usage]]
 request = "rdar://194460435"
 cleanup = "rdar://194460440"
@@ -33,19 +35,46 @@ symbols = [
     "CTFontDescriptorCreateWithTextStyleAndAttributes",
     "CTFontDescriptorGetTextStyleSize",
     "CTFontDescriptorIsSystemUIFont",
+    "CTFontGetAccessibilityBoldWeightOfWeight",
     "CTFontGetPhysicalSymbolicTraits",
     "CTFontIsAppleColorEmoji",
     "CTFontIsSystemUIFont",
 ]
 
-# Used to load web fonts with CoreText's memory-safe font parsing. Other engines
-# can use the public CTFontManagerCreateFontDescriptorFromData after sanitizing
-# web fonts themselves.
+# Used to load web fonts with CoreText's system or memory-safe font parser.
+# Other engines sanitize web fonts with their own sanitizer (Chromium and Firefox
+# use OTS) before loading them, so this hardening doesn't apply to them.
 [[not-web-essential]]
 request = "rdar://194460785"
 symbols = [
     "CTFontManagerCreateMemorySafeFontDescriptorFromData",
+    "FPFontCopyPostScriptName",
+    "FPFontCopySFNTData",
+    "FPFontCreateFontsFromData",
 ]
+
+# Used to serialize fonts and recreate them exactly in another process. Other
+# engines can use public CTFontDescriptorCopyAttributes /
+# CTFontDescriptorCreateWithAttributes or send the font data itself.
+[[equivalent-api]]
+request = "rdar://194854421"
+symbols = [
+    "CTFontDescriptorCreateWithAttributesAndOptions",
+    "CTFontDescriptorGetOptions",
+]
+
+# Used for font fallback. Other browsers can use public
+# CTFontCreateForStringWithLanguage and check kCTFontRegistrationScopeAttribute
+# to exclude user-installed fonts.
+[[equivalent-api]]
+request = "rdar://194854658"
+symbols = ["CTFontCreateForCharactersWithLanguageAndOption"]
+
+# Used to get the system's per-locale fonts for the CSS generic families. Other
+# engines choose their own default fonts for generic families.
+[[not-web-essential]]
+request = "rdar://194854777"
+symbols = ["CTFontDescriptorCreateForCSSFamily"]
 
 # DataDetectors is used to implement Apple-specific data detection features
 # (detected links in page content, their context menus and previews, telephone
@@ -608,7 +637,6 @@ classes = [
     "AVContentKeyReportGroup",
     "AVOutputContext",
     "AVStreamDataParser",
-    "AVValueTiming",
 ]
 selectors = [
     { name = "_setPreventsSleepDuringVideoPlayback:", class = "?" },
@@ -1011,8 +1039,9 @@ symbols = [
 ]
 
 # Use of CoreGraphics and CoreAnimation for WebKit's rendering and compositing:
-# recording text drawing into display lists, IOSurface-backed contexts, graphics
-# state bookkeeping, partial repaints, drawing-style fast paths and native look.
+# recording text drawing into display lists, IOSurface-backed contexts and image
+# snapshots, graphics state bookkeeping, partial repaints, drawing-style fast paths
+# and native look.
 # Other browser engines can provide their own renderer and compositor
 # implementations.
 [[not-web-essential]]
@@ -1046,11 +1075,14 @@ symbols = [
     "CGGStateGetFontSize",
     "CGGStateGetStrokeColor",
     "CGGStateGetStyle",
+    "CGIOSurfaceContextCreateImage",
+    "CGIOSurfaceContextCreateImageReference",
     "CGIOSurfaceContextCreateWithOptions",
     "CGIOSurfaceContextGetBitmapInfo",
     "CGIOSurfaceContextGetColorSpace",
     "CGIOSurfaceContextInvalidateSurface",
     "CGImageSetProperty",
+    "CGPathAddContinuousRoundedRect",
     "CGPatternCreateWithImage2",
     "CGSNextRect",
     "CGSRegionEnumerator",
@@ -1312,6 +1344,48 @@ selectors = [
     { name = "webPlayerLayer", class = "?" },
 ]
 
+# Used to show WebKit's video in AVKit's native fullscreen and picture-in-picture
+# UI, although playback doesn't go through an AVPlayer: WebAVPlayerController
+# stands in for AVKit's player controller and reports the playback position with
+# AVValueTiming, and AVKit routes the video through WebKit's subclass of
+# __AVPlayerLayerView. Other browsers can use public AVPictureInPictureController
+# with a sample buffer display layer content source and playback delegate, and
+# AVPlayerViewController with an AVPlayer or their own fullscreen UI.
+[[equivalent-api]]
+request = "rdar://195043580"
+classes = [
+    "AVPlayerController",
+    "AVValueTiming",
+    "__AVPlayerLayerView",
+]
+selectors = [
+    { name = "currentTimeStamp", class = "?" },
+    { name = "currentValue", class = "AVValueTiming" },
+    { name = "initWithPlayerLayerView:", class = "?" },
+    { name = "pictureInPicturePlayerLayerView", class = "?" },
+    { name = "startRoutingVideoToPictureInPicturePlayerLayerView", class = "?" },
+    { name = "stopRoutingVideoToPictureInPicturePlayerLayerView", class = "?" },
+    { name = "valueForTimeStamp:", class = "?" },
+    { name = "valueTimingWithAnchorValue:anchorTimeStamp:rate:", class = "?" },
+]
+
+# Used to let fullscreen video rotate even when the app embedding WebKit doesn't
+# support that orientation. Other browsers can use public
+# -[UIViewController supportedInterfaceOrientations] and
+# -[UIWindowSceneDelegate supportedInterfaceOrientationsForWindowScene:].
+[[equivalent-api]]
+request = "rdar://195043882"
+selectors = [
+    { name = "_setIgnoreAppSupportedOrientations:", class = "?" },
+]
+
+# Used for the material background of the element fullscreen controls. Other
+# browsers can use public UIVisualEffectView with UIBlurEffect and
+# UIVibrancyEffect.
+[[equivalent-api]]
+request = "rdar://195043669"
+classes = ["AVBackgroundView"]
+
 # Used to allow camera capture while multitasking and to undo audio ducking during
 # capture. Other browsers can use public -[AVCaptureSession
 # setMultitaskingCameraAccessEnabled:] and the public voice processing ducking
@@ -1446,4 +1520,155 @@ symbols = [
     "QLTypeCopyBestMimeTypeForURLAndMimeType",
     "QLTypeCopyUTIForURLAndMimeType",
     "_CFRunLoopSetPerCalloutAutoreleasepoolEnabled",
+]
+
+# Used to match the native focus ring look. Other browsers can draw their own
+# focus rings.
+[[not-web-essential]]
+request = "rdar://194670854"
+selectors = [
+    { name = "borderThickness", class = "?" },
+]
+
+# Used for Look Up, to find the word or phrase to look up around the selection or
+# the tapped location (RVItem, RVSelection). Other browsers can find word ranges
+# with public NLTokenizer and show definitions with the system Look Up action of
+# BETextInteraction's edit menu or UIReferenceLibraryViewController.
+[[equivalent-api]]
+request = "rdar://194565568"
+classes = [
+    "RVItem",
+    "RVSelection",
+]
+selectors = [
+    { name = "highlightRange", class = "?" },
+    { name = "initWithText:selectedRange:", class = "?" },
+    { name = "revealRangeAtIndex:selectedRanges:shouldUpdateSelection:", class = "?" },
+]
+
+# Used to find a view's view controller and create colors. Other browsers can walk
+# -[UIResponder nextResponder] until they reach a UIViewController, and use public
+# +[UIColor colorWithCGColor:].
+[[equivalent-api]]
+request = "rdar://194865095"
+selectors = [
+    { name = "_disambiguated_due_to_CIImage_colorWithCGColor:", class = "?" },
+    { name = "viewControllerForView:", class = "?" },
+]
+
+# Used to detect when the embedding app's window is hosted in another process
+# (view services). A browser app's own windows are not remotely hosted.
+[[not-web-essential]]
+request = "rdar://194865392"
+selectors = [
+    { name = "_isHostedInAnotherProcess", class = "?" },
+]
+
+# Used for fonts and headers when converting HTML to attributed strings. Other
+# browsers can use public -[UIFontDescriptor fontDescriptorWithSymbolicTraits:]
+# with +[UIFont fontWithDescriptor:size:], and
+# +[NSPresentationIntent headerIntentWithIdentity:level:nestedInsideIntent:].
+[[equivalent-api]]
+request = "rdar://194865115"
+selectors = [
+    { name = "fontWithFamilyName:traits:size:", class = "?" },
+    { name = "setHeaderLevel:", class = "?" },
+]
+
+# Used to let Apple Mail's WebMessageDocument supply attachments when converting
+# HTML to attributed strings. Only Mail implements it.
+[[not-web-essential]]
+request = "rdar://194865071"
+selectors = [
+    { name = "document:attachment:forURL:", class = "?" },
+]
+
+# Use of CoreAnimation to disable hit-testing on video player layers. Other
+# browser engines can provide their own compositor implementations.
+[[not-web-essential]]
+request = "rdar://194647690"
+selectors = [
+    { name = "setAllowsHitTesting:", class = "?" },
+]
+
+# Used to place the fullscreen video window just below the text effects window.
+# No web-visible effect.
+[[not-web-essential]]
+request = "rdar://194865745"
+classes = ["UITextEffectsWindow"]
+selectors = [
+    { name = "sharedTextEffectsWindowForWindowScene:", class = "?" },
+]
+
+# Used to draw PDF images with their annotations. Other browsers can use public
+# -[PDFPage drawWithBox:toContext:]. WebKit already draws PDF images with PDFKit on
+# macOS (USE(PDFKIT_FOR_PDFDOCUMENTIMAGE)) and plans to enable that path on iOS,
+# which will remove this use.
+[[equivalent-api]]
+request = "rdar://194866052"
+symbols = ["CGContextDrawPDFPageWithAnnotations"]
+
+# Used to attribute audio sessions to the host app. Other browsers get the same
+# attribution through public BrowserEngineKit API (BEMediaEnvironment).
+[[equivalent-api]]
+request = "rdar://194565370"
+classes = ["LSBundleProxy"]
+selectors = [
+    { name = "bundleProxyWithAuditToken:error:", class = "?" },
+]
+
+# Used for grapheme cluster boundaries (caret movement, font fallback) and
+# Backspace boundaries. Other engines implement these themselves with ICU
+# grapheme breaking and their own Backspace rules (e.g. Blink's
+# BackspaceStateMachine).
+[[not-web-essential]]
+request = "rdar://194857647"
+symbols = ["CFStringGetRangeOfCharacterClusterAtIndex"]
+
+# Used to convert attributed strings (pasted or dropped rich text, inserted
+# attributed strings) to HTML. Other browsers can use public
+# -[NSAttributedString dataFromRange:documentAttributes:error:] with
+# NSHTMLTextDocumentType.
+[[equivalent-api]]
+request = "rdar://194857637"
+selectors = [
+    { name = "_htmlDocumentFragmentString:documentAttributes:subresources:", class = "?" },
+]
+
+# Used to set and read URL titles for the pasteboard and share sheet. Other
+# browsers can use public LPLinkMetadata, as WebKit does when
+# HAVE(LINK_PRESENTATION_CHANGE_FOR_RADAR_115801517) is set.
+[[equivalent-api]]
+request = "rdar://194857350"
+selectors = [
+    { name = "_setTitle:", class = "?" },
+    { name = "_title", class = "?" },
+]
+requires = ["!HAVE_LINK_PRESENTATION_CHANGE_FOR_RADAR_115801517"]
+
+# Used to attribute trust evaluation to the hosting app. Other browsers' extension
+# processes already belong to their app.
+[[not-web-essential]]
+request = "rdar://194648229"
+symbols = [
+    "SecTrustSetClientAuditToken",
+]
+
+# Used to store trust objects in the disk cache and other persistent stores.
+# Other browsers can serialize the certificate chain and recreate trust objects
+# with public SecTrustCreateWithCertificates.
+[[equivalent-api]]
+request = "rdar://194845552"
+symbols = [
+    "SecTrustDeserialize",
+    "SecTrustSerialize",
+]
+
+# Used to detect certificates signed with SHA-1. Other browsers can parse the
+# signature algorithm out of the DER data returned by public
+# SecCertificateCopyData.
+[[equivalent-api]]
+request = "rdar://194845344"
+symbols = [
+    "SecCertificateGetSignatureHashAlgorithm",
 ]

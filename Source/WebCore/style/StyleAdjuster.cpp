@@ -895,6 +895,16 @@ void Adjuster::adjust(Style::ComputedStyle& style) const
     bool isInlineBox = style.display() == DisplayType::InlineFlow || style.display() == DisplayType::InlineRuby || style.display() == DisplayType::RubyBase;
     style.setEffectiveWrapInsideAvoid(style.wrapInside() == WrapInside::Avoid || (isInlineBox && m_parentStyle->effectiveWrapInsideAvoid()));
 
+#if ENABLE(SPATIAL_PORTAL)
+    bool parentInSpatialPortalScope = m_parentStyle->isInSpatialPortalScope() && !isInTopLayerOrBackdrop(style, m_element.get());
+    bool canEstablishSpatialPortal = style.spatial() == SpatialType::Portal
+        && style.display().doesGenerateBox()
+        && !isInlineBox
+        && !m_parentStyle->isInSpatialPortalScope();
+    style.setHasSpatialPortalAncestor(parentInSpatialPortalScope);
+    style.setIsInSpatialPortalScope(parentInSpatialPortalScope || canEstablishSpatialPortal);
+#endif
+
     if (RefPtr element = dynamicDowncast<SVGElement>(m_element))
         adjustSVGElementStyle(style, *element);
 
@@ -950,6 +960,8 @@ void Adjuster::adjust(Style::ComputedStyle& style) const
             adjustForTextAutosizing(style, protect(*m_element));
     }
 
+    // Animated styles are cloned from the base style, so reset to the inherited value.
+    style.setUsedContentVisibility(m_parentStyle->usedContentVisibility());
     if (m_parentStyle->contentVisibility() != ContentVisibility::Hidden && m_element && ContainmentChecker { style, *m_element }.isSkippedContentRoot())
         style.setUsedContentVisibility(style.contentVisibility());
 

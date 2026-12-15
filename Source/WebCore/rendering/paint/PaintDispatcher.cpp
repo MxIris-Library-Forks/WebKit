@@ -65,10 +65,11 @@ namespace Paint {
 
 // The core dispatch takes the box's border box origin. The painters that still add the box's location themselves get
 // the parent's offset.
-static void paintAtOrigin(const RenderBox& renderer, PaintInfo& paintInfo, const LayoutPoint& origin)
+static void paintAtOrigin(const DisplayIterator::Box& box, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
-    auto paintOffset = origin - toLayoutSize(renderer.location());
-    switch (renderer.type()) {
+    CheckedRef renderer = box.renderer();
+    auto paintOffset = origin - toLayoutSize(renderer->location());
+    switch (renderer->type()) {
     case RenderObject::Type::BlockFlow:
     case RenderObject::Type::Button:
     case RenderObject::Type::DeprecatedFlexibleBox:
@@ -102,23 +103,23 @@ static void paintAtOrigin(const RenderBox& renderer, PaintInfo& paintInfo, const
     case RenderObject::Type::MathMLSpace:
     case RenderObject::Type::MathMLUnderOver:
 #endif
-        BlockPainter::paintAtOrigin(downcast<RenderBlock>(renderer), paintInfo, origin);
+        BlockPainter::paintAtOrigin(box, paintInfo, origin);
         return;
     case RenderObject::Type::TableCell:
         ASSERT(paintInfo.phase != PaintPhase::CollapsedTableBorders);
-        BlockPainter::paintAtOrigin(downcast<RenderBlock>(renderer), paintInfo, origin);
+        BlockPainter::paintAtOrigin(box, paintInfo, origin);
         return;
     case RenderObject::Type::Table:
 #if ENABLE(MATHML)
     case RenderObject::Type::MathMLTable:
 #endif
-        TablePainter::paint(downcast<RenderTable>(renderer), paintInfo, origin);
+        TablePainter::paint(box, downcast<RenderTable>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::TableSection:
-        TablePainter::paint(downcast<RenderTableSection>(renderer), paintInfo, origin);
+        TablePainter::paint(box, downcast<RenderTableSection>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::TableRow:
-        TablePainter::paint(downcast<RenderTableRow>(renderer), paintInfo, origin);
+        TablePainter::paint(box, downcast<RenderTableRow>(renderer), paintInfo, origin);
         return;
 #if ENABLE(ATTACHMENT_ELEMENT)
     case RenderObject::Type::Attachment:
@@ -135,10 +136,10 @@ static void paintAtOrigin(const RenderBox& renderer, PaintInfo& paintInfo, const
     case RenderObject::Type::Video:
     case RenderObject::Type::ViewTransitionCapture:
     case RenderObject::Type::LegacySVGRoot:
-        ReplacedPainter::paint(downcast<RenderReplaced>(renderer), paintInfo, origin);
+        ReplacedPainter::paint(box, paintInfo, origin);
         return;
     case RenderObject::Type::FrameSet:
-        FrameSetPainter::paint(downcast<RenderFrameSet>(renderer), paintInfo, origin);
+        FrameSetPainter::paint(box, downcast<RenderFrameSet>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::MultiColumnSet:
     case RenderObject::Type::MultiColumnSpannerPlaceholder:
@@ -147,30 +148,30 @@ static void paintAtOrigin(const RenderBox& renderer, PaintInfo& paintInfo, const
 #if ENABLE(MATHML)
     case RenderObject::Type::MathMLFencedOperator:
     case RenderObject::Type::MathMLOperator:
-        MathMLPainter::paintOperator(downcast<RenderMathMLOperator>(renderer), paintInfo, origin);
+        MathMLPainter::paintOperator(box, downcast<RenderMathMLOperator>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::MathMLFraction:
-        MathMLPainter::paintFraction(downcast<RenderMathMLFraction>(renderer), paintInfo, origin);
+        MathMLPainter::paintFraction(box, downcast<RenderMathMLFraction>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::MathMLMenclose:
-        MathMLPainter::paintMenclose(downcast<RenderMathMLMenclose>(renderer), paintInfo, origin);
+        MathMLPainter::paintMenclose(box, downcast<RenderMathMLMenclose>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::MathMLRoot:
-        MathMLPainter::paintRoot(downcast<RenderMathMLRoot>(renderer), paintInfo, origin);
+        MathMLPainter::paintRoot(box, downcast<RenderMathMLRoot>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::MathMLToken:
-        MathMLPainter::paintToken(downcast<RenderMathMLToken>(renderer), paintInfo, origin);
+        MathMLPainter::paintToken(box, downcast<RenderMathMLToken>(renderer), paintInfo, origin);
         return;
 #endif
     case RenderObject::Type::Replica:
-        ReplicaPainter::paint(downcast<RenderReplica>(renderer), paintInfo, origin);
+        ReplicaPainter::paint(box, downcast<RenderReplica>(renderer), paintInfo, origin);
         return;
     case RenderObject::Type::SVGRoot:
         protect(mutableSVGRenderer(downcast<RenderSVGRoot>(renderer)))->paint(paintInfo, paintOffset);
         return;
     case RenderObject::Type::SVGText:
-        // SVG text is normally below an SVG root but an SVG text document element gets a renderer.
-        paintSVG(protect(mutableSVGRenderer(renderer)), paintInfo, paintOffset);
+        // SVG text is normally below an SVG root but an SVG text document element gets a renderer->
+        paintSVG(protect(mutableSVGRenderer(renderer.get())), paintInfo, paintOffset);
         return;
     // Not boxes, or below an SVG root, see paintSVG().
     case RenderObject::Type::Counter:
@@ -230,7 +231,8 @@ bool isBoxTreeBox(const RenderObject& renderer)
 void paint(RenderLayerModelObject& renderer, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
 {
     if (isBoxTreeBox(renderer)) {
-        paint(downcast<RenderBox>(renderer), paintInfo, paintOffset);
+        CheckedRef box = downcast<RenderBox>(renderer);
+        paintAtOrigin(*DisplayIterator::rootBoxFor(box), paintInfo, paintOffset + toLayoutSize(box->location()));
         return;
     }
     paintSVG(renderer, paintInfo, paintOffset);
@@ -264,18 +266,18 @@ void paintSVG(RenderElement& renderer, PaintInfo& paintInfo, const LayoutPoint& 
     // Gradient stops, SVG inlines and text paths paint nothing here.
 }
 
-static inline void paintPhase(const RenderBox& box, PaintPhase phase, PaintInfo& paintInfo, const LayoutPoint& origin)
+static inline void paintPhase(const DisplayIterator::Box& box, PaintPhase phase, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
     paintInfo.phase = phase;
     paintAtOrigin(box, paintInfo, origin);
 }
 
-static void paintAsStackingContainerAtOrigin(const RenderBox& box, PaintInfo& paintInfo, const LayoutPoint& origin)
+static void paintAsStackingContainerAtOrigin(const DisplayIterator::Box& box, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
     // Paint all phases atomically, as though the element established its own stacking context.
     // (See Appendix E.2, section 6.4 on inline block/table/replaced elements in the CSS2.1 specification.)
     // This is also used by other elements (e.g. flex items and grid items).
-    PaintPhase paintPhaseToUse = box.isExcludedAndPlacedInBorder() ? paintInfo.phase : PaintPhase::Foreground;
+    PaintPhase paintPhaseToUse = box.renderer().isExcludedAndPlacedInBorder() ? paintInfo.phase : PaintPhase::Foreground;
     bool paintsAllPhasesAtomically = paintInfo.phase == PaintPhase::Selection
         || paintInfo.phase == PaintPhase::TextClip
         || paintInfo.phase == PaintPhase::EventRegion
@@ -299,10 +301,11 @@ static void paintAsStackingContainerAtOrigin(const RenderBox& box, PaintInfo& pa
     }
 }
 
-static bool hitTestAtOrigin(const RenderBox& renderer, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
+static bool hitTestAtOrigin(const DisplayIterator::Box& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
 {
-    auto accumulatedOffset = origin - toLayoutSize(renderer.location());
-    switch (renderer.type()) {
+    CheckedRef renderer = box.renderer();
+    auto accumulatedOffset = origin - toLayoutSize(renderer->location());
+    switch (renderer->type()) {
     case RenderObject::Type::BlockFlow:
     case RenderObject::Type::Button:
     case RenderObject::Type::DeprecatedFlexibleBox:
@@ -340,7 +343,7 @@ static bool hitTestAtOrigin(const RenderBox& renderer, const HitTestRequest& req
     case RenderObject::Type::MathMLRoot:
     case RenderObject::Type::MathMLToken:
 #endif
-        return BlockHitTester::hitTestAtOrigin(downcast<RenderBlock>(renderer), request, result, locationInContainer, origin, action);
+        return BlockHitTester::hitTestAtOrigin(box, request, result, locationInContainer, origin, action);
     case RenderObject::Type::Table:
 #if ENABLE(MATHML)
     case RenderObject::Type::MathMLTable:
@@ -364,26 +367,26 @@ static bool hitTestAtOrigin(const RenderBox& renderer, const HitTestRequest& req
     case RenderObject::Type::Media:
     case RenderObject::Type::Video:
     case RenderObject::Type::ViewTransitionCapture:
-        return ReplacedHitTester::hitTest(downcast<RenderReplaced>(renderer), request, result, locationInContainer, origin, action);
+        return ReplacedHitTester::hitTest(box, request, result, locationInContainer, origin, action);
     case RenderObject::Type::ListBox:
-        return FormControlHitTester::hitTestListBox(downcast<RenderListBox>(renderer), request, result, locationInContainer, origin, action);
+        return FormControlHitTester::hitTestListBox(box, downcast<RenderListBox>(renderer), request, result, locationInContainer, origin, action);
     case RenderObject::Type::TextControlMultiLine:
-        return FormControlHitTester::hitTestTextControlMultiLine(downcast<RenderTextControlMultiLine>(renderer), request, result, locationInContainer, origin, action);
+        return FormControlHitTester::hitTestTextControlMultiLine(box, downcast<RenderTextControlMultiLine>(renderer), request, result, locationInContainer, origin, action);
     case RenderObject::Type::SearchField:
     case RenderObject::Type::TextControlSingleLine:
-        return FormControlHitTester::hitTestTextControlSingleLine(downcast<RenderTextControlSingleLine>(renderer), request, result, locationInContainer, origin, action);
+        return FormControlHitTester::hitTestTextControlSingleLine(box, downcast<RenderTextControlSingleLine>(renderer), request, result, locationInContainer, origin, action);
     case RenderObject::Type::FrameSet:
     case RenderObject::Type::MultiColumnSpannerPlaceholder:
     case RenderObject::Type::Replica:
     case RenderObject::Type::TableCol:
-        return BoxHitTester::hitTest(renderer, request, result, locationInContainer, origin, action);
+        return BoxHitTester::hitTest(box, request, result, locationInContainer, origin, action);
     case RenderObject::Type::SVGRoot:
         return protect(mutableSVGRenderer(downcast<RenderSVGRoot>(renderer)))->nodeAtPoint(request, result, locationInContainer, accumulatedOffset, action);
     case RenderObject::Type::LegacySVGRoot:
         return protect(mutableSVGRenderer(downcast<LegacyRenderSVGRoot>(renderer)))->nodeAtPoint(request, result, locationInContainer, accumulatedOffset, action);
     case RenderObject::Type::SVGText:
-        // SVG text is normally below an SVG root but an SVG text document element gets a renderer.
-        return hitTestSVG(protect(mutableSVGRenderer(renderer)), request, result, locationInContainer, accumulatedOffset, action);
+        // SVG text is normally below an SVG root but an SVG text document element gets a renderer->
+        return hitTestSVG(protect(mutableSVGRenderer(renderer.get())), request, result, locationInContainer, accumulatedOffset, action);
     // Not boxes, or below an SVG root, see hitTestSVG().
     case RenderObject::Type::Counter:
     case RenderObject::Type::Inline:
@@ -454,51 +457,31 @@ bool hitTestSVG(RenderElement& renderer, const HitTestRequest& request, HitTestR
     return false;
 }
 
-static bool hitTestAllActionsAtOrigin(const RenderBox& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestFilter hitTestFilter)
+static bool hitTestAllActionsAtOrigin(const DisplayIterator::Box& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestFilter hitTestFilter)
 {
     return hitTestInActionOrder(hitTestFilter, [&](HitTestAction action) {
         return hitTestAtOrigin(box, request, result, locationInContainer, origin, action);
     });
 }
 
-void paintAsStackingContainer(const RenderBox& box, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
-{
-    paintAsStackingContainerAtOrigin(box, paintInfo, paintOffset + toLayoutSize(box.location()));
-}
-
-bool hitTestAllActions(const RenderBox& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestFilter hitTestFilter)
-{
-    return hitTestAllActionsAtOrigin(box, request, result, locationInContainer, accumulatedOffset + toLayoutSize(box.location()), hitTestFilter);
-}
-
-void paint(const RenderBox& renderer, PaintInfo& paintInfo, const LayoutPoint& paintOffset)
-{
-    paintAtOrigin(renderer, paintInfo, paintOffset + toLayoutSize(renderer.location()));
-}
-
-bool hitTest(const RenderBox& renderer, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& accumulatedOffset, HitTestAction action)
-{
-    return hitTestAtOrigin(renderer, request, result, locationInContainer, accumulatedOffset + toLayoutSize(renderer.location()), action);
-}
-
 void paint(const DisplayIterator::Box& box, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
-    paintAtOrigin(protect(box.renderer()), paintInfo, origin);
+    paintAtOrigin(box, paintInfo, origin);
 }
 
 void paintAsStackingContainer(const DisplayIterator::Box& box, PaintInfo& paintInfo, const LayoutPoint& origin)
 {
-    paintAsStackingContainerAtOrigin(protect(box.renderer()), paintInfo, origin);
+    paintAsStackingContainerAtOrigin(box, paintInfo, origin);
 }
 
 bool hitTest(const DisplayIterator::Box& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestAction action)
 {
-    return hitTestAtOrigin(protect(box.renderer()), request, result, locationInContainer, origin, action);
+    return hitTestAtOrigin(box, request, result, locationInContainer, origin, action);
 }
 
 bool hitTestAllActions(const DisplayIterator::Box& box, const HitTestRequest& request, HitTestResult& result, const HitTestLocation& locationInContainer, const LayoutPoint& origin, HitTestFilter hitTestFilter)
 {
-    return hitTestAllActionsAtOrigin(protect(box.renderer()), request, result, locationInContainer, origin, hitTestFilter);
+    return hitTestAllActionsAtOrigin(box, request, result, locationInContainer, origin, hitTestFilter);
 }
 
 } // namespace Paint

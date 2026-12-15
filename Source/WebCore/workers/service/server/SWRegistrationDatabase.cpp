@@ -264,12 +264,12 @@ bool SWRegistrationDatabase::prepareDatabase(ShouldCreateIfNotExists shouldCreat
         return false;
 
     auto databasePath = databaseFilePath(m_directory);
-    bool databaseExists = FileSystem::fileExists(databasePath);
+    bool databaseExists = FileSystem::fileExists(databasePath.impl());
     if (shouldCreateIfNotExists == ShouldCreateIfNotExists::No && !databaseExists)
         return true;
 
     m_database = makeUnique<SQLiteDatabase>();
-    FileSystem::makeAllDirectories(m_directory);
+    FileSystem::makeAllDirectories(m_directory.impl());
     auto openResult  = protect(m_database)->open(databasePath, SQLiteDatabase::OpenMode::ReadWriteCreate, SQLiteDatabase::OpenOptions::CanSuspendWhileLocked);
     if (!openResult) {
         auto lastError = protect(m_database)->lastError();
@@ -438,13 +438,13 @@ Vector<ServiceWorkerContextData> SWRegistrationDatabase::collectRegistrationsFro
             continue;
         }
 
-        auto originURL = URL { statement.columnText(1) };
+        auto originURL = URL { statement.columnText(1).impl() };
         auto scopePath = statement.columnText(2);
-        auto scopeURL = URL { originURL, scopePath };
+        auto scopeURL = URL { originURL, scopePath.impl() };
         auto topOrigin = SecurityOriginData::fromDatabaseIdentifier(statement.columnText(3));
         auto lastUpdateCheckTime = WallTime::fromRawSeconds(statement.columnDouble(4));
         auto updateViaCache = convertStringToUpdateViaCache(statement.columnText(5));
-        auto scriptURL = URL { statement.columnText(6) };
+        auto scriptURL = URL { statement.columnText(6).impl() };
         auto workerType = convertStringToWorkerType(statement.columnText(7));
 
         std::optional<ContentSecurityPolicyResponseHeaders> contentSecurityPolicy;
@@ -591,7 +591,7 @@ std::optional<HashSet<ClientOrigin>> SWRegistrationDatabase::importOriginsImpl()
         auto topOrigin = SecurityOriginData::fromDatabaseIdentifier(statement->columnText(0));
         if (!topOrigin)
             continue;
-        auto clientOrigin = SecurityOriginData::fromURL(URL { statement->columnText(1) });
+        auto clientOrigin = SecurityOriginData::fromURL(URL { statement->columnText(1).impl() });
         origins.add(ClientOrigin { WTF::move(*topOrigin), WTF::move(clientOrigin) });
     }
 
@@ -733,8 +733,8 @@ void SWRegistrationDatabase::deleteAllFiles()
 {
     close();
     SQLiteFileSystem::deleteDatabaseFile(databaseFilePath(m_directory));
-    FileSystem::deleteNonEmptyDirectory(scriptDirectoryPath(m_directory));
-    FileSystem::deleteEmptyDirectory(m_directory);
+    FileSystem::deleteNonEmptyDirectory(scriptDirectoryPath(m_directory).impl());
+    FileSystem::deleteEmptyDirectory(m_directory.impl());
 }
 
 std::optional<ServiceWorkerScripts> SWRegistrationDatabase::retrieveWorkerScripts(ServiceWorkerIdentifier identifier, const ServiceWorkerRegistrationKey& registrationKey, const URL& mainScriptURL, const Vector<URL>& importedScriptURLs)

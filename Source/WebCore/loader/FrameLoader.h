@@ -121,6 +121,7 @@ struct DelegatedBackForwardLoadDecision {
 
 NODELETE WEBCORE_EXPORT bool isBackForwardLoadType(FrameLoadType);
 NODELETE WEBCORE_EXPORT bool isReload(FrameLoadType);
+bool isReloadNavigation(FrameLoadType, const DocumentLoader&);
 
 using ContentPolicyDecisionFunction = CompletionHandler<void(PolicyAction)>;
 
@@ -401,6 +402,7 @@ public:
     void setWaitingForDelegatedBackForwardLoad() { m_isWaitingForDelegatedBackForwardLoad = true; }
     WEBCORE_EXPORT void clearWaitingForDelegatedBackForwardLoad();
     bool isWaitingForDelegatedBackForwardLoad() const { return m_isWaitingForDelegatedBackForwardLoad; }
+    bool hasInFlightLoadDelayingOwnerDocumentLoadEvent() const;
     void setDelegatedBackForwardLoadDecision(DelegatedBackForwardLoadDecision&& decision) { m_delegatedBackForwardLoadDecision = WTF::move(decision); }
 
     void setRequiredCookiesVersion(uint64_t version) { m_requiredCookiesVersion = version; }
@@ -471,6 +473,7 @@ private:
     void setDocumentLoader(RefPtr<DocumentLoader>&&);
     void setPolicyDocumentLoader(RefPtr<DocumentLoader>&&, LoadWillContinueInAnotherProcess = LoadWillContinueInAnotherProcess::No);
     void setProvisionalDocumentLoader(RefPtr<DocumentLoader>&&);
+    void scheduleParentCheckCompletedIfNeeded();
 
     void setState(FrameState);
 
@@ -565,8 +568,10 @@ private:
     bool m_sentRedirectNotification { false };
     bool m_inStopAllLoaders { false };
     bool m_inClearProvisionalLoadForPolicyCheck { false };
+    bool m_isStoppingPolicyCheckForNewLoad { false };
     bool m_shouldReportResourceTimingToParentFrame { true };
     bool m_provisionalLoadHappeningInAnotherProcess { false };
+    bool m_provisionalLoadInAnotherProcessDelaysOwnerDocumentLoadEvent { false };
 
     String m_outgoingReferrer;
     URL m_outgoingReferrerURL;

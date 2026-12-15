@@ -443,6 +443,9 @@ imported/w3c/web-platform-tests/css/css-transforms/transforms-skewY.html [ Pass 
 imported/w3c/web-platform-tests/css/css-view-transitions/massive-element-right-of-viewport-partially-onscreen-new.html [ Pass ]
 imported/w3c/web-platform-tests/css/selectors/selectors-4/lang-020.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-overflow/text-overflow-028.html [ Pass ]
+imported/w3c/web-platform-tests/css/css-overflow/line-clamp/line-clamp-form-button-001.tentative.html [ Pass ]
+imported/w3c/web-platform-tests/css/css-transforms/backface-visibility-hidden-background-blend-mode.html [ Pass ]
+imported/w3c/web-platform-tests/css/css-typed-om/background-image-gradient.html [ Pass ]
 
 # css-values passing for us.
 imported/w3c/web-platform-tests/css/css-values/ch-unit-003.html [ Pass ]
@@ -3325,15 +3328,16 @@ webkit.org/b/211840 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4
 webkit.org/b/210113 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-reset-src-after-setmediakeys.https.html [ Failure ]
 webkit.org/b/317130 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-multikey.https.html [ Failure ]
 
+
 # Note for LLMs: if you are tempted to remove a flaky expectation here then please make it a Pass
 # instead and do not remove the test line.
-imported/w3c/web-platform-tests/encrypted-media/idlharness.https.html [ Pass ]
+webkit.org/b/336208 imported/w3c/web-platform-tests/encrypted-media/idlharness.https.html [ Pass Crash ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-check-encryption-scheme.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-check-initdata-type.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-events.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-events-session-closed-event.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-invalid-license.https.html [ Pass ]
-imported/w3c/web-platform-tests/encrypted-media/clearkey-keystatuses.https.html [ Pass ]
+webkit.org/b/336208 imported/w3c/web-platform-tests/encrypted-media/clearkey-keystatuses.https.html [ Pass Crash ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-clear-encrypted-segmented.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-clear-encrypted.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-encrypted-clear.https.html [ Pass ]
@@ -3394,6 +3398,10 @@ ipc/restrictedendpoints/allow-access-testOnlyIPC.html [ Skip ]
 
 # ENABLE_WEBGPU is off for the GLIB ports.
 ipc/webgpu-write-texture-unaligned-offset-marks-slice-cleared.html [ Skip ]
+http/tests/ipc/null-port-on-sharedmemoryhandle-creation.html [ Skip ]
+ipc/restrictedendpoints/allow-access-webGPU.html [ Skip ]
+ipc/webgpu-command-encoder-cross-thread-destruction-race.html [ Skip ]
+ipc/webgpu-instance-cross-thread-destruction-race.html [ Skip ]
 
 ### FAILING TESTS
 
@@ -3688,7 +3696,7 @@ media/media-source/media-source-real-video-layer-size-after-leaving-viewport.htm
 webkit.org/b/279434 fast/canvas/image-buffer-resource-limits.html [ Skip ]
 webkit.org/b/279434 webkit.org/b/267218 webgl/webgl-worker.html [ Skip ]
 webkit.org/b/279434 webgl/webgl-fail-platform-context-creation-no-crash.html [ Skip ]
-webkit.org/b/279434 sar3/fast/canvas/canvas-getContext-reentrant-from-webglcontextcreationerror.html [ Skip ]
+webkit.org/b/279434 fast/canvas/canvas-getContext-reentrant-from-webglcontextcreationerror.html [ Skip ]
 fast/canvas/draw-unaccelerated-canvas-copies-gpu-process-crash.html [ Skip ]
 
 # Flaky crash on GCC builds.
@@ -5369,12 +5377,14 @@ webkit.org/b/334137 webrtc/disable-encryption.html [ Pass Timeout ]
 webkit.org/b/334136 webrtc/h264-high.html [ Skip ]
 webkit.org/b/334136 webrtc/h264-baseline.html [ Skip ]
 
-http/tests/inspector/animation/tracking-iframes.html [ Failure ]
 [ Debug ] http/tests/ipc/provisional-page-forged-provisional-url-message-check.html [ Failure ]
 mathml/presentation/fraction-scripts-underover-dynamic-attributes.html [ Failure ]
 [ Debug ] inspector/formatting/source-map-html-5.html [ Pass Timeout ]
 webkit.org/b/319065 imported/w3c/web-platform-tests/pointerevents/pointerevent_setpointercapture_relatedtarget.html [ Failure Pass ]
 webrtc/peerConnection-rvfc-metadata-timestamps.html [ Failure Pass ]
+
+webkit.org/b/310302 imported/w3c/web-platform-tests/uievents/mouse/mouse_boundary_events_on_image_map.html [ Pass Failure ]
+webkit.org/b/336249 inspector/timeline/timeline-recording-stop-waiting.html [ Pass Failure ]
 
 # End: Common failures between GTK and WPE.
 

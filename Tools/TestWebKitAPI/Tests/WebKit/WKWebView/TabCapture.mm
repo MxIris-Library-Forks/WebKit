@@ -33,6 +33,7 @@
 #import "Helpers/cocoa/TestNavigationDelegate.h"
 #import "Helpers/cocoa/TestWKWebView.h"
 #import "InstanceMethodSwizzler.h"
+#import <WebKit/WKPagePrivate.h>
 #import <WebKit/WKPreferencesPrivate.h>
 #import <WebKit/WKProcessPoolPrivate.h>
 #import <WebKit/WKUIDelegatePrivate.h>
@@ -40,6 +41,7 @@
 #import <WebKit/WKWebViewPrivate.h>
 #import <WebKit/WKWebViewPrivateForTesting.h>
 #import <WebKit/_WKFeature.h>
+#import <wtf/cocoa/TypeCastsCocoa.h>
 
 using DisplayCaptureDecisionHandler = void (^)(WKDisplayCapturePermissionDecision);
 
@@ -101,6 +103,9 @@ protected:
         RetainPtr webView = createWebView(@"<body>Capturing page</body>");
         [webView _setTabPickedForGetDisplayMediaForTesting:m_capturedWebView];
         m_capturingWebViews.append(webView);
+        m_capturingWebViewDelegates.append(setDisplayCaptureRequestHandler(webView, ^(WKWebView *, DisplayCaptureDecisionHandler decisionHandler) {
+            decisionHandler(WKDisplayCapturePermissionDecisionTabPrompt);
+        }));
         return webView;
     }
 
@@ -113,6 +118,38 @@ protected:
     static NSString *captureResult(TestWKWebView *webView)
     {
         return [webView objectByCallingAsyncFunction:@"try { window.stream = await navigator.mediaDevices.getDisplayMedia({ video: true }); return window.stream.getVideoTracks()[0].label; } catch (error) { return error.name; }" withArguments:nil];
+    }
+
+    // Calls getDisplayMedia, waits for the surface type prompt and answers it by clicking the button with the given title.
+    static NSString *captureResultAfterClickingPromptButton(TestWKWebView *webView, NSString *buttonTitle)
+    {
+        __block RetainPtr<NSString> result;
+        __block bool done = false;
+        [webView callAsyncJavaScript:@"try { window.stream = await navigator.mediaDevices.getDisplayMedia({ video: true }); return window.stream.getVideoTracks()[0].label; } catch (error) { return error.name; }" arguments:nil inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id value, NSError *) {
+            result = value;
+            done = true;
+        }];
+
+        EXPECT_TRUE(Util::waitFor([&] {
+            return !![[webView window] attachedSheet];
+        }));
+        EXPECT_TRUE(clickButton([[[webView window] attachedSheet] contentView], buttonTitle));
+
+        Util::run(&done);
+        return result.autorelease();
+    }
+
+    static bool clickButton(NSView *view, NSString *title)
+    {
+        for (NSView *subview in view.subviews) {
+            if (RetainPtr button = dynamic_objc_cast<NSButton>(subview); button && [[button title] isEqualToString:title]) {
+                [button performClick:nil];
+                return true;
+            }
+            if (clickButton(subview, title))
+                return true;
+        }
+        return false;
     }
 
     RetainPtr<TabCaptureUIDelegate> setDisplayCaptureRequestHandler(TestWKWebView *webView, void (^handler)(WKWebView *, DisplayCaptureDecisionHandler))
@@ -170,6 +207,7 @@ protected:
             "video.muted = true;"
             "video.srcObject = window.stream;"
             "document.body.appendChild(video);"
+            "window.video = video;"
             "await video.play();"
             "const onFrame = () => { ++window.frameCount; video.requestVideoFrameCallback(onFrame); };"
             "video.requestVideoFrameCallback(onFrame);"
@@ -182,6 +220,27 @@ protected:
         return Util::waitFor([&] {
             return [[webView objectByEvaluatingJavaScript:@"window.frameCount"] intValue] > frameCount + 5;
         });
+    }
+
+    static NSString *videoFrameSize(TestWKWebView *webView)
+    {
+        return [webView stringByEvaluatingJavaScript:@"window.video.videoWidth + 'x' + window.video.videoHeight"];
+    }
+
+    static NSString *videoTrackSettingsSize(TestWKWebView *webView)
+    {
+        return [webView stringByEvaluatingJavaScript:@"(() => { const settings = window.stream.getVideoTracks()[0].getSettings(); return settings.width + 'x' + settings.height; })()"];
+    }
+
+    static NSString *videoTrackCapabilitiesMaximumSize(TestWKWebView *webView)
+    {
+        return [webView stringByEvaluatingJavaScript:@"(() => { const capabilities = window.stream.getVideoTracks()[0].getCapabilities(); return capabilities.width.max + 'x' + capabilities.height.max; })()"];
+    }
+
+    // Resizes the content of the captured tab, as if the window of the captured tab got resized.
+    static void resizeCapturedContent(TestWKWebView *webView)
+    {
+        WKPageTriggerMockCaptureConfigurationChange([webView _pageRefForTransitionToWKWebView], false, false, true);
     }
 
     // The layer the tab capture window shows, or nil if there is none.
@@ -197,6 +256,7 @@ protected:
     RetainPtr<WKWebViewConfiguration> m_configuration;
     RetainPtr<TestWKWebView> m_capturedWebView;
     Vector<RetainPtr<TestWKWebView>> m_capturingWebViews;
+    Vector<RetainPtr<TabCaptureUIDelegate>> m_capturingWebViewDelegates;
 };
 
 TEST_F(TabCaptureTest, PicksTab)
@@ -219,14 +279,14 @@ TEST_F(TabCaptureTest, TabPromptDecisionPicksTab)
     EXPECT_WK_STREQ(@"browser", videoTrackProperty(webView, @"getSettings().displaySurface"));
 }
 
-TEST_F(TabCaptureTest, TabPromptDecisionWithoutPickedTabIsDenied)
+TEST_F(TabCaptureTest, TabPromptDecisionWithoutPickedTab)
 {
     RetainPtr webView = createWebView(@"<body>Capturing page</body>");
     RetainPtr delegate = setDisplayCaptureRequestHandler(webView, ^(WKWebView *, DisplayCaptureDecisionHandler decisionHandler) {
         decisionHandler(WKDisplayCapturePermissionDecisionTabPrompt);
     });
 
-    EXPECT_WK_STREQ(@"NotAllowedError", captureResult(webView));
+    EXPECT_WK_STREQ(@"Mock tab device 1", captureResult(webView));
 }
 
 TEST_F(TabCaptureTest, UserChoosePromptDecisionPicksTab)
@@ -236,7 +296,7 @@ TEST_F(TabCaptureTest, UserChoosePromptDecisionPicksTab)
         decisionHandler(WKDisplayCapturePermissionDecisionUserChoosePrompt);
     });
 
-    EXPECT_WK_STREQ(@"Mock tab device 1", captureResult(webView));
+    EXPECT_WK_STREQ(@"Mock tab device 1", captureResultAfterClickingPromptButton(webView, @"Allow to Share Tab"));
 }
 
 TEST_F(TabCaptureTest, UserChoosePromptDecisionPicksScreen)
@@ -246,7 +306,17 @@ TEST_F(TabCaptureTest, UserChoosePromptDecisionPicksScreen)
         decisionHandler(WKDisplayCapturePermissionDecisionUserChoosePrompt);
     });
 
-    EXPECT_WK_STREQ(@"Mock screen device 1", captureResult(webView));
+    EXPECT_WK_STREQ(@"Mock screen device 1", captureResultAfterClickingPromptButton(webView, @"Allow to Share Window or Screen"));
+}
+
+TEST_F(TabCaptureTest, UserChoosePromptDecisionIsDenied)
+{
+    RetainPtr webView = createWebView(@"<body>Capturing page</body>");
+    RetainPtr delegate = setDisplayCaptureRequestHandler(webView, ^(WKWebView *, DisplayCaptureDecisionHandler decisionHandler) {
+        decisionHandler(WKDisplayCapturePermissionDecisionUserChoosePrompt);
+    });
+
+    EXPECT_WK_STREQ(@"NotAllowedError", captureResultAfterClickingPromptButton(webView, @"Don’t Allow"));
 }
 
 TEST_F(TabCaptureTest, WindowOrScreenPromptDecisionPicksScreen)
@@ -516,6 +586,39 @@ TEST_F(TabCaptureTest, CapturedTabKeepsBeingCapturedAfterProcessSwap)
 
     [webView stringByEvaluatingJavaScript:@"window.stream.getTracks().forEach(track => track.stop())"];
     EXPECT_TRUE(waitForVisibilityState(m_capturedWebView, @"hidden"));
+}
+
+// The mock tab is 1280x600 pixels, see MockRealtimeMediaSourceCenter TAB-1.
+TEST_F(TabCaptureTest, CapturesAtNativeSize)
+{
+    RetainPtr webView = createCapturingWebView();
+    startCapture(webView);
+
+    EXPECT_WK_STREQ(@"1280x600", videoTrackSettingsSize(webView));
+    EXPECT_WK_STREQ(@"1280x600", videoTrackCapabilitiesMaximumSize(webView));
+
+    startCountingFrames(webView);
+    EXPECT_TRUE(waitForNewFrames(webView));
+    EXPECT_WK_STREQ(@"1280x600", videoFrameSize(webView));
+    EXPECT_WK_STREQ(@"1280x600", videoTrackSettingsSize(webView));
+}
+
+TEST_F(TabCaptureTest, CapturesAtNativeSizeAfterResize)
+{
+    RetainPtr webView = createCapturingWebView();
+    startCapture(webView);
+    startCountingFrames(webView);
+    EXPECT_TRUE(waitForNewFrames(webView));
+    EXPECT_WK_STREQ(@"1280x600", videoFrameSize(webView));
+
+    // The mock content gets 1.5 times bigger.
+    resizeCapturedContent(webView);
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [videoFrameSize(webView) isEqualToString:@"1920x900"];
+    }));
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [videoTrackSettingsSize(webView) isEqualToString:@"1920x900"];
+    }));
 }
 
 TEST_F(TabCaptureTest, ShowsCursorWhenCapturedTabWindowIsKey)

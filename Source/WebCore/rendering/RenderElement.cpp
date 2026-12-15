@@ -672,9 +672,14 @@ UniqueRef<Style::ComputedStyle> RenderElement::setStyle(UniqueRef<Style::Compute
 
     if (hasTextChildren) {
         // The old style has the old inherited values of the text.
+        CheckedPtr cache = document().existingAXObjectCache();
         for (CheckedRef child : childrenOfType<RenderText>(*this)) {
-            if (!child->inheritsStyleFromDisplayContentsParent())
-                StyleChangeInvalidation::invalidateTextAfterChange(child, diff, &oldStyle);
+            if (child->inheritsStyleFromDisplayContentsParent())
+                continue;
+            StyleChangeInvalidation::invalidateTextAfterChange(child, diff, &oldStyle);
+            // Accessibility reads the non-inherited properties of text from the parent.
+            if (cache)
+                cache->onStyleChange(child, diff, &oldStyle, protect(this->style()));
         }
     }
 
@@ -985,6 +990,22 @@ void RenderElement::insertedIntoTree()
     if (isSVGLayerAwareRenderer())
         dirtyEnclosingLayerSVGChildrenIfNeeded();
 
+    // The root and body backgrounds propagate to the canvas only once they are in the tree. For their style changes, see
+    // StyleChangeInvalidation::notifyViewOfRootOrBodyStyleChange().
+    if (isDocumentElementRenderer() || isBody()) {
+        CheckedRef view = this->view();
+        Ref frameView = view->frameView();
+        // Layout only repaints the canvas on the first layout or when printing, and a body that gets a renderer later can
+        // propagate its background to it.
+        if (is<RenderBox>(*this) && isBody())
+            view->repaintRootContents();
+        frameView->updateExtendBackgroundIfNecessary();
+        if (is<RenderBox>(*this)) {
+            frameView->recalculateScrollbarOverlayStyle();
+            protect(view->compositor())->rootOrBodyStyleChanged(*this, nullptr);
+        }
+    }
+
     RenderObject::insertedIntoTree();
 }
 
@@ -1032,15 +1053,54 @@ inline void RenderElement::clearSubtreeLayoutRootIfNeeded() const
     view().frameView().layoutContext().clearSubtreeLayoutRoot();
 }
 
+void RenderElement::clearViewRegistrations()
+{
+    CheckedRef style = this->style();
+    CheckedRef renderView = view();
+
+    if (Style::hasImageWithAttachment(style->backgroundLayers(), FillAttachment::FixedBackground) && !pageSettings().fixedBackgroundsPaintRelativeToDocument)
+        protect(renderView->frameView())->removeSlowRepaintObject(*this);
+
+    if (CheckedPtr layerModelObject = dynamicDowncast<RenderLayerModelObject>(*this); layerModelObject && layerModelObject->isPositioned() && style->hasViewportConstrainedPosition())
+        protect(renderView->frameView())->removeViewportConstrainedObject(*layerModelObject);
+
+    // A renderer destroyed before its first style, see RenderTreeUpdater::createRenderer(), never registered, so its counts
+    // must not be decremented.
+    if (!hasInitializedStyle())
+        return;
+
+    if (style->hasOutline())
+        renderView->decrementRendersWithOutline();
+    if (style->filter().hasFilterThatMovesPixels())
+        renderView->decrementRenderersWithPixelMovingFilter();
+    if (style->pageName().isCustomIdent())
+        renderView->frameView().layoutContext().decrementRenderersWithNamedPage();
+
+    // Unlike the box registrations below, anchors include inline boxes, as in StyleChangeInvalidation::updateRegistrations().
+    if (CheckedPtr boxModelObject = dynamicDowncast<RenderBoxModelObject>(*this); boxModelObject && Style::AnchorPositionEvaluator::isAnchor(style))
+        renderView->unregisterAnchor(*boxModelObject);
+
+    CheckedPtr box = dynamicDowncast<RenderBox>(*this);
+    if (!box)
+        return;
+    if (!style->scrollSnapAlign().isNone())
+        renderView->unregisterBoxWithScrollSnapPositions(*box);
+    if (style->containerType().hasSizeContainment())
+        renderView->unregisterContainerQueryBox(*box);
+    if (style->containerType().hasScrollState())
+        renderView->unregisterScrollStateQueryBox(*box);
+    if (!style->positionTryFallbacks().isNone())
+        renderView->unregisterPositionTryBox(*box);
+    if (Style::AnchorPositionEvaluator::isAnchorPositioned(style))
+        protect(box->layoutContext())->unregisterAnchorScrollAdjusterFor(*box);
+}
+
 void RenderElement::willBeDestroyed()
 {
 #if ENABLE(CONTENT_CHANGE_OBSERVER)
     if (!renderTreeBeingDestroyed() && element())
         protect(protect(document())->contentChangeObserver())->rendererWillBeDestroyed(protect(*element()));
 #endif
-    if (Style::hasImageWithAttachment(style().backgroundLayers(), FillAttachment::FixedBackground) && !pageSettings().fixedBackgroundsPaintRelativeToDocument)
-        protect(view().frameView())->removeSlowRepaintObject(*this);
-
     unregisterForVisibleInViewportCallback();
 
     if (hasCounterNodeMap())
@@ -1062,15 +1122,6 @@ void RenderElement::willBeDestroyed()
     if (hasInitializedStyle()) {
         CheckedRef style = this->style();
         unregisterImages(style);
-
-        if (style->hasOutline())
-            view().decrementRendersWithOutline();
-
-        if (style->filter().hasFilterThatMovesPixels())
-            view().decrementRenderersWithPixelMovingFilter();
-
-        if (style->pageName().isCustomIdent())
-            view().frameView().layoutContext().decrementRenderersWithNamedPage();
 
         if (CheckedPtr firstLineStyle = style->pseudoElementStyle({ PseudoElementType::FirstLine }))
             unregisterImages(*firstLineStyle);
@@ -2311,13 +2362,15 @@ void RenderElement::repaintRendererOrClientsOfReferencedSVGResources() const
     enclosingResourceContainer->repaintAllClients();
 }
 
-void RenderElement::repaintClientsOfReferencedSVGResources() const
+void RenderElement::repaintClientsOfReferencedSVGResources()
 {
     if (!pageSettings().layerBasedSVGEngineEnabled)
         return;
 
-    if (CheckedPtr enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first())
+    if (CheckedPtr enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first()) {
+        enclosingResourceContainer->invalidateCache();
         enclosingResourceContainer->repaintAllClients();
+    }
 }
 
 void RenderElement::repaintOldAndNewPositionsForSVGRenderer() const

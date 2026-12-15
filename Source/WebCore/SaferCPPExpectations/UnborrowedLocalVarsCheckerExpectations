@@ -261,7 +261,6 @@ platform/SharedBuffer.cpp
 platform/Timer.cpp
 platform/animation/AcceleratedEffect.cpp
 platform/animation/AcceleratedEffectStack.cpp
-platform/audio/AudioResampler.cpp
 platform/audio/cocoa/AudioDecoderCocoa.cpp
 platform/audio/cocoa/AudioFileReaderCocoa.mm
 platform/audio/cocoa/CARingBuffer.cpp
@@ -285,7 +284,6 @@ platform/graphics/ComplexTextController.cpp
 platform/graphics/CornerShapeUtilities.cpp
 platform/graphics/FloatPointGraph.cpp
 platform/graphics/FloatPolygon.cpp
-platform/graphics/FloatPolygon3D.cpp
 platform/graphics/FloatSegment.h
 platform/graphics/FontCache.cpp
 platform/graphics/FontCascadeFonts.cpp

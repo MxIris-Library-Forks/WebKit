@@ -33,7 +33,6 @@
 #include "GraphicsContext.h"
 #include "LayoutRect.h"
 #include "Logging.h"
-#include "StyleComputedStyle+GettersInlines.h"
 #include <pal/spi/cg/CoreGraphicsSPI.h>
 #include <wtf/MathExtras.h>
 #include <wtf/RuntimeApplicationChecks.h>
@@ -54,12 +53,6 @@ FontCascade::FontCascade(const FontPlatformData& fontData, FontSmoothingMode fon
     m_fontDescription.setUsedSize(CTFontGetSize(ctFont.get()));
     m_fontDescription.setIsItalic(CTFontGetSymbolicTraits(ctFont.get()) & kCTFontTraitItalic);
     m_fontDescription.setWeight((CTFontGetSymbolicTraits(ctFont.get()) & kCTFontTraitBold) ? boldWeightValue() : normalWeightValue());
-}
-
-bool FontCascade::primaryFontIsSystemFont() const
-{
-    Ref fontData = primaryFont();
-    return isSystemFont(RetainPtr { fontData->ctFont() }.get());
 }
 
 static RefPtr<const Font> fontForOrientation(const Font& font, char32_t character, Glyph glyph, NonCJKGlyphOrientation nonCJKGlyphOrientation)
@@ -217,12 +210,6 @@ ResolvedEmojiPolicy FontCascade::resolveEmojiPolicy(FontVariantEmoji fontVariant
     case FontVariantEmoji::Emoji:
         return ResolvedEmojiPolicy::RequireEmoji;
     }
-}
-
-bool FontCascade::canUseGlyphDisplayList(const Style::ComputedStyle& style)
-{
-    // CoreText won't call the drawImage delegate for glyphs that are invisible, even if they have an associated shadow applied to its graphic context. This would result in a glyph display list without the invisible glyph which is drawn as image and we would not draw its associated shadow. Therefore, we won't use a display list for runs that are invisible and have an associated shadow.
-    return !(!style.textShadow().isNone() && !style.color().isVisible());
 }
 
 } // namespace WebCore

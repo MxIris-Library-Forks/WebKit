@@ -1905,15 +1905,17 @@ RegisterID* BytecodeGenerator::emitBinaryOp(OpcodeID opcodeID, RegisterID* dst, 
             return value.isEmpty();
         };
 
-        if (isConstantEmptyString(src1)) {
-            emitToPrimitive(dst, src2);
-            return emitToString(dst, dst);
-        }
+        auto emitEmptyStringAdd = [&](RegisterID* src) {
+            RefPtr<RegisterID> temp = tempDestination(dst);
+            emitToPrimitive(temp.get(), src);
+            return emitToString(dst, temp.get());
+        };
 
-        if (isConstantEmptyString(src2)) {
-            emitToPrimitive(dst, src1);
-            return emitToString(dst, dst);
-        }
+        if (isConstantEmptyString(src1))
+            return emitEmptyStringAdd(src2);
+
+        if (isConstantEmptyString(src2))
+            return emitEmptyStringAdd(src1);
 
         return emitBinaryOp<OpAdd>(dst, src1, src2, types);
     }
@@ -4814,6 +4816,21 @@ void BytecodeGenerator::verifyScopeRegisterDepth()
     for (unsigned successor : graph.first().successors())
         mergeIntoBlock(successor, initialState);
 
+    auto mayThrow = [](OpcodeID opcodeID) -> bool {
+        switch (opcodeID) {
+        case op_mov:
+        case op_get_scope:
+        case op_get_parent_scope:
+        case op_jmp:
+        case op_ret:
+        case op_nop:
+        case op_unreachable:
+            return false;
+        default:
+            return true;
+        }
+    };
+
     bool hasExceptionHandlers = m_codeBlock->numberOfExceptionHandlers();
     while (!worklist.isEmpty()) {
         unsigned blockIndex = worklist.takeLast();
@@ -4825,7 +4842,7 @@ void BytecodeGenerator::verifyScopeRegisterDepth()
         Vector<int32_t> state = blockEntryStates[blockIndex];
         for (unsigned visitedLength = 0; visitedLength < block.totalLength();) {
             auto instruction = m_writer.at(block.leaderOffset() + visitedLength);
-            if (hasExceptionHandlers) {
+            if (hasExceptionHandlers && mayThrow(instruction->opcodeID())) {
                 if (auto* handler = m_codeBlock->handlerForBytecodeIndex(BytecodeIndex(instruction.offset()))) {
                     auto* handlerBlock = graph.findBasicBlockWithLeaderOffset(handler->target);
                     RELEASE_ASSERT(handlerBlock);

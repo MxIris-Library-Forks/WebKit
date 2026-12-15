@@ -111,6 +111,7 @@
 #include "FrameMemoryMonitor.h"
 #include "FrameSelection.h"
 #include "FrameSnapshotting.h"
+#include "GeolocationController.h"
 #include "GraphicsLayer.h"
 #include "GraphicsTypes.h"
 #include "HEVCUtilities.h"
@@ -1134,7 +1135,7 @@ String Internals::blobInternalURL(const Blob& blob)
 
 void Internals::isBlobInternalURLRegistered(const String& url, DOMPromiseDeferred<IDLBoolean>&& promise)
 {
-    promise.resolve(!!ThreadableBlobRegistry::blobSize(URL { url }));
+    promise.resolve(!!ThreadableBlobRegistry::blobSize(URL { url.impl() }));
 }
 
 bool Internals::isSharingStyleSheetContents(HTMLLinkElement& a, HTMLLinkElement& b)
@@ -6852,7 +6853,7 @@ String Internals::createTemporaryFile(const String& name, const String& contents
         return nullString();
 
     file.write(utf8Bytes(contents));
-    return path;
+    return path.get();
 }
 
 String Internals::documentIPAddressSpace() const
@@ -7389,7 +7390,7 @@ ExceptionOr<void> Internals::queueTask(ScriptExecutionContext& context, const St
     if (!source)
         return Exception { ExceptionCode::NotSupportedError };
 
-    protect(context.eventLoop())->queueTask(*source, [callback = WTF::move(callback)] {
+    context.queueTask(*source, [callback = WTF::move(callback)] {
         callback->invoke();
     });
 
@@ -7403,7 +7404,7 @@ ExceptionOr<void> Internals::queueTaskToQueueMicrotask(Document& document, const
         return Exception { ExceptionCode::NotSupportedError };
 
     ScriptExecutionContext& context = document; // This avoids unnecessarily exporting Document::eventLoop.
-    protect(context.eventLoop())->queueTask(*source, [movedCallback = WTF::move(callback), protectedDocument = Ref { document }]() mutable {
+    context.queueTask(*source, [movedCallback = WTF::move(callback), protectedDocument = Ref { document }] mutable {
         ScriptExecutionContext& context = protectedDocument.get();
         protect(context.eventLoop())->queueMicrotask(context.vm(), [callback = WTF::move(movedCallback)] {
             callback->invoke();
@@ -7986,7 +7987,7 @@ void Internals::sendH2Ping(const String& url, DOMPromiseDeferred<IDLDouble>&& pr
         return;
     }
 
-    frame->loader().client().sendH2Ping(URL { url }, [promise = WTF::move(promise)] (std::expected<Seconds, ResourceError>&& result) mutable {
+    frame->loader().client().sendH2Ping(URL { url.impl() }, [promise = WTF::move(promise)](std::expected<Seconds, ResourceError>&& result) mutable {
         if (result.has_value())
             promise.resolve(result.value().value());
         else
@@ -8748,6 +8749,22 @@ void Internals::resetNavigationRateLimiter(DOMWindow& window)
     if (RefPtr localWindow = dynamicDowncast<LocalDOMWindow>(window))
         localWindow->navigation().rateLimiterForTesting().resetForTesting();
 }
+
+#if ENABLE(GEOLOCATION)
+Internals::ReceivedGeolocationPosition Internals::lastReceivedGeolocationPosition()
+{
+    RefPtr page = contextDocument() ? contextDocument()->page() : nullptr;
+    if (!page)
+        return { };
+    CheckedPtr controller = GeolocationController::from(page.get());
+    if (!controller)
+        return { };
+    auto position = controller->lastPosition();
+    if (!position)
+        return { };
+    return { true, position->latitude, position->longitude, position->accuracy, position->altitude, position->altitudeAccuracy, position->heading, position->speed, position->floorLevel };
+}
+#endif
 
 ExceptionOr<String> Internals::systemColorForCSSValue(const String& cssValue, bool useDarkModeAppearance, bool useElevatedUserInterfaceLevel)
 {
@@ -9599,7 +9616,7 @@ bool Internals::isNetworkInterceptionConfiguredForTesting(const String& url)
     if (!document || !document->page())
         return false;
 
-    return document->page()->networkInterception().isConfiguredForURL(URL { url });
+    return document->page()->networkInterception().isConfiguredForURL(URL { url.impl() });
 }
 
 ExceptionOr<void> Internals::lowerAllFrameMemoryMonitorLimits()
@@ -9621,7 +9638,7 @@ void Internals::setTopDocumentURLForQuirks(const String& urlString)
         return;
 
     protect(document->page())->settings().setNeedsSiteSpecificQuirks(true);
-    document->quirks().setTopDocumentURLForTesting(URL { urlString });
+    document->quirks().setTopDocumentURLForTesting(URL { urlString.impl() });
 }
 
 void Internals::setSubframeURLForQuirks(const String& urlString)
@@ -9632,7 +9649,7 @@ void Internals::setSubframeURLForQuirks(const String& urlString)
 
     Ref page = *protect(document->page());
     page->settings().setNeedsSiteSpecificQuirks(true);
-    page->setQuirksSubframeURLForTesting(URL { urlString });
+    page->setQuirksSubframeURLForTesting(URL { urlString.impl() });
 }
 
 void Internals::setTopDocumentHostForQuirks(const String& host)

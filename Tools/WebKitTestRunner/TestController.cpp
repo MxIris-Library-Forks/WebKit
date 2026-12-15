@@ -1192,7 +1192,7 @@ WKRetainPtr<WKPageConfigurationRef> TestController::generatePageConfiguration(co
     // Cocoa sets the application manifest in platformCreateWebView() via _WKApplicationManifest SPI instead.
     auto applicationManifestPath = options.applicationManifest();
     if (!applicationManifestPath.empty()) {
-        if (auto fileContents = FileSystem::readEntireFile(String::fromUTF8(applicationManifestPath.c_str())))
+        if (auto fileContents = FileSystem::readEntireFile(String::fromUTF8(applicationManifestPath.c_str()).impl()))
             WKPageConfigurationSetApplicationManifest(pageConfiguration.get(), toWK(String::fromUTF8(fileContents->span())).get(), nullptr, nullptr);
     }
 #endif
@@ -1667,6 +1667,7 @@ bool TestController::resetStateToConsistentValues(const TestOptions& options, Re
     m_geolocationPermissionRequests.clear();
     m_isGeolocationPermissionSet = false;
     m_isGeolocationPermissionAllowed = false;
+    m_isGeolocationPermissionApproximate = false;
     m_geolocationPermissionQueryOrigins.clear();
     m_geolocationProvider->reset();
 
@@ -2228,7 +2229,7 @@ WKURLRef TestController::createTestURL(std::span<const char> pathOrURL)
         auto url = adoptWK(WKURLCreateWithUTF8String(pathOrURL.data(), pathOrURL.size()));
         auto path = testPath(url.get());
         auto pathString = String::fromUTF8(std::span { path });
-        if (!m_usingServerMode && !WTF::FileSystemImpl::fileExists(pathString)) {
+        if (!m_usingServerMode && !WTF::FileSystemImpl::fileExists(pathString.impl())) {
             SAFE_PRINTF("Failed: File for URL ‘%s’ was not found or is inaccessible\n", pathString);
             return nullptr;
         }
@@ -2236,11 +2237,11 @@ WKURLRef TestController::createTestURL(std::span<const char> pathOrURL)
     }
 
     // Creating from filesytem path.
-    auto urlString = makeUTF8CString(makeString("file://"_s, FileSystem::realPath(String::fromUTF8(pathOrURL))));
+    auto urlString = makeUTF8CString(makeString("file://"_s, FileSystem::realPath(String::fromUTF8(pathOrURL).impl())));
     auto url = toWKURL(urlString);
     auto path = testPath(url.get());
     auto pathString = String::fromUTF8(std::span { path });
-    if (!m_usingServerMode && !FileSystem::fileExists(pathString)) {
+    if (!m_usingServerMode && !FileSystem::fileExists(pathString.impl())) {
         SAFE_PRINTF("Failed: File ‘%s’ was not found or is inaccessible\n", pathString);
         return nullptr;
     }
@@ -2405,6 +2406,7 @@ if (window.testRunner) {
     testRunner.waitBeforeFinishingFullscreenExit = () => post(['WaitBeforeFinishingFullscreenExit']);
     testRunner.finishFullscreenExit = () => post(['FinishFullscreenExit']);
     testRunner.requestExitFullscreenFromUIProcess = () => post(['RequestExitFullscreenFromUIProcess']);
+    testRunner.isInFullscreen = () => post(['IsInFullscreen']);
     testRunner.keyExistsInKeychain = (attrLabel, applicationLabelBase64) => post(['KeyExistsInKeychain', attrLabel, applicationLabelBase64]);
     testRunner.indicateFindMatch = index => post(['IndicateFindMatch', index]);
     testRunner.setShouldLogDownloadCallbacks = value => post(['SetShouldLogDownloadCallbacks', value]);
@@ -2664,7 +2666,7 @@ void TestController::didReceiveScriptMessage(WKScriptMessageRef message, WKCompl
 static WKRetainPtr<WKURLRef> makeOpenPanelURL(WKURLRef baseURL, const String& filePath)
 {
 #if OS(WINDOWS)
-    auto cFilePath = FileSystem::fileSystemRepresentation(filePath);
+    auto cFilePath = FileSystem::fileSystemRepresentation(filePath.impl());
     if (!PathIsRelativeA(cFilePath.legacyCStringPointer())) {
         char fileURI[INTERNET_MAX_PATH_LENGTH];
         DWORD fileURILength = INTERNET_MAX_PATH_LENGTH;
@@ -3052,6 +3054,9 @@ void TestController::didReceiveScriptMessage(WKScriptMessageRef message, Complet
 
     if (WKStringIsEqualToUTF8CString(command, "KeyExistsInKeychain"))
         return completionHandler(adoptWK(WKBooleanCreate(keyExistsInKeychain(toWTFString(argument), toWTFString(argument2)))).get());
+
+    if (WKStringIsEqualToUTF8CString(command, "IsInFullscreen"))
+        return completionHandler(adoptWK(WKBooleanCreate(WKPageIsInFullScreenForTesting(mainWebView()->page()))).get());
 
     if (WKStringIsEqualToUTF8CString(command, "SetShouldLogDownloadCallbacks")) {
         m_shouldLogDownloadCallbacks = WKBooleanGetValue(dynamic_wk_cast<WKBooleanRef>(argument));
@@ -4335,8 +4340,8 @@ WKStringRef TestController::decideDestinationWithSuggestedFilename(WKDownloadRef
     auto destination = makeString(temporaryFolder, pathSeparator, suggestedFilename);
     if (auto downloadIndex = m_downloadIndex++)
         destination = makeString(destination, downloadIndex);
-    if (FileSystem::fileExists(destination))
-        FileSystem::deleteFile(destination);
+    if (FileSystem::fileExists(destination.impl()))
+        FileSystem::deleteFile(destination.impl());
 
     return toWK(destination).leakRef();
 }
@@ -4401,8 +4406,16 @@ void TestController::downloadDidWriteData(WKDownloadRef download, long long byte
 
 void TestController::webProcessDidTerminate(WKProcessID pid, WKProcessTerminationReason reason)
 {
-    if (protectedCurrentInvocation()->options().shouldIgnoreWebProcessTermination())
+    RefPtr currentInvocation = m_currentInvocation;
+    if (currentInvocation && currentInvocation->options().shouldIgnoreWebProcessTermination())
         return;
+
+    if (reason == kWKProcessTerminationReasonInvalidMessage && m_state == RunningTest && currentInvocation && currentInvocation->gotInitialResponse() && currentInvocation->options().shouldExpectInvalidMessageWebContentTermination()) {
+        SAFE_FPRINTF(stderr, "%s terminated (pid %ld) for reason: %s, %s\n", webProcessName(), static_cast<long>(pid), terminationReasonToString(reason), currentInvocation->gotFinalMessage() ? "after the test finished"_s : "as the test expects"_s);
+        fflush(stderr);
+        currentInvocation->webProcessTerminatedAsExpected();
+        return;
+    }
 
     // This function can be called multiple times when crash logs are being saved on Windows, so
     // ensure we only print the crashed message once.
@@ -4452,14 +4465,16 @@ void TestController::simulateWebNotificationClickForServiceWorkerNotifications()
     m_webNotificationProvider.simulateWebNotificationClickForServiceWorkerNotifications();
 }
 
-void TestController::setGeolocationPermission(bool enabled)
+void TestController::setGeolocationPermission(bool enabled, bool approximate)
 {
+    approximate = enabled && approximate;
     bool permissionChanged = false;
-    if (!m_isGeolocationPermissionSet || m_isGeolocationPermissionAllowed != enabled)
+    if (!m_isGeolocationPermissionSet || m_isGeolocationPermissionAllowed != enabled || m_isGeolocationPermissionApproximate != approximate)
         permissionChanged = true;
 
     m_isGeolocationPermissionSet = true;
     m_isGeolocationPermissionAllowed = enabled;
+    m_isGeolocationPermissionApproximate = approximate;
     decidePolicyForGeolocationPermissionRequestIfPossible();
 
     if (!permissionChanged)
@@ -4636,7 +4651,7 @@ void TestController::decidePolicyForGeolocationPermissionRequestIfPossible()
     for (size_t i = 0; i < m_geolocationPermissionRequests.size(); ++i) {
         WKGeolocationPermissionRequestRef permissionRequest = m_geolocationPermissionRequests[i].get();
         if (m_isGeolocationPermissionAllowed)
-            WKGeolocationPermissionRequestAllow(permissionRequest);
+            WKGeolocationPermissionRequestAllowWithAccuracy(permissionRequest, m_isGeolocationPermissionApproximate ? kWKGeolocationAccuracyModeApproximate : kWKGeolocationAccuracyModePrecise);
         else
             WKGeolocationPermissionRequestDeny(permissionRequest);
     }

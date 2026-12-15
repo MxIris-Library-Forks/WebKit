@@ -28,18 +28,28 @@
 
 #include "ElementInlines.h"
 #include "HTMLAreaElement.h"
+#include "HTMLHRElement.h"
 #include "HTMLImageElement.h"
 #include "HTMLInputElement.h"
 #include "HTMLMapElement.h"
 #include "HTMLMeterElement.h"
 #include "HTMLNames.h"
+#include "HTMLOptGroupElement.h"
+#include "HTMLOptionElement.h"
 #include "HTMLProgressElement.h"
+#include "HTMLSelectElement.h"
+#include "HTMLSelectedContentElement.h"
 #include "HTMLTableCellElement.h"
 #include "HTMLTableColElement.h"
 #include "HTMLTextAreaElement.h"
 #include "ImageMap.h"
+#include "LocalizedStrings.h"
+#include "NodeTraversal.h"
 #include "RenderImage.h"
+#include "RenderListBox.h"
+#include "RenderMenuList.h"
 #include "RenderMeter.h"
+#include "RenderObjectDocument.h"
 #include "RenderProgress.h"
 #include "RenderTableCell.h"
 #include "RenderTableCol.h"
@@ -88,6 +98,14 @@ void RenderTreeUpdater::ElementState::update(const Element& element, RenderEleme
     }
     if (CheckedPtr textArea = dynamicDowncast<RenderTextControlMultiLine>(renderer)) {
         updateTextArea(element, *textArea);
+        return;
+    }
+    if (CheckedPtr listBox = dynamicDowncast<RenderListBox>(renderer)) {
+        updateListBox(element, *listBox);
+        return;
+    }
+    if (CheckedPtr menuList = dynamicDowncast<RenderMenuList>(renderer)) {
+        updateMenuList(element, *menuList);
         return;
     }
 #if ENABLE(MATHML)
@@ -141,8 +159,134 @@ RefPtr<Element> RenderTreeUpdater::ElementState::elementWithRendererStateDependi
     // The image keeps the outline of its focused area for the focus ring.
     if (RefPtr area = dynamicDowncast<HTMLAreaElement>(element); area && area->focused())
         return area->imageElement();
+    // A list box paints its options, groups and separators.
+    if (isAnyOf<HTMLOptionElement, HTMLOptGroupElement, HTMLHRElement>(element)) {
+        if (RefPtr select = HTMLSelectElement::listBoxSelectForContent(element); select && is<RenderListBox>(select->renderer()))
+            return select;
+    }
     return nullptr;
 }
+
+static RenderListBox::SelectState listBoxSelectState(const HTMLSelectElement& select)
+{
+    RenderListBox::SelectState state;
+    // The open groups, which can be nested when built with the DOM, and the items of their labels.
+    Vector<std::pair<Ref<HTMLOptGroupElement>, size_t>> groups;
+    for (auto& listItem : select.listItems()) {
+        RenderListBox::Item item;
+        RefPtr element = listItem;
+        item.element = element.get();
+        if (RefPtr option = dynamicDowncast<HTMLOptionElement>(element)) {
+            item.kind = RenderListBox::Item::Kind::Option;
+            item.label = option->textIndentedToRespectGroupLabel();
+            item.isSelected = option->selected();
+            item.isDisabled = option->isDisabledFormControl();
+        } else if (RefPtr optGroup = dynamicDowncast<HTMLOptGroupElement>(element)) {
+            item.kind = RenderListBox::Item::Kind::GroupLabel;
+            item.label = optGroup->groupLabelText();
+            item.isDisabled = optGroup->isDisabledFormControl();
+        }
+        while (!groups.isEmpty() && (!element || !element->isDescendantOf(groups.last().first)))
+            groups.removeLast();
+        if (!groups.isEmpty())
+            item.groupLabelIndex = groups.last().second;
+        if (item.kind == RenderListBox::Item::Kind::GroupLabel)
+            groups.append({ downcast<HTMLOptGroupElement>(*element), state.items.size() });
+
+        // A style resolved on demand can change without a render tree update.
+        if (CheckedPtr style = element ? element->renderOrDisplayContentsOrNoneStyle() : nullptr) {
+            item.hasStyle = true;
+            item.isHidden = style->visibility() == Visibility::Hidden || style->isForceHidden();
+            item.color = style->visitedDependentColorApplyingColorFilter();
+            item.backgroundColor = style->visitedDependentUsedBackgroundColorApplyingColorFilter();
+            item.writingMode = style->writingMode();
+            item.hasBidiOverride = isOverride(style->unicodeBidi());
+            item.textAlign = style->textAlign();
+        }
+        state.items.append(WTF::move(item));
+    }
+    state.size = select.size();
+    state.allowsNonContiguousSelection = select.allowsNonContiguousSelection();
+    state.isDisabled = select.isDisabledFormControl();
+    state.isFocused = select.focused();
+    state.activeSelectionStartIndex = select.activeSelectionStartListIndex();
+    state.activeSelectionEndIndex = select.activeSelectionEndListIndex();
+    return state;
+}
+
+void RenderTreeUpdater::ElementState::updateListBox(const Element& element, RenderListBox& listBox)
+{
+    listBox.setSelectState(listBoxSelectState(downcast<HTMLSelectElement>(element)));
+}
+
+static bool hasSelectedContent(const ContainerNode& button)
+{
+    for (RefPtr node = button.firstChild(); node; node = NodeTraversal::next(*node, &button)) {
+        if (is<HTMLSelectedContentElement>(*node))
+            return true;
+    }
+    return false;
+}
+
+static RenderMenuList::SelectState menuListSelectState(const HTMLSelectElement& select)
+{
+    RenderMenuList::SelectState state;
+    state.isMultiple = select.multiple();
+
+    // A button shows the label of the selected option in place of its selectedcontent elements.
+    RefPtr button = select.buttonElement();
+    bool appendsOptionLabels = !button || hasSelectedContent(*button);
+    if (button)
+        state.labels.append(select.buttonLabelText(""_s));
+    if (appendsOptionLabels) {
+        for (auto& item : select.listItems()) {
+            RefPtr option = dynamicDowncast<HTMLOptionElement>(item);
+            if (!option)
+                continue;
+            auto label = option->textIndentedToRespectGroupLabel();
+            state.labels.append(button ? select.buttonLabelText(label) : WTF::move(label));
+        }
+    }
+
+    // https://html.spec.whatwg.org/#width-of-the-select's-labels
+    if (state.isMultiple) {
+        // A button shows the count in place of its selectedcontent elements, see HTMLSelectElement::buttonText().
+        bool countReplacesSelectedContent = select.buttonElement() && select.updatesSelectedContent();
+        auto countLabel = [&](unsigned count) {
+            auto label = htmlSelectMultipleItems(count);
+            if (countReplacesSelectedContent)
+                return select.buttonLabelText(label);
+            return label;
+        };
+        state.labelWithoutOptions = countLabel(0);
+        // One selected option shows its own label, and with proportional digits any other count can be the widest.
+        unsigned optionCount = select.length();
+        for (unsigned count = 2; count <= optionCount; ++count)
+            state.labels.append(countLabel(count));
+    }
+    return state;
+}
+
+void RenderTreeUpdater::ElementState::updateMenuList(const Element& element, RenderMenuList& menuList)
+{
+    menuList.setSelectState(menuListSelectState(downcast<HTMLSelectElement>(element)));
+}
+
+#if ASSERT_ENABLED
+bool RenderTreeUpdater::ElementState::listBoxSelectStateIsCurrent(const RenderListBox& listBox)
+{
+    if (listBox.document().needsStyleRecalc())
+        return true;
+    return listBox.selectState() == listBoxSelectState(listBox.selectElement());
+}
+
+bool RenderTreeUpdater::ElementState::menuListSelectStateIsCurrent(const RenderMenuList& menuList)
+{
+    if (menuList.document().needsStyleRecalc())
+        return true;
+    return menuList.m_selectState == menuListSelectState(menuList.selectElement());
+}
+#endif
 
 std::optional<ImageMapFocusRing> RenderTreeUpdater::ElementState::imageMapFocusRing(const HTMLImageElement& imageElement, const ImageMap* imageMap)
 {

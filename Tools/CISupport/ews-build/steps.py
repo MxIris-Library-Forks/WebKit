@@ -147,10 +147,11 @@ class GitHub(object):
     BLOCKED_LABEL = 'merging-blocked'
     SKIP_EWS_LABEL = 'skip-ews'
     NO_FAILURE_LIMITS_LABEL = 'no-failure-limits'
+    RERUN_EWS_LABEL = 'rerun-ews'
     LABELS = [
         MERGE_QUEUE_LABEL, UNSAFE_MERGE_QUEUE_LABEL, SAFE_MERGE_QUEUE_LABEL,
         REQUEST_MERGE_QUEUE_LABEL, BLOCKED_LABEL,
-        SKIP_EWS_LABEL, NO_FAILURE_LIMITS_LABEL,
+        SKIP_EWS_LABEL, NO_FAILURE_LIMITS_LABEL, RERUN_EWS_LABEL,
     ]
 
     @classmethod
@@ -1744,6 +1745,117 @@ class DetermineChangeRelevance(AnalyzeChange):
         return super().getResultSummary()
 
 
+class CheckEquivalentBuild(buildstep.BuildStep, AddToLogMixin):
+    name = 'check-equivalent-build'
+    description = ['check-equivalent-build running']
+    descriptionDone = ['Checked for an equivalent build']
+    flunkOnFailure = False
+    haltOnFailure = False
+
+    # Set by the GitHub hook when a push only changed commit messages or comments since equivalent_sha.
+    MESSAGE_ONLY = 'message_only'
+    COMMENT_ONLY = 'comment_only'
+    CHANGE_DESCRIPTIONS = {MESSAGE_ONLY: 'the commit message', COMMENT_ONLY: 'comments'}
+    # ews-app looks for this to explain the skip in status bubbles.
+    ALREADY_PASSED = 'which already passed'
+    # Skipping for an outdated hash, a closed pull request or a label depends on when the build ran, so
+    # only these skips carry over.
+    CARRIED_OVER_SKIPS = ("doesn't have relevant changes", ALREADY_PASSED)
+    MAX_RESULT_AGE = 24 * 60 * 60
+    BUILD_URL_RE = re.compile(r'#/builders/(?P<builderid>\d+)/builds/(?P<number>\d+)$')
+
+    def __init__(self, change_kinds=(MESSAGE_ONLY, COMMENT_ONLY), **kwargs):
+        self.change_kinds = change_kinds
+        self.summary = ''
+        super().__init__(**kwargs)
+
+    def doStepIf(self, step):
+        return bool(self.getProperty('equivalent_sha')) and self.getProperty('equivalent_change_kind') in self.change_kinds
+
+    def hideStepIf(self, results, step):
+        return not self.doStepIf(step)
+
+    def getResultSummary(self):
+        if self.summary:
+            return {'step': self.summary}
+        return super().getResultSummary()
+
+    def queues(self):
+        # A build stands for its own queue and the queues of the testers it triggers.
+        try:
+            queues = [self.build.builder.config.description]
+            for scheduler_name in self.getProperty('triggers') or []:
+                for builder_name in self.master.scheduler_manager.namedServices[scheduler_name].builderNames:
+                    queues.append(self.master.botmaster.builders[builder_name].config.description)
+        except (AttributeError, KeyError, TypeError):
+            return None
+        return queues if all(queues) else None
+
+    @defer.inlineCallbacks
+    def statuses(self, sha):
+        url = f'{EWS_URL}status/{sha}/'
+        response = yield TwistedAdditions.request(url, logger=lambda content: self._addToLog('stdio', content))
+        if not response or response.status_code != 200:
+            yield self._addToLog('stdio', f"Failed to access {url} with status code {response.status_code if response else 'unknown'}\n")
+            return defer.returnValue(None)
+        try:
+            statuses = response.json()
+        except ValueError:
+            yield self._addToLog('stdio', f'Unable to parse the response from {url}\n')
+            return defer.returnValue(None)
+        return defer.returnValue(statuses if isinstance(statuses, dict) else None)
+
+    @defer.inlineCallbacks
+    def passed(self, status):
+        state = (status or {}).get('state')
+        match = self.BUILD_URL_RE.search((status or {}).get('url') or '')
+        timestamp = (status or {}).get('timestamp')
+        if state not in (SUCCESS, SKIPPED) or not match:
+            return defer.returnValue(False)
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool) or timestamp <= 0 or time.time() - timestamp > self.MAX_RESULT_AGE:
+            return defer.returnValue(False)
+
+        build = yield self.master.data.get(('builders', int(match.group('builderid')), 'builds', int(match.group('number'))))
+        if not build or build.get('results') != state:
+            return defer.returnValue(False)
+        if state == SKIPPED and not any(reason in (build.get('state_string') or '') for reason in self.CARRIED_OVER_SKIPS):
+            return defer.returnValue(False)
+
+        # The same commit may have been tested against another base branch, either by another pull request or before this one was retargeted.
+        properties = yield self.master.data.get(('builds', build.get('buildid'), 'properties'))
+        return defer.returnValue(all(
+            (properties or {}).get(name, [None])[0] == self.getProperty(name)
+            for name in ('project', 'github.base.ref')
+        ))
+
+    @defer.inlineCallbacks
+    def run(self):
+        equivalent_sha = self.getProperty('equivalent_sha')
+        short_sha = equivalent_sha[:HASH_LENGTH_TO_DISPLAY]
+
+        queues = self.queues()
+        if not queues:
+            self.summary = 'Unable to determine the queues to check'
+            return defer.returnValue(SUCCESS)
+
+        statuses = yield self.statuses(equivalent_sha)
+        if statuses is None:
+            self.summary = f'Unable to retrieve results for {short_sha}'
+            return defer.returnValue(SUCCESS)
+
+        for queue in queues:
+            passed = yield self.passed(statuses.get(queue))
+            yield self._addToLog('stdio', f"{queue}: {'passed' if passed else 'not passed'} on {equivalent_sha}\n")
+            if not passed:
+                self.summary = f"{queue} hasn't passed on {short_sha}"
+                return defer.returnValue(SUCCESS)
+
+        self.summary = f"Only {self.CHANGE_DESCRIPTIONS[self.getProperty('equivalent_change_kind')]} changed since {short_sha}, {self.ALREADY_PASSED}"
+        self.build.results = SKIPPED
+        self.build.buildFinished([self.summary], SKIPPED)
+        return defer.returnValue(SUCCESS)
+
+
 class GetTestExpectationsBaseline(shell.ShellCommand, ShellMixin):
     name = 'get-test-expectations-baseline'
     logEnviron = False
@@ -3099,6 +3211,8 @@ class Trigger(trigger.Trigger):
                 'github.head.repo.full_name', 'github.number', 'github.title',
                 'repository', 'project', 'owners', 'classification', 'identifier',
             ]
+            if not self.triggers:
+                property_names += ['equivalent_sha', 'equivalent_change_kind']
         properties_to_pass = {prop: properties.Property(prop) for prop in property_names}
         if self.triggers:
             properties_to_pass['triggers'] = self.triggers
@@ -3561,6 +3675,11 @@ class CompileWebKit(shell.Compile, AddToLogMixin, ShellMixin, ChangedFilesMixin)
                     build_command += ['DEBUG_INFORMATION_FORMAT=dwarf-with-dsym', 'CLANG_DEBUG_INFORMATION_LEVEL=$(WK_OVERRIDE_DEBUG_INFORMATION_LEVEL:default=line-tables-only)']
                 if deployment_target and platform == 'mac':
                     build_command += [f'MACOSX_DEPLOYMENT_TARGET={deployment_target}']
+        elif platform == 'win' and self.getProperty('triggers'):
+            # EWS build factories always set buildOnly to False, so use 'triggers' to find
+            # Windows builders whose product is tested on separate machines. Only generating
+            # line tables makes the build faster, and crash logs still have line numbers.
+            build_command += ['--cmakeargs=-DDEBUG_LINE_TABLES_ONLY=ON']
 
         build_command += customBuildFlag(platform, self.getProperty('fullPlatform'))
 
@@ -4114,7 +4233,6 @@ class RunJavaScriptCoreTests(shell.Test, ResultsDBReportMixin, AddToLogMixin, Sh
             self.descriptionDone = message
             self.build.results = SUCCESS
             self.setProperty('build_summary', message)
-            steps_to_add += [ArchiveTestResults(), UploadTestResults(), ExtractTestResults()]
             return WARNINGS
         else:
             steps_to_add += [
@@ -4783,9 +4901,8 @@ class RunWebKitTests(shell.Test, ResultsDBReportMixin, AddToLogMixin, ShellMixin
             self.setProperty('force_build_success', True)
             if RunWebKitTestsInStressMode.FAILURE_MSG_IN_STRESS_MODE not in previous_build_summary:
                 self.setProperty('build_summary', message)
-            steps_to_add += [ArchiveTestResults(), UploadTestResults(), ExtractTestResults()]
-            self.build.addStepsAfterCurrentStep(steps_to_add)
-            return WARNINGS
+            steps_to_add += [ArchiveTestResults(), UploadTestResults()]
+            rc = WARNINGS
         else:
             steps_to_add += [
                 ArchiveTestResults(),
@@ -5011,7 +5128,7 @@ class ReRunWebKitTests(RunWebKitTests):
             self.setProperty('force_build_success', True)
             if RunWebKitTestsInStressMode.FAILURE_MSG_IN_STRESS_MODE not in previous_build_summary:
                 self.setProperty('build_summary', message)
-            steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='rerun'), ExtractTestResults(identifier='rerun')]
+            steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='rerun')]
             self.build.addStepsAfterCurrentStep(steps_to_add)
             return WARNINGS
         else:
@@ -5152,7 +5269,10 @@ class RunWebKitTestsWithoutChange(RunWebKitTests):
                     content_type='text/plain',
                 )
             ]
-        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='clean-tree'), ExtractTestResults(identifier='clean-tree'), AnalyzeLayoutTestsResults()]
+        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='clean-tree')]
+        if rc not in (SUCCESS, WARNINGS):
+            steps_to_add.append(ExtractTestResults(identifier='clean-tree'))
+        steps_to_add.append(AnalyzeLayoutTestsResults())
         self.build.addStepsAfterCurrentStep(steps_to_add)
         self.setProperty('clean_tree_run_status', rc)
         return rc
@@ -5635,13 +5755,20 @@ class RunWebKitTestsRedTree(RunWebKitTests):
                     content_type='text/plain',
                 )
             ]
-        steps_to_add += [ArchiveTestResults(), UploadTestResults(), ExtractTestResults()]
         if first_results_failing_tests:
-            steps_to_add.extend([ValidateChange(verifyPRClosed=False, addURLs=False), KillOldProcesses(), RunWebKitTestsRepeatFailuresRedTree()])
+            steps_to_add.extend([
+                ArchiveTestResults(),
+                UploadTestResults(),
+                ExtractTestResults(),
+                ValidateChange(verifyPRClosed=False, addURLs=False),
+                KillOldProcesses(),
+                RunWebKitTestsRepeatFailuresRedTree(),
+            ])
         elif first_results_flaky_tests:
-            steps_to_add.append(AnalyzeLayoutTestsResultsRedTree())
+            steps_to_add.extend([ArchiveTestResults(), UploadTestResults(), AnalyzeLayoutTestsResultsRedTree()])
         elif first_run_failures:
             # Every failure is one the results database reports as failing on main.
+            steps_to_add.extend([ArchiveTestResults(), UploadTestResults()])
             rc = WARNINGS
             message = self.results_db_ignore_message()
             self.descriptionDone = message
@@ -5660,6 +5787,7 @@ class RunWebKitTestsRedTree(RunWebKitTests):
             # We have a failure return code but not a list of failed or flaky tests, so we can't run the repeat steps.
             # If we are on the last retry then run the whole layout tests without change.
             # If not, then go to analyze-layout-tests-results where we will retry everything hoping this was a random failure.
+            steps_to_add.extend([ArchiveTestResults(), UploadTestResults(), ExtractTestResults()])
             retry_count = int(self.getProperty('retry_count', 0))
             if retry_count < AnalyzeLayoutTestsResultsRedTree.MAX_RETRY:
                 steps_to_add.append(AnalyzeLayoutTestsResultsRedTree())
@@ -5718,9 +5846,11 @@ class RunWebKitTestsRepeatFailuresRedTree(RunWebKitTestsRedTree):
                     content_type='text/plain',
                 )
             ]
-        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='repeat-failures'), ExtractTestResults(identifier='repeat-failures')]
         if with_change_repeat_failures_results_nonflaky_failures or with_change_repeat_failures_timedout:
             steps_to_add.extend([
+                ArchiveTestResults(),
+                UploadTestResults(identifier='repeat-failures'),
+                ExtractTestResults(identifier='repeat-failures'),
                 ValidateChange(verifyPRClosed=False, addURLs=False),
                 KillOldProcesses(),
                 RevertAppliedChanges(),
@@ -5736,6 +5866,9 @@ class RunWebKitTestsRepeatFailuresRedTree(RunWebKitTestsRedTree):
                 RunWebKitTestsRepeatFailuresWithoutChangeRedTree(),
             ])
         else:
+            steps_to_add.extend([ArchiveTestResults(), UploadTestResults(identifier='repeat-failures')])
+            if rc not in (SUCCESS, WARNINGS):
+                steps_to_add.append(ExtractTestResults(identifier='repeat-failures'))
             steps_to_add.append(AnalyzeLayoutTestsResultsRedTree())
         if steps_to_add:
             self.build.addStepsAfterCurrentStep(steps_to_add)
@@ -5813,7 +5946,10 @@ class RunWebKitTestsRepeatFailuresWithoutChangeRedTree(RunWebKitTestsRedTree):
                     content_type='text/plain',
                 )
             ]
-        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='repeat-failures-without-change'), ExtractTestResults(identifier='repeat-failures-without-change'), AnalyzeLayoutTestsResultsRedTree()]
+        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='repeat-failures-without-change')]
+        if rc not in (SUCCESS, WARNINGS):
+            steps_to_add.append(ExtractTestResults(identifier='repeat-failures-without-change'))
+        steps_to_add.append(AnalyzeLayoutTestsResultsRedTree())
         self.build.addStepsAfterCurrentStep(steps_to_add)
         return rc
 
@@ -5868,7 +6004,10 @@ class RunWebKitTestsWithoutChangeRedTree(RunWebKitTestsWithoutChange):
                 )
             ]
 
-        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='clean-tree'), ExtractTestResults(identifier='clean-tree'), AnalyzeLayoutTestsResultsRedTree()]
+        steps_to_add += [ArchiveTestResults(), UploadTestResults(identifier='clean-tree')]
+        if rc not in (SUCCESS, WARNINGS):
+            steps_to_add.append(ExtractTestResults(identifier='clean-tree'))
+        steps_to_add.append(AnalyzeLayoutTestsResultsRedTree())
         self.build.addStepsAfterCurrentStep(steps_to_add)
         self.setProperty('clean_tree_run_status', rc)
         return rc
@@ -7767,6 +7906,29 @@ class UploadTestResults(transfer.FileUpload):
         kwargs['blocksize'] = 1024 * 256
         super().__init__(**kwargs)
 
+    def resultsDownloadURL(self):
+        path = self.masterdest.replace('public_html/results/', '')
+        return '{}{}'.format(S3_RESULTS_URL, path)
+
+    def getLastBuildStepByName(self, name):
+        for step in reversed(self.build.executedSteps):
+            if name in step.name:
+                return step
+        return None
+
+    def addCustomURLs(self):
+        step = self.getLastBuildStepByName(RunWebKitTests.name)
+        if not step:
+            step = self
+        step.addURL('download layout test results', self.resultsDownloadURL())
+
+    @defer.inlineCallbacks
+    def run(self):
+        rc = yield super().run()
+        if rc == SUCCESS:
+            self.addCustomURLs()
+        defer.returnValue(rc)
+
 
 class ExtractTestResults(master.MasterShellCommand):
     name = 'extract-test-results'
@@ -7789,10 +7951,6 @@ class ExtractTestResults(master.MasterShellCommand):
         path = self.resultDirectory.replace('public_html/results/', '') + '/'
         return '{}{}'.format(S3_RESULTS_URL, path)
 
-    def resultsDownloadURL(self):
-        path = self.zipFile.replace('public_html/results/', '')
-        return '{}{}'.format(S3_RESULTS_URL, path)
-
     def getLastBuildStepByName(self, name):
         for step in reversed(self.build.executedSteps):
             if name in step.name:
@@ -7804,7 +7962,6 @@ class ExtractTestResults(master.MasterShellCommand):
         if not step:
             step = self
         step.addURL('view layout test results', self.resultDirectoryURL() + 'results.html')
-        step.addURL('download layout test results', self.resultsDownloadURL())
 
     def archiveSizeText(self):
         try:
@@ -9615,23 +9772,37 @@ class FindUnexpectedStaticAnalyzerResults(shell.ShellCommand, ResultsDBReportMix
         configuration = self.results_db_query_configuration()
 
         yield self._addToLog(self.results_db_log_name, f'Checking Results database for unexpected results. Identifier: {identifier}, configuration: {configuration}\n')
-        has_commit = False
-        if identifier:
-            has_commit = yield ResultsDatabase.has_commit(commit=identifier)
-            if not has_commit:
-                yield self._addToLog(self.results_db_log_name, f"'{identifier}' could not be found on the results database, falling back to tip-of-tree\n")
-                return defer.returnValue(False)
-        else:
+        if not identifier:
             yield self._addToLog(self.results_db_log_name, f"Could not find the commit identifier, falling back to tip-of-tree\n")
             return defer.returnValue(False)
 
-        has_results = yield ResultsDatabase.get_results(self.suite, commit=identifier, configuration=configuration)
+        # Post-commit results for a commit land well after it does, so the exact commit is often missing. For a change
+        # to main, use the newest run at or shortly before it instead, and have check_results_db() rebuild without the
+        # change for anything that earlier run cannot vouch for.
+        run = dict(commit=identifier)
+        from_earlier_commit = False
+        has_commit = yield ResultsDatabase.has_commit(commit=identifier)
+        has_results = has_commit and (yield ResultsDatabase.get_results(self.suite, commit=identifier, configuration=configuration))
         if not has_results:
-            yield self._addToLog(self.results_db_log_name, f"{self.suite} results for '{identifier}' could not be found on the results database, falling back to tip-of-tree\n")
-            return defer.returnValue(False)
+            reason = 'could not be found' if not has_commit else f'{self.suite} results could not be found'
+            if self.getProperty('github.base.ref', DEFAULT_BRANCH) != DEFAULT_BRANCH or ResultsDatabase.number_on_default_branch(identifier) is None:
+                yield self._addToLog(self.results_db_log_name, f"'{identifier}' {reason} on the results database, and only a change to {DEFAULT_BRANCH} based on a {DEFAULT_BRANCH} identifier can use an earlier run, falling back to tip-of-tree\n")
+                return defer.returnValue(False)
 
-        filtered_failures = yield self.check_results_db(results_json.get('failures'), 'failures', configuration, identifier)
-        filtered_passes = yield self.check_results_db(results_json.get('passes'), 'passes', configuration, identifier)
+            yield self._addToLog(self.results_db_log_name, f"'{identifier}' {reason} on the results database, looking for the newest {self.suite} run within {ResultsDatabase.RECENT_RUN_COMMIT_WINDOW} commits before it\n")
+            logs = []
+            newest = yield ResultsDatabase.newest_run_at_or_before(self.suite, identifier, configuration=configuration, has_commit=has_commit, logger=logs.append)
+            yield self._addToLog(self.results_db_log_name, ''.join(logs))
+            if not newest:
+                yield self._addToLog(self.results_db_log_name, f"No {self.suite} run at or shortly before '{identifier}' could be found on the results database, falling back to tip-of-tree\n")
+                return defer.returnValue(False)
+
+            run = dict(uuid=newest['uuid'])
+            from_earlier_commit = newest['distance'] != 0
+            yield self._addToLog(self.results_db_log_name, f"Using the {self.suite} run at '{newest['identifier'] or 'an unknown commit'}' (uuid {newest['uuid']}, {newest['distance'] if newest['distance'] is not None else 'unknown'} commit(s) before '{identifier}')\n")
+
+        filtered_failures = yield self.check_results_db(results_json.get('failures'), 'failures', configuration, from_earlier_commit=from_earlier_commit, **run)
+        filtered_passes = yield self.check_results_db(results_json.get('passes'), 'passes', configuration, from_earlier_commit=from_earlier_commit, **run)
         if filtered_failures is not None:
             if self.was_filtered:
                 self.setProperty('num_unexpected_issues', 0)
@@ -9642,7 +9813,9 @@ class FindUnexpectedStaticAnalyzerResults(shell.ShellCommand, ResultsDBReportMix
         return defer.returnValue(successful_filter)
 
     @defer.inlineCallbacks
-    def check_results_db(self, results_json, result_type, configuration, identifier):
+    def check_results_db(self, results_json, result_type, configuration, commit=None, uuid=None, from_earlier_commit=False):
+        # Every query is pinned to one run, by the change's own commit or by the uuid of the run standing in for it.
+        where = f'in the run at uuid {uuid}' if uuid else f"at '{commit}'"
         yield self._addToLog(self.results_db_log_name, f'\nChecking for unexpected {result_type}...\n')
         filtered_results = set()
         user_removed_tests = self.getProperty('user_removed_tests', [])
@@ -9656,11 +9829,12 @@ class FindUnexpectedStaticAnalyzerResults(shell.ShellCommand, ResultsDBReportMix
                     data = yield ResultsDatabase.does_result_match(
                         test_name, result_type='FAIL' if result_type == 'failures' else 'PASS',
                         configuration=configuration,
-                        commit=identifier,
+                        commit=commit,
+                        uuid=uuid,
                         suite=self.suite,
                     )
                     if not data:
-                        yield self._addToLog(self.results_db_log_name, f"Could not determine from results-db whether {test_name} is pre-existing at '{identifier}' with configuration {configuration}, falling back to tip-of-tree\n")
+                        yield self._addToLog(self.results_db_log_name, f"Could not determine from results-db whether {test_name} is pre-existing {where} with configuration {configuration}, falling back to tip-of-tree\n")
                         yield self._addToLog('stdio', f'Results database cannot say whether {test_name} is pre-existing, rebuilding without the change to find out.\n')
                         return defer.returnValue(None)
                     yield self._addToLog(self.results_db_log_name, f"\n{test_name}: pre-existing={data['does_result_match']}\nResponse from results-db: {data}\n{data['logs']}")
@@ -9672,6 +9846,11 @@ class FindUnexpectedStaticAnalyzerResults(shell.ShellCommand, ResultsDBReportMix
                     if data['does_result_match'] and skip_filter:
                         yield self._addToLog('stdio', f'Skipping {result_type} filter for {test_name}.\n')
                         filtered_results.add(file)
+                    elif from_earlier_commit and not data['does_result_match']:
+                        # The run predates the change's base commit, so it cannot prove this is new.
+                        yield self._addToLog(self.results_db_log_name, f'{test_name} is not pre-existing {where}, which predates the base commit, falling back to tip-of-tree\n')
+                        yield self._addToLog('stdio', f'{test_name} is not pre-existing in earlier results, rebuilding without the change to find out.\n')
+                        return defer.returnValue(None)
                     elif data['does_result_match'] and not skip_filter:
                         yield self._addToLog('stdio', f'Removing {test_name} from unexpected {result_type}.\n')
                         self.was_filtered = True
@@ -10072,6 +10251,9 @@ class UploadStaticAnalyzerResults(UploadTestResults):
     name = "upload-static-analyzer-results"
     workersrc = STATIC_ANALYSIS_ARCHIVE_PATH
     haltOnFailure = True
+
+    def addCustomURLs(self):
+        pass
 
 
 class ExtractStaticAnalyzerTestResults(ExtractTestResults):

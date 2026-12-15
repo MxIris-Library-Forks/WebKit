@@ -43,6 +43,7 @@
 #include "DocumentQuirks.h"
 #include "EmptyScriptExecutionContext.h"
 #include "ErrorEvent.h"
+#include "EventLoop.h"
 #include "FontLoadRequest.h"
 #include "FrameDestructionObserverInlines.h"
 #include "JSDOMExceptionHandling.h"
@@ -151,7 +152,7 @@ ScriptExecutionContext::ScriptExecutionContext(Type type, std::optional<ScriptEx
 
 std::unique_ptr<ContentSecurityPolicy> ScriptExecutionContext::makeEmptyContentSecurityPolicy()
 {
-    return makeUnique<ContentSecurityPolicy>(URL { emptyString() }, *this);
+    return makeUnique<ContentSecurityPolicy>(URL { emptyString().impl() }, *this);
 }
 
 void ScriptExecutionContext::regenerateIdentifier()
@@ -381,7 +382,7 @@ URL ScriptExecutionContext::currentSourceURL(CallStackPosition position) const
         if (urlString.isEmpty())
             return IterationStatus::Continue;
 
-        auto newSourceURL = URL { WTF::move(urlString) };
+        auto newSourceURL = URL { WTF::move(urlString).releaseImpl() };
         if (!newSourceURL.isValid())
             return IterationStatus::Continue;
 
@@ -912,6 +913,11 @@ bool ScriptExecutionContext::ensureOnContextThreadForCrossThreadTask(ScriptExecu
 
     crossThreadTask.performTask();
     return true;
+}
+
+void ScriptExecutionContext::queueTask(TaskSource source, Function<void()>&& task)
+{
+    protect(eventLoop())->queueTask(source, WTF::move(task));
 }
 
 void ScriptExecutionContext::postTaskToResponsibleDocument(Function<void(Document&)>&& callback)

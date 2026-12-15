@@ -35,10 +35,6 @@
 #include <wtf/text/CharacterProperties.h>
 #include <wtf/unicode/CharacterNames.h>
 
-#if PLATFORM(COCOA)
-#include <wtf/cocoa/RuntimeApplicationChecksCocoa.h>
-#endif
-
 namespace WebCore {
 
 inline const Font* FontCascade::cachedPrimaryFont() const
@@ -120,16 +116,6 @@ inline bool FontCascade::isPlatformFont() const
 inline const FontMetrics& FontCascade::metricsOfPrimaryFont() const
 {
     return primaryFont().fontMetrics();
-}
-
-inline char32_t mirrorCharacterIfNeeded(char32_t character)
-{
-#if HAVE(CORE_TEXT_BIDI_MIRRORING)
-    // CTFontShapeGlyphs applies Bidi_Mirroring_Glyph automatically when shaping with kCTFontShapeRightToLeft.
-    return character;
-#else
-    return u_charMirror(character);
-#endif
 }
 
 inline float FontCascade::widthOfSpaceString() const

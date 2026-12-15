@@ -146,6 +146,7 @@ http/tests/text-extraction [ Pass ]
 fast/history/ios [ Pass ]
 fast/scrolling/ios [ Pass ]
 fast/speechrecognition/ios [ Pass ]
+fast/mediastream/ios [ Pass ]
 fast/viewport/ios [ Pass ]
 fast/visual-viewport/ios/ [ Pass ]
 http/tests/visual-viewport/ios/ [ Pass ]
@@ -415,6 +416,8 @@ http/tests/site-isolation/scrolling/basic-mouse-wheel-scrolling.html [ Skip ]
 http/tests/site-isolation/scrolling/scroll-snap-in-progress-in-cross-origin-iframe.html [ Skip ]
 http/tests/site-isolation/scrolling/scrolling-after-cross-origin-navigation.html [ Skip ]
 http/tests/site-isolation/scrolling/wheel-scroll-full-size-iframe-after-content-grows.html [ Skip ]
+http/tests/site-isolation/scrolling/wheel-over-discrete-pdf-in-cross-origin-iframe.html [ Skip ]
+http/tests/site-isolation/scrolling/wheel-over-discrete-pdf-in-nested-same-origin-iframe.html [ Skip ]
 http/tests/site-isolation/scrolling/wheel-scroll-cross-site-iframe-after-becoming-positioned.html [ Skip ]
 http/tests/site-isolation/scrolling/mouse-wheel-scroll-cross-origin-iframe.html [ Skip ]
 http/tests/site-isolation/scrolling/passive-wheel-listener-does-not-block-scroll-in-cross-origin-iframe.html [ Skip ]
@@ -2718,8 +2721,7 @@ accessibility/hidden-elements-with-aria-attributes.html [ Pass ]
 accessibility/hidden-label.html [ Pass ]
 accessibility/hidden-object-text-value-crash.html [ Pass ]
 accessibility/hidden-slot.html [ Pass ]
-webkit.org/b/325016 [ Debug ] accessibility/hidden-until-found-programmatically-revealed.html [ Crash ]
-[ Release ] accessibility/hidden-until-found-programmatically-revealed.html [ Pass ]
+accessibility/hidden-until-found-programmatically-revealed.html [ Pass ]
 accessibility/html-element-aria-hidden.html [ Pass ]
 accessibility/html5-required-attribute.html [ Pass ]
 accessibility/iframe-bastardization.html [ Pass ]
@@ -7291,6 +7293,12 @@ imported/w3c/web-platform-tests/html/user-activation/traverse-to-crossorigin.htm
 imported/w3c/web-platform-tests/html/user-activation/traverse-to-entry-initiated-by-crossorigin.https.html?no-store [ Skip ]
 imported/w3c/web-platform-tests/html/user-activation/traverse-to-entry-initiated-by-crossorigin.https.html?store [ Skip ]
 imported/w3c/web-platform-tests/html/user-activation/traverse-to-pushed-entry.https.html?store [ Skip ]
+imported/w3c/web-platform-tests/html/user-activation/navigation-api-entry-points.html?go-zero [ Skip ]
+imported/w3c/web-platform-tests/html/user-activation/navigation-api-entry-points.html?reload [ Skip ]
+imported/w3c/web-platform-tests/html/user-activation/reload-of-crossorigin-initiated-entry.html?history-go-zero [ Skip ]
+imported/w3c/web-platform-tests/html/user-activation/reload-of-crossorigin-initiated-entry.html?location-reload [ Skip ]
+imported/w3c/web-platform-tests/html/user-activation/reload-of-crossorigin-redirected-entry.html [ Skip ]
+imported/w3c/web-platform-tests/html/user-activation/reload-sameorigin.html [ Skip ]
 
 # WebGL in OffscreenCanvas requires the GPUP.
 imported/w3c/web-platform-tests/html/canvas/offscreen/manual/the-offscreen-canvas/offscreencanvas.getcontext.worker.html [ Skip ]
@@ -10286,15 +10294,12 @@ webkit.org/b/325023 [ Debug ] ipc/cocoa/legacy-cdm-session-avcontentkeysession-d
 
 webkit.org/b/293973 [ Debug ] http/tests/ipc/cocoa/gpu-load-error-empty-user-info-crssh.html [ Skip ]
 
-[ Debug ] ipc/cocoa/media-containment-bypass-create-player.html [ Crash ]
 
 webkit.org/b/325024 [ Debug ] platform/ios/media/media-element-does-not-eagerly-create-media-session-helper.html [ Failure ]
 
 webkit.org/b/325029 [ Release ] http/wpt/user-activation/bless.html [ Pass Failure ]
 webkit.org/b/325029 [ Release ] http/wpt/user-activation/bless-edge-cases.sub.html [ Pass Failure ]
 webkit.org/b/325029 [ Release ] http/wpt/user-activation/bless-nested.sub.html [ Pass Failure ]
-
-webkit.org/b/325809 fast/scrolling/ios/overflow-scrolling-touch-enabled-stacking.html [ Pass ImageOnlyFailure ]
 
 webkit.org/b/325810 editing/async-clipboard/clipboard-change-data-while-getting-type.html [ Pass Timeout ]
 
@@ -10385,3 +10390,4 @@ webkit.org/b/332874 imported/w3c/web-platform-tests/css/CSS2/floats-clear/margin
 webkit.org/b/332874 imported/w3c/web-platform-tests/css/CSS2/floats-clear/margin-collapse-027.xht [ ImageOnlyFailure ]
 http/tests/navigation/page-setting-change-during-cross-site-provisional-load.html [ Skip ]
 http/tests/navigation/page-setting-change-during-cross-site-provisional-load-site-isolation.html [ Skip ]
+webkit.org/b/336144 imported/w3c/web-platform-tests/content-security-policy/svg/svg-policy-with-resource.html [ Pass Failure ]

@@ -25,7 +25,7 @@
 
 #pragma once
 
-#include "LayoutSize.h"
+#include "LayoutRect.h"
 #include <wtf/CheckedPtr.h>
 
 namespace WebCore {
@@ -58,6 +58,11 @@ public:
     // Offset from the parent's border box. Doesn't include scrolling or relative, sticky and transform offsets.
     LayoutSize offsetInParent() const;
 
+    LayoutSize borderBoxSize() const;
+    LayoutRect borderBoxRect() const { return { { }, borderBoxSize() }; }
+    // Physical, relative to the border box origin.
+    LayoutRect visualOverflowRect() const;
+
 private:
     friend class BoxIterator;
     friend BoxIterator firstChildFor(const RenderBox&);
@@ -65,6 +70,7 @@ private:
     friend BoxIterator boxFor(const RenderBox&);
     friend BoxIterator boxFor(const LayoutIntegration::InlineContent&, const InlineDisplay::Box&);
     friend BoxIterator boxInFormattingContextFor(const RenderBlockFlow&, const RenderBox&);
+    friend BoxIterator rootBoxFor(const RenderBox&);
 
     Box();
 
@@ -95,6 +101,7 @@ private:
     friend BoxIterator boxFor(const RenderBox&);
     friend BoxIterator boxFor(const LayoutIntegration::InlineContent&, const InlineDisplay::Box&);
     friend BoxIterator boxInFormattingContextFor(const RenderBlockFlow&, const RenderBox&);
+    friend BoxIterator rootBoxFor(const RenderBox&);
 
     explicit BoxIterator(const RenderBox& parent);
     static BoxIterator withoutSiblings(const RenderBox& parent, const RenderBox&);
@@ -121,6 +128,8 @@ BoxIterator boxFor(const RenderBox&);
 BoxIterator boxFor(const LayoutIntegration::InlineContent&, const InlineDisplay::Box&);
 // A box in the root's inline content that has no inline display box, like a float.
 BoxIterator boxInFormattingContextFor(const RenderBlockFlow& root, const RenderBox&);
+// A box that isn't reached through its parent, like the box of a layer. It has no offset in a parent and no siblings.
+BoxIterator rootBoxFor(const RenderBox&);
 
 } // namespace DisplayIterator
 } // namespace WebCore

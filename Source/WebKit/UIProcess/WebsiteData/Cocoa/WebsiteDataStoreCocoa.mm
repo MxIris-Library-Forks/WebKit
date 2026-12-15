@@ -181,9 +181,9 @@ void WebsiteDataStore::platformSetNetworkParameters(WebsiteDataStoreParameters& 
     }
 
     if (RetainPtr manualPrevalentResource = [defaults stringForKey:@"ITPManualPrevalentResource"]) {
-        URL url { { }, manualPrevalentResource.get() };
+        URL url { { }, StringImpl::create(manualPrevalentResource.get()).get() };
         if (!url.isValid())
-            url = { { }, makeString("http://"_s, manualPrevalentResource.get()) };
+            url = { { }, makeString("http://"_s, manualPrevalentResource.get()).impl() };
         if (url.isValid())
             resourceLoadStatisticsManualPrevalentResource = WebCore::RegistrableDomain { url };
     }
@@ -206,9 +206,9 @@ void WebsiteDataStore::platformSetNetworkParameters(WebsiteDataStoreParameters& 
 #endif
     // FIXME: Remove these once Safari adopts _WKWebsiteDataStoreConfiguration.httpProxy and .httpsProxy.
     if (!httpProxy.isValid() && (isSafari || isMiniBrowser))
-        httpProxy = URL { [defaults stringForKey:WebKit2HTTPProxyDefaultsKey] };
+        httpProxy = URL { StringImpl::create([defaults stringForKey:WebKit2HTTPProxyDefaultsKey]) };
     if (!httpsProxy.isValid() && (isSafari || isMiniBrowser))
-        httpsProxy = URL { [defaults stringForKey:WebKit2HTTPSProxyDefaultsKey] };
+        httpsProxy = URL { StringImpl::create([defaults stringForKey:WebKit2HTTPSProxyDefaultsKey]) };
 
     auto& directories = resolvedDirectories();
 #if HAVE(ALTERNATIVE_SERVICE)
@@ -241,14 +241,14 @@ void WebsiteDataStore::platformSetNetworkParameters(WebsiteDataStoreParameters& 
     auto cookieFile = directories.cookieStorageFile;
 #if PLATFORM(MAC)
     if (cookieFile.isEmpty())
-        parameters.cookieStoragePath = FileSystem::parentPath(defaultCookieStorageFile(libraryRootDirectory()));
+        parameters.cookieStoragePath = FileSystem::parentPath(defaultCookieStorageFile(libraryRootDirectory()).impl());
     else
-        parameters.cookieStoragePath = FileSystem::parentPath(cookieFile);
+        parameters.cookieStoragePath = FileSystem::parentPath(cookieFile.impl());
 #else
     parameters.cookieStoragePath = resolvedCookieStorageDirectory();
 #endif
 
-    createHandleFromResolvedPathIfPossible(FileSystem::parentPath(cookieFile), parameters.cookieStoragePathExtensionHandle);
+    createHandleFromResolvedPathIfPossible(FileSystem::parentPath(cookieFile.impl()), parameters.cookieStoragePathExtensionHandle);
 
     if (m_uiProcessCookieStorageIdentifier.isEmpty()) {
         auto utf8File = makeUTF8CString(cookieFile);
@@ -296,7 +296,7 @@ void WebsiteDataStore::fetchAllDataStoreIdentifiers(CompletionHandler<void(Vecto
     ASSERT(isMainRunLoop());
 
     websiteDataStoreIOQueueSingleton().dispatch([completionHandler = WTF::move(completionHandler), directory = defaultWebsiteDataStoreRootDirectory().isolatedCopy()]() mutable {
-        auto identifiers = WTF::compactMap(FileSystem::listDirectory(directory), [](auto&& identifierString) {
+        auto identifiers = WTF::compactMap(FileSystem::listDirectory(directory.impl()), [](auto&& identifierString) {
             return WTF::UUID::parse(identifierString);
         });
         RunLoop::mainSingleton().dispatch([completionHandler = WTF::move(completionHandler), identifiers = crossThreadCopy(WTF::move(identifiers))]() mutable {
@@ -315,7 +315,7 @@ void WebsiteDataStore::removeDataStoreWithIdentifierImpl(const WTF::UUID& identi
                 [nsCredentialStorage removeCredential:credential forProtectionSpace:space];
         }
 
-        bool deleted = FileSystem::deleteNonEmptyDirectory(directory);
+        bool deleted = FileSystem::deleteNonEmptyDirectory(directory.impl());
         RunLoop::mainSingleton().dispatch([completionHandler = WTF::move(completionHandler), deleted]() mutable {
             if (!deleted)
                 return completionHandler("Failed to delete files on disk"_s);
@@ -662,7 +662,7 @@ void WebsiteDataStore::initializeAppBoundDomains(ForceReinitialization forceRein
                     }
                 }
 
-                URL url { data };
+                URL url { StringImpl::create(data) };
                 if (url.protocol().isEmpty())
                     url.setProtocol("https"_s);
                 if (!url.isValid())
@@ -855,7 +855,7 @@ void WebsiteDataStore::initializeManagedDomains(ForceReinitialization forceReini
                 if (managedDomains().size() >= maxManagedDomainCount)
                     break;
 
-                URL url { data };
+                URL url { StringImpl::create(data) };
                 if (url.protocol().isEmpty())
                     url.setProtocol("https"_s);
                 if (!url.isValid())

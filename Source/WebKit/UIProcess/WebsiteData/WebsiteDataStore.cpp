@@ -378,11 +378,11 @@ static std::pair<String, FileSystem::Salt> migrateMediaKeysStorageIfNecessary(co
         return { emptyString(), { } };
 
     static constexpr ASCIILiteral versionName = "v1"_s;
-    auto versionDirectory = FileSystem::pathByAppendingComponent(directory, versionName);
+    String versionDirectory = FileSystem::pathByAppendingComponent(directory, versionName);
     auto saltPath = FileSystem::pathByAppendingComponent(versionDirectory, "salt"_s);
     auto mediaKeysStorageSalt = valueOrDefault(FileSystem::readOrMakeSalt(saltPath));
 
-    auto originDirectoryNames = FileSystem::listDirectory(directory);
+    auto originDirectoryNames = FileSystem::listDirectory(directory.impl());
     // Migrate existing data to new version directory.
     for (auto name : originDirectoryNames) {
         if (name == versionName)
@@ -392,16 +392,16 @@ static std::pair<String, FileSystem::Salt> migrateMediaKeysStorageIfNecessary(co
         if (!originData)
             continue;
 
-        auto originDirectory = FileSystem::pathByAppendingComponent(directory, name);
+        String originDirectory = FileSystem::pathByAppendingComponent(directory, name);
         auto mediaKeysStorageFile = computeMediaKeyFile(originDirectory);
-        if (!FileSystem::fileExists(mediaKeysStorageFile)) {
-            FileSystem::deleteEmptyDirectory(originDirectory);
+        if (!FileSystem::fileExists(mediaKeysStorageFile.impl())) {
+            FileSystem::deleteEmptyDirectory(originDirectory.impl());
             continue;
         }
 
         auto newOriginDirectoryName = WebCore::StorageUtilities::encodeSecurityOriginForFileName(mediaKeysStorageSalt, *originData);
         auto newOriginDirectory = FileSystem::pathByAppendingComponent(versionDirectory, newOriginDirectoryName);
-        if (FileSystem::moveFile(originDirectory, newOriginDirectory))
+        if (FileSystem::moveFile(originDirectory.impl(), newOriginDirectory))
             WebCore::StorageUtilities::writeOriginToFile(FileSystem::pathByAppendingComponent(newOriginDirectory, "origin"_s), WebCore::ClientOrigin { *originData, *originData });
     }
 
@@ -465,8 +465,8 @@ static void resolveDirectories(WebsiteDataStoreConfiguration::Directories& direc
 
 
     if (!directories.cookieStorageFile.isEmpty()) {
-        auto resolvedCookieDirectory = resolveAndCreateReadWriteDirectoryForSandboxExtension(FileSystem::parentPath(directories.cookieStorageFile));
-        directories.cookieStorageFile = FileSystem::pathByAppendingComponent(resolvedCookieDirectory, FileSystem::pathFileName(directories.cookieStorageFile));
+        auto resolvedCookieDirectory = resolveAndCreateReadWriteDirectoryForSandboxExtension(FileSystem::parentPath(directories.cookieStorageFile.impl()));
+        directories.cookieStorageFile = FileSystem::pathByAppendingComponent(resolvedCookieDirectory, FileSystem::pathFileName(directories.cookieStorageFile.impl()));
     }
 
 #if ENABLE(CONTENT_EXTENSIONS)
@@ -544,11 +544,11 @@ void WebsiteDataStore::handleResolvedDirectoriesAsynchronously(const WebsiteData
     m_queue->dispatch([webSQLDirectory = crossThreadCopy(directories.webSQLDatabaseDirectory), directoriesToExclude = WTF::move(allCacheDirectories)]() {
         if (!webSQLDirectory.isEmpty()) {
             WebCore::DatabaseTracker::trackerWithDatabasePath(webSQLDirectory)->deleteAllDatabasesImmediately();
-            FileSystem::deleteEmptyDirectory(webSQLDirectory);
+            FileSystem::deleteEmptyDirectory(webSQLDirectory.impl());
         }
 
         for (auto& directory : borrow(directoriesToExclude))
-            FileSystem::setExcludedFromBackup(directory, true);
+            FileSystem::setExcludedFromBackup(directory.impl(), true);
     });
 }
 
@@ -1155,6 +1155,11 @@ void WebsiteDataStore::loadersAwaitingWebProcessTransferCountForTesting(Completi
     protect(networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::LoadersAwaitingWebProcessTransferCountForTesting(sessionID()), WTF::move(completionHandler));
 }
 
+void WebsiteDataStore::webProcessConnectionCountForTesting(CompletionHandler<void(uint64_t)>&& completionHandler)
+{
+    protect(networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::WebProcessConnectionCountForTesting(sessionID()), WTF::move(completionHandler));
+}
+
 void WebsiteDataStore::setMaxStatisticsEntries(size_t maximumEntryCount, CompletionHandler<void()>&& completionHandler)
 {
     ASSERT(RunLoop::isMain());
@@ -1510,7 +1515,7 @@ void WebsiteDataStore::setStorageAccessPromptQuirkForTesting(String&& topFrameDo
                 subFrameDomains.map([](auto& domain) { return WebCore::RegistrableDomain::fromRawString(String { domain }); })
             },
         } }, {
-            triggerPages.map([](auto& page) { return URL { page }; })
+            triggerPages.map([](auto& page) { return URL { page.impl() }; })
         }
     } };
 
@@ -1929,13 +1934,13 @@ Vector<WebCore::SecurityOriginData> WebsiteDataStore::mediaKeysStorageOrigins(co
 
     Vector<WebCore::SecurityOriginData> origins;
 
-    for (const auto& originDirectoryName : FileSystem::listDirectory(mediaKeysStorageDirectory)) {
-        auto originDirectory = FileSystem::pathByAppendingComponent(mediaKeysStorageDirectory, originDirectoryName);
+    for (const auto& originDirectoryName : FileSystem::listDirectory(mediaKeysStorageDirectory.impl())) {
+        String originDirectory = FileSystem::pathByAppendingComponent(mediaKeysStorageDirectory, originDirectoryName);
         auto mediaKeysStorageFile = computeMediaKeyFile(originDirectory);
-        if (!FileSystem::fileExists(mediaKeysStorageFile))
+        if (!FileSystem::fileExists(mediaKeysStorageFile.impl()))
             continue;
 
-        auto originFile = FileSystem::pathByAppendingComponent(originDirectory, "origin"_s);
+        String originFile = FileSystem::pathByAppendingComponent(originDirectory, "origin"_s);
         if (auto origin = WebCore::StorageUtilities::readOriginFromFile(originFile))
             origins.append(origin->clientOrigin);
     }
@@ -1947,19 +1952,19 @@ void WebsiteDataStore::removeMediaKeysStorage(const String& mediaKeysStorageDire
 {
     ASSERT(!mediaKeysStorageDirectory.isEmpty());
 
-    for (const auto& originDirectoryName : FileSystem::listDirectory(mediaKeysStorageDirectory)) {
-        auto originDirectory = FileSystem::pathByAppendingComponent(mediaKeysStorageDirectory, originDirectoryName);
+    for (const auto& originDirectoryName : FileSystem::listDirectory(mediaKeysStorageDirectory.impl())) {
+        String originDirectory = FileSystem::pathByAppendingComponent(mediaKeysStorageDirectory, originDirectoryName);
         auto mediaKeysStorageFile = computeMediaKeyFile(originDirectory);
-        auto modificationTime = FileSystem::fileModificationTime(mediaKeysStorageFile);
+        auto modificationTime = FileSystem::fileModificationTime(mediaKeysStorageFile.impl());
         if (!modificationTime)
             continue;
 
         if (modificationTime.value() < modifiedSince)
             continue;
 
-        FileSystem::deleteFile(mediaKeysStorageFile);
+        FileSystem::deleteFile(mediaKeysStorageFile.impl());
         FileSystem::deleteFile(FileSystem::pathByAppendingComponent(originDirectory, "origin"_s));
-        FileSystem::deleteEmptyDirectory(originDirectory);
+        FileSystem::deleteEmptyDirectory(originDirectory.impl());
     }
 }
 
@@ -1969,11 +1974,11 @@ void WebsiteDataStore::removeMediaKeysStorage(const String& mediaKeysStorageDire
 
     for (const auto& origin : origins) {
         auto originDirectoryName = WebCore::StorageUtilities::encodeSecurityOriginForFileName(salt, origin);
-        auto originDirectory = FileSystem::pathByAppendingComponent(mediaKeysStorageDirectory, originDirectoryName);
+        String originDirectory = FileSystem::pathByAppendingComponent(mediaKeysStorageDirectory, originDirectoryName);
         auto mediaKeysStorageFile = computeMediaKeyFile(originDirectory);
-        FileSystem::deleteFile(mediaKeysStorageFile);
+        FileSystem::deleteFile(mediaKeysStorageFile.impl());
         FileSystem::deleteFile(FileSystem::pathByAppendingComponent(originDirectory, "origin"_s));
-        FileSystem::deleteEmptyDirectory(originDirectory);
+        FileSystem::deleteEmptyDirectory(originDirectory.impl());
     }
 }
 
@@ -3295,7 +3300,7 @@ void WebsiteDataStore::setCookies(Vector<WebCore::Cookie>&& cookies, CompletionH
 
 void WebsiteDataStore::setStorageAccessPermissionForTesting(bool granted, WebPageProxyIdentifier webPageProxyID, const String& topFrame, const String& subFrame, CompletionHandler<void()>&& completionHandler)
 {
-    protect(networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::SetStorageAccessPermissionForTesting(m_sessionID, granted, webPageProxyID, WebCore::RegistrableDomain(URL(topFrame)), WebCore::RegistrableDomain(URL(subFrame))), WTF::move(completionHandler));
+    protect(networkProcess())->sendWithAsyncReply(Messages::NetworkProcess::SetStorageAccessPermissionForTesting(m_sessionID, granted, webPageProxyID, WebCore::RegistrableDomain(URL(topFrame.impl())), WebCore::RegistrableDomain(URL(subFrame.impl()))), WTF::move(completionHandler));
 }
 
 void WebsiteDataStore::clearStorageAccessForTesting(CompletionHandler<void()>&& completionHandler)

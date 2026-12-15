@@ -145,6 +145,7 @@ set(WEBKIT_SWIFT_MEMORY_SAFETY_ERROR_FLAGS
 )
 
 set(WEBKIT_SWIFT_FATAL_DIAGNOSTIC_FLAGS
+    "-Werror AvailabilityUnrecognizedName"
     "-Werror ExistentialAny"
     "-Werror ImplementationOnlyDeprecated"
     "-Werror InconsistentImportAccess"
@@ -152,8 +153,10 @@ set(WEBKIT_SWIFT_FATAL_DIAGNOSTIC_FLAGS
     "-Werror NoUsage"
     "-Werror NoUseUnstructuredThrowingTask"
     "-Werror OptionObsoletedByModuleSelectors"
-    "-Werror UnavailableOverride"
+    "-Werror ResultBuilderMethods"
+    "-Werror StringInterpolationConformance"
     "-Werror UnnecessaryEffectMarker"
+    "-Werror UselessAvailabilityCheck"
     "-Werror UselessConditionalStatement"
     ${WEBKIT_SWIFT_MEMORY_SAFETY_ERROR_FLAGS}
 )
@@ -241,6 +244,7 @@ function(webkit_add_swift_compiler_version_options)
     if (CMAKE_Swift_COMPILER_VERSION VERSION_GREATER_EQUAL 6.5)
         webkit_add_swift_options(
             "-Werror PublicImportOfProjectInternalModule"
+            "-Werror UnavailableOverride"
             "-Werror UnstableGlobalActorShared"
         )
     endif ()

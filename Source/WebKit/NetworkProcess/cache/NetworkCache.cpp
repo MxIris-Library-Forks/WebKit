@@ -86,7 +86,7 @@ const AtomString& recordTypeName(RecordType recordType)
 
 static size_t computeCapacity(CacheModel cacheModel, const String& cachePath)
 {
-    if (auto diskFreeSize = FileSystem::volumeFreeSpace(cachePath)) {
+    if (auto diskFreeSize = FileSystem::volumeFreeSpace(cachePath.impl())) {
         // As a fudge factor, use 1000 instead of 1024, in case the reported byte
         // count doesn't align exactly to a megabyte boundary.
         *diskFreeSize /= KB * 1000;
@@ -97,7 +97,7 @@ static size_t computeCapacity(CacheModel cacheModel, const String& cachePath)
 
 RefPtr<Cache> Cache::open(const String& cachePath, OptionSet<CacheOption> options, PAL::SessionID sessionID)
 {
-    if (!FileSystem::makeAllDirectories(cachePath))
+    if (!FileSystem::makeAllDirectories(cachePath.impl()))
         return nullptr;
 
     auto cacheModel = NetworkProcess::singleton().cacheModel();
@@ -832,7 +832,7 @@ std::optional<URL> Cache::TraversalRecord::url() const
 
     std::optional<URL> url;
     if (*recordType == RecordType::CompressionDictionary)
-        url = URL { record.key.identifier() };
+        url = URL { record.key.identifier().impl() };
     else
         url = Entry::decodeStorageRecordResponseURL(record);
 
@@ -947,7 +947,7 @@ String Cache::dumpFilePath() const
 
 void Cache::dumpContentsToFile()
 {
-    auto fileHandle = openFile(dumpFilePath(), FileOpenMode::Truncate);
+    auto fileHandle = openFile(dumpFilePath().impl(), FileOpenMode::Truncate);
     if (!fileHandle)
         return;
 
@@ -1004,7 +1004,7 @@ void Cache::dumpContentsToFile()
 void Cache::deleteDumpFile()
 {
     WorkQueue::create("com.apple.WebKit.Cache.delete"_s)->dispatch([path = dumpFilePath().isolatedCopy()] {
-        deleteFile(path);
+        deleteFile(path.impl());
     });
 }
 
@@ -1091,7 +1091,7 @@ void Cache::deleteData(const Vector<WebCore::SecurityOriginData>& origins, Compl
 
     Vector<NetworkCache::Key> keysToDelete;
     for (auto& key : pendingKeys({ RecordType::Resource, RecordType::CompressionDictionary })) {
-        if (matches(URL { key.identifier() }))
+        if (matches(URL { key.identifier().impl() }))
             keysToDelete.append(key);
     }
 
@@ -1123,7 +1123,7 @@ void Cache::deleteDataForRegistrableDomains(const Vector<WebCore::RegistrableDom
     Vector<NetworkCache::Key> keysToDelete;
     HashSet<WebCore::RegistrableDomain> domainsDeleted;
     for (auto& key : pendingKeys({ RecordType::Resource, RecordType::CompressionDictionary })) {
-        if (auto domain = matchingDomain(URL { key.identifier() })) {
+        if (auto domain = matchingDomain(URL { key.identifier().impl() })) {
             keysToDelete.append(key);
             domainsDeleted.add(WTF::move(*domain));
         }

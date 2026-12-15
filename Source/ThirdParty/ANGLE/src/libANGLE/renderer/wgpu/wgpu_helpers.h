@@ -204,6 +204,15 @@ class ImageHelper : public angle::Subject
                                      const gl::ImageIndex &index,
                                      const uint8_t *pixels,
                                      const gl::Offset &destOffset = gl::kOffsetZero);
+    // Stages an upload of the texels of `glExtents` at `destOffset` of the subresource `index`,
+    // from `buffer`, whose data has the layout `layout` and the actual format of the image. The
+    // update keeps the buffer until it is recorded.
+    void stageTextureUploadFromBuffer(ContextWgpu *contextWgpu,
+                                      const gl::ImageIndex &index,
+                                      const gl::Offset &destOffset,
+                                      const gl::Extents &glExtents,
+                                      BufferHandle buffer,
+                                      const WGPUTexelCopyBufferLayout &layout);
 
     // Stages a clear of the layers `layerIndex` to `layerIndex + layerCount - 1` of the level, or
     // of the slices in `box` of a 3D texture level. `box` covers the whole level.
@@ -445,12 +454,14 @@ class BufferHelper : public angle::NonCopyable
 
     // The mapped range of size bytes at offset.
     angle::Span<uint8_t> getMapWritePointer(size_t offset, size_t size) const;
-    const uint8_t *getMapReadPointer(size_t offset, size_t size) const;
+    angle::Span<const uint8_t> getMapReadPointer(size_t offset, size_t size) const;
 
     const std::optional<BufferMapState> &getMappedState() const;
 
     bool canMapForRead() const;
     bool canMapForWrite() const;
+    // Whether the buffer has the usage WGPUBufferUsage_CopySrc.
+    bool canCopyFrom() const;
 
     bool isMappedForRead() const;
     bool isMappedForWrite() const;
@@ -501,7 +512,7 @@ struct BufferReadback
     BufferHelper buffer;
     // The zeros that a readback of a range past the end of the buffer reads.
     std::vector<uint8_t> zeros;
-    const uint8_t *data = nullptr;
+    angle::Span<const uint8_t> data;
 };
 
 }  // namespace webgpu

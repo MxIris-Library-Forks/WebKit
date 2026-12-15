@@ -167,6 +167,8 @@
 #include "HashChangeEvent.h"
 #include "HighlightRegistry.h"
 #include "History.h"
+#include "HistoryController.h"
+#include "HistoryItem.h"
 #include "HitTestResult.h"
 #include "IDBConnectionProxy.h"
 #include "IDBOpenDBRequest.h"
@@ -956,6 +958,8 @@ Document::~Document()
     WTFEndSignpost(this, NavigationAndPaintTiming);
 
     RELEASE_ASSERT(!m_referencingNodeCount);
+
+    markInDestructor();
 }
 
 void Document::removedLastRef()
@@ -2402,7 +2406,7 @@ void Document::updateTitle(const StringWithDirection& title)
     m_title.direction = title.direction;
 
     if (!m_updateTitleTaskScheduled) {
-        eventLoop().queueTask(TaskSource::DOMManipulation, [protectedThis = Ref { *this }, this]() mutable {
+        queueTask(TaskSource::DOMManipulation, [protectedThis = Ref { *this }, this] mutable {
             m_updateTitleTaskScheduled = false;
             if (RefPtr documentLoader = loader())
                 documentLoader->setTitle(m_title);
@@ -4109,7 +4113,7 @@ void Document::restoreUnrestoredAppHighlights(MonotonicTime renderingUpdateTime)
         return;
 
     if (appHighlightStorage->shouldRestoreHighlights(renderingUpdateTime)) {
-        eventLoop().queueTask(TaskSource::InternalAsyncTask, [weakDocument = WeakPtr { *this }] {
+        queueTask(TaskSource::InternalAsyncTask, [weakDocument = WeakPtr { *this }] {
             RefPtr document { weakDocument.get() };
             if (!document)
                 return;
@@ -4188,8 +4192,14 @@ ExceptionOr<void> Document::open(Document* entryDocument)
 
     if (entryDocument && isFullyActive()) {
         auto newURL = entryDocument->url();
-        if (entryDocument != this)
+        if (entryDocument != this) {
             newURL.removeFragmentIdentifier();
+            // The URL and history update steps also give the session history entry the new URL. Otherwise, traversing
+            // back to this entry within the document would set the document's URL back to its old one, e.g. about:blank.
+            RefPtr frame = this->frame();
+            if (RefPtr currentItem = frame ? frame->loader().history().currentItem() : nullptr; currentItem && currentItem->url() != newURL)
+                currentItem->setURLString(newURL.string());
+        }
         setURL(WTF::move(newURL));
         auto newCookieURL = entryDocument->cookieURL();
         if (entryDocument != this)
@@ -4841,7 +4851,7 @@ URL Document::navigationSourceURL() const
     if (!documentLoader)
         return { };
 
-    URL referrer { documentLoader->originalRequest().httpReferrer() };
+    URL referrer { documentLoader->originalRequest().httpReferrer().impl() };
 
     // These loads record the frame's current document as their requester, including across a process swap, but that
     // document didn't navigate to this one, so only the referrer can identify the source:
@@ -4946,7 +4956,7 @@ LinkComponentHidingPolicy Document::linkComponentHidingPolicy()
         return policy;
 
     // Only apply navigational protections following a cross-origin navigation.
-    auto preNavigationURL = URL { documentLoader->originalRequest().httpReferrer() };
+    auto preNavigationURL = URL { documentLoader->originalRequest().httpReferrer().impl() };
     if (preNavigationURL.isEmpty() || RegistrableDomain { preNavigationURL }.matches(securityOrigin().data()))
         return policy;
 
@@ -5054,7 +5064,7 @@ URL Document::fallbackBaseURL() const
     // this fallback behavior. We use a null base URL, since the documentURI attribute is an arbitrary string
     // and DOM 3 Core does not specify how it should be resolved.
     auto documentURL = switchOn(m_documentURI,
-        [](const String& string) { return URL({ }, string); },
+        [](const String& string) { return URL({ }, string.impl()); },
         [](const URL& url) { return url; }
     );
 
@@ -5525,7 +5535,7 @@ void Document::didRemoveAllPendingStylesheet()
 
     if (m_gotoAnchorNeededAfterStylesheetsLoad && view()) {
         // https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment
-        eventLoop().queueTask(TaskSource::Networking, [protectedThis = Ref { *this }, this] {
+        queueTask(TaskSource::Networking, [protectedThis = Ref { *this }, this] {
             RefPtr frameView = view();
             if (!frameView)
                 return;
@@ -6604,7 +6614,7 @@ void Document::processCaptureStateDidChange(Function<bool(const Page&)>&& isPage
         return;
 
     bool isPageMuted = isPageMutedCallback(*page);
-    eventLoop().queueTask(TaskSource::MediaElement, [weakDocument = WeakPtr { *this }, weakSession = WeakPtr { *mediaSession }, isPageMuted, filterSource = WTF::move(filterSource), isPageMutedCallback = WTF::move(isPageMutedCallback), action] {
+    queueTask(TaskSource::MediaElement, [weakDocument = WeakPtr { *this }, weakSession = WeakPtr { *mediaSession }, isPageMuted, filterSource = WTF::move(filterSource), isPageMutedCallback = WTF::move(isPageMutedCallback), action] {
         RefPtr protecteDocument = weakDocument.get();
         if (!protecteDocument)
             return;
@@ -6675,7 +6685,7 @@ void Document::voiceActivityDetected()
     if (!mediaSession)
         return;
 
-    eventLoop().queueTask(TaskSource::MediaElement, [weakDocument = WeakPtr { *this }, weakSession = WeakPtr { *mediaSession }] {
+    queueTask(TaskSource::MediaElement, [weakDocument = WeakPtr { *this }, weakSession = WeakPtr { *mediaSession }] {
         RefPtr protecteDocument = weakDocument.get();
         if (!protecteDocument || !protecteDocument->hasMutedAudioCaptureDevice())
             return;
@@ -6928,7 +6938,7 @@ void Document::scheduleDeferredAXObjectCacheUpdate()
         return;
 
     m_scheduledDeferredAXObjectCacheUpdate = true;
-    eventLoop().queueTask(TaskSource::InternalAsyncTask, [weakThis = WeakPtr { *this }] {
+    queueTask(TaskSource::InternalAsyncTask, [weakThis = WeakPtr { *this }] {
         if (RefPtr protectedThis = weakThis.get())
             protectedThis->flushDeferredAXObjectCacheUpdate();
     });
@@ -7617,7 +7627,7 @@ void Document::whenWindowLoadEventOrDestroyed(CompletionHandler<void()>&& comple
 void Document::queueTaskToDispatchEventOnWindow(LocalDOMWindow& window, TaskSource source, Ref<Event>&& event)
 {
     // GCReachableRef is not needed here as JSDOMWindow is kept alive as long as the environment exists.
-    eventLoop().queueTask(source, [protectedWindow = Ref { window }, event = WTF::move(event)] {
+    queueTask(source, [protectedWindow = Ref { window }, event = WTF::move(event)] {
         protectedWindow->dispatchEvent(event);
     });
 }
@@ -7895,7 +7905,7 @@ String Document::referrer()
     if (DeprecatedGlobalSettings::trackingPreventionEnabled() && frame()) {
         auto referrerStr = protect(frame()->loader())->referrer();
         if (!referrerStr.isEmpty()) {
-            URL referrerURL { referrerStr };
+            URL referrerURL { referrerStr.impl() };
             RegistrableDomain referrerRegistrableDomain { referrerURL };
             if (!referrerRegistrableDomain.matches(securityOrigin().data())) {
                 m_referrerOverride = URL { referrerURL.protocolHostAndPort() }.string();
@@ -7912,7 +7922,7 @@ String Document::referrerForBindings()
 {
     bool shouldHideFromBindings = [&] {
         RefPtr loader = this->loader();
-        if (!loader || RegistrableDomain { URL { protect(frame()->loader())->referrer() } }.matches(securityOrigin().data()))
+        if (!loader || RegistrableDomain { URL { protect(frame()->loader())->referrer().impl() } }.matches(securityOrigin().data()))
             return false;
 
         auto policies = loader->navigationalAdvancedPrivacyProtections();
@@ -7949,7 +7959,7 @@ String Document::referrerForBindings()
 
     // Only adjust a referrer that came from the requesting document.
     Ref requesterOrigin = SecurityOrigin::create(requester->url);
-    if (!SecurityOrigin::create(URL { result })->isSameOriginAs(requesterOrigin))
+    if (!SecurityOrigin::create(URL { result.impl() })->isSameOriginAs(requesterOrigin))
         return result;
 
     if (!shouldAdjustReferrerForBindings(*requester))
@@ -8122,8 +8132,8 @@ URL Document::encodingParseURL(const String& url, const URL& baseURLOverride) co
     // Same logic as openFunc() in XMLDocumentParserLibxml2.cpp. Keep them in sync.
     RefPtr decoder = m_decoder;
     if (!decoder)
-        return URL(baseURL, url);
-    return URL(baseURL, url, decoder->encodingForURLParsing());
+        return URL(baseURL, url.impl());
+    return URL(baseURL, url.impl(), decoder->encodingForURLParsing());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#encoding-parsing-a-url
@@ -8137,7 +8147,7 @@ URL Document::parseURL(const String& url) const
 {
     if (url.isNull())
         return URL();
-    return URL(baseURLForComplete(m_baseURL), url);
+    return URL(baseURLForComplete(m_baseURL), url.impl());
 }
 
 bool Document::shouldMaskURLForBindingsInternal(const URL& urlToMask) const
@@ -8167,7 +8177,7 @@ const URL& Document::maskedURLForBindings()
 {
     // This function can be called from GC heap thread, thus we need to use StaticStringImpl as a source of URL.
     // StaticStringImpl is never converted to AtomString, and it is safe to be used in any threads.
-    static NeverDestroyed<URL> url { maskedURLStringForBindings() };
+    static NeverDestroyed<URL> url { &static_cast<StringImpl&>(maskedURLStringForBindings()) };
     ASSERT(url->string() == &static_cast<StringImpl&>(maskedURLStringForBindings()));
     return url;
 }
@@ -8875,7 +8885,7 @@ void Document::queueCompressionDictionaryLoad(Function<void()>&& load)
         m_pendingCompressionDictionaryLoads.append(WTF::move(load));
         return;
     }
-    eventLoop().queueTask(TaskSource::Networking, WTF::move(load));
+    queueTask(TaskSource::Networking, WTF::move(load));
 }
 
 // Dictionary fetches must not compete with the page's critical-path loads, so they are held back
@@ -8898,7 +8908,7 @@ void Document::flushPendingCompressionDictionaryLoads()
     }
 
     for (auto& load : std::exchange(m_pendingCompressionDictionaryLoads, { }))
-        eventLoop().queueTask(TaskSource::Networking, WTF::move(load));
+        queueTask(TaskSource::Networking, WTF::move(load));
 }
 
 void Document::finishedParsing()
@@ -11741,7 +11751,7 @@ void Document::wasLoadedWithDataTransferFromPrevalentResource()
 
 void Document::downgradeReferrerToRegistrableDomain()
 {
-    URL referrerURL { referrer() };
+    URL referrerURL { referrer().impl() };
     if (referrerURL.isEmpty())
         return;
 
@@ -12334,7 +12344,7 @@ void Document::didLogMessage(const WTFLogChannel& channel, WTFLogLevel level, st
     if (messageSource == MessageSource::Other)
         return;
 
-    eventLoop().queueTask(TaskSource::InternalAsyncTask, [weakThis = WeakPtr<Document, WeakPtrImplWithEventTargetData> { *this }, level, messageSource, logMessages = WTF::move(logMessages)]() mutable {
+    queueTask(TaskSource::InternalAsyncTask, [weakThis = WeakPtr<Document, WeakPtrImplWithEventTargetData> { *this }, level, messageSource, logMessages = WTF::move(logMessages)] mutable {
         RefPtr document = weakThis.get();
         if (!document || !document->page())
             return;
@@ -12378,14 +12388,14 @@ void Document::navigateFromServiceWorker(const URL& url, CompletionHandler<void(
         callback(ScheduleLocationChangeResult::Stopped);
         return;
     }
-    eventLoop().queueTask(TaskSource::DOMManipulation, [weakThis = WeakPtr<Document, WeakPtrImplWithEventTargetData> { *this }, url, callback = WTF::move(callback)]() mutable {
+    queueTask(TaskSource::DOMManipulation, [weakThis = WeakPtr<Document, WeakPtrImplWithEventTargetData> { *this }, url, callback = WTF::move(callback)] mutable {
         RefPtr document = weakThis;
         RefPtr frame = document ? document->frame() : nullptr;
         if (!frame) {
             callback(ScheduleLocationChangeResult::Stopped);
             return;
         }
-        protect(frame->navigationScheduler())->scheduleLocationChange(*document, protect(document->securityOrigin()), url, frame->loader().outgoingReferrer(), LockHistory::Yes, LockBackForwardList::No, NavigationHistoryBehavior::Auto, ReplaceIfNotCompletelyLoaded::No, [callback = WTF::move(callback)](auto result) mutable {
+        protect(frame->navigationScheduler())->scheduleLocationChange(*document, protect(document->securityOrigin()), url, frame->loader().outgoingReferrer(), LockHistory::Yes, LockBackForwardList::No, NavigationHistoryBehavior::Auto, ReplaceIfNotCompletelyLoaded::No, DelayOwnerDocumentLoadEvent::No, [callback = WTF::move(callback)](auto result) mutable {
             callback(result);
         });
     });
@@ -12875,10 +12885,10 @@ void Document::sendReportToEndpoints(const URL& baseURL, std::span<const String>
 {
     RefPtr frame = this->frame();
     for (auto& url : endpointURIs)
-        PingLoader::sendViolationReport(*frame, URL { baseURL, url }, report.copyRef(), reportType);
+        PingLoader::sendViolationReport(*frame, URL { baseURL, url.impl() }, report.copyRef(), reportType);
     for (auto& token : endpointTokens) {
         if (auto url = endpointURIForToken(token); !url.isEmpty())
-            PingLoader::sendViolationReport(*frame, URL { baseURL, url }, report.copyRef(), reportType);
+            PingLoader::sendViolationReport(*frame, URL { baseURL, url.impl() }, report.copyRef(), reportType);
     }
 }
 
@@ -13236,13 +13246,13 @@ void Document::processSpeculationRulesHeader(const String& headerValue, const UR
             continue;
 
         // 3.2. Let url be the result of URL parsing item with document's document base URL.
-        URL speculationRulesURL(baseURL, *urlString);
+        URL speculationRulesURL(baseURL, urlString->impl());
         // 3.3. If url is failure, then continue.
         if (!speculationRulesURL.isValid())
             continue;
 
         // 3.4.2. Queue a global task on the speculation rules task source given document's relevant global object to perform the following steps
-        eventLoop().queueTask(TaskSource::SpeculationRules, [protectedThis = Ref { *this }, speculationRulesURL] {
+        queueTask(TaskSource::SpeculationRules, [protectedThis = Ref { *this }, speculationRulesURL] {
             auto loadableSpeculationRules = LoadableSpeculationRules::create(protectedThis.get(), speculationRulesURL);
             if (loadableSpeculationRules->load(protectedThis.get(), speculationRulesURL))
                 protectedThis->m_loadableSpeculationRules.append(WTF::move(loadableSpeculationRules));

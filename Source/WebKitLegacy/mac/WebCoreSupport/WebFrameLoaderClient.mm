@@ -909,7 +909,7 @@ void WebFrameLoaderClient::dispatchDecidePolicyForNewWindowAction(const WebCore:
     if (tryAppLink) {
         appLinkURL = request.url().createNSURL();
         if (!request.httpReferrer().isEmpty())
-            referrerURL = URL(request.httpReferrer()).createNSURL();
+            referrerURL = URL(request.httpReferrer().impl()).createNSURL();
     }
 
     [[webView.get() _policyDelegateForwarder] webView:webView.get()
@@ -929,7 +929,7 @@ void WebFrameLoaderClient::dispatchDecidePolicyForNavigationAction(const WebCore
     if (tryAppLink) {
         appLinkURL = request.url().createNSURL();
         if (!request.httpReferrer().isEmpty())
-            referrerURL = URL(request.httpReferrer()).createNSURL();
+            referrerURL = URL(request.httpReferrer().impl()).createNSURL();
     }
 
     [[webView.get() _policyDelegateForwarder] webView:webView.get()
@@ -1941,7 +1941,7 @@ RefPtr<WebCore::LegacyPreviewLoaderClient> WebFrameLoaderClient::createPreviewLo
 
         ~QuickLookDocumentWriter()
         {
-            FileSystem::deleteFile(m_filePath.get());
+            FileSystem::deleteFile(StringImpl::create(m_filePath.get()).get());
         }
 
     private:

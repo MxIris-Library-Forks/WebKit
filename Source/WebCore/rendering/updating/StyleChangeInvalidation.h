@@ -67,6 +67,7 @@ private:
     void invalidateLayoutForStyleDifference(const Style::ComputedStyle* oldStyle);
     void updateLayer(const Style::ComputedStyle* oldStyle);
     void updateOutlineAuto(const Style::ComputedStyle* oldStyle);
+    void removePercentHeightDescendantAndMarkStaticPosition(const Style::ComputedStyle* oldStyle);
     void invalidateSVGCachedGeometry(const Style::ComputedStyle* oldStyle);
     void updateControlPart();
 #if ENABLE(SMART_IMAGE_RESIZER)
@@ -79,6 +80,7 @@ private:
     void updateImageAltTextSize();
     void updateTableLayout(const Style::ComputedStyle* oldStyle);
     void updateMenuListOptionsWidth(const Style::ComputedStyle* oldStyle);
+    void updateListBoxOptionsWidth(const Style::ComputedStyle* oldStyle);
     void updateViewForWritingModeChange(const Style::ComputedStyle* oldStyle);
 #if ENABLE(MATHML)
     void invalidateMathMLGlyphs(const Style::ComputedStyle* oldStyle);

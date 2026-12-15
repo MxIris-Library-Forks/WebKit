@@ -94,7 +94,6 @@
 #include <wtf/FileSystem.h>
 #include <wtf/HexNumber.h>
 #include <wtf/glib/GLibExtras.h>
-#include <wtf/glib/WTFGType.h>
 #include <wtf/MathExtras.h>
 #include <wtf/MediaTime.h>
 #include <wtf/NeverDestroyed.h>
@@ -354,7 +353,7 @@ void MediaPlayerPrivateGStreamer::mediaPlayerWillBeDestroyed()
 
 void MediaPlayerPrivateGStreamer::load(const String& urlString)
 {
-    URL url { urlString };
+    URL url { urlString.impl() };
     if (url.protocolIsAbout()) {
         loadingFailed(MediaPlayer::NetworkState::FormatError, MediaPlayer::ReadyState::HaveNothing, true);
         return;
@@ -594,14 +593,7 @@ bool MediaPlayerPrivateGStreamer::paused() const
     return !m_isPipelinePlaying;
 }
 
-struct AsyncSeekData {
-    GRefPtr<GstEvent> event;
-    bool isSegmentSeek;
-    bool isSeamlessSeekingEnabled;
-};
-WEBKIT_DEFINE_ASYNC_DATA_STRUCT(AsyncSeekData);
-
-bool MediaPlayerPrivateGStreamer::doSeek(const SeekTarget& target, float rate, bool isAsync, bool isSegment)
+bool MediaPlayerPrivateGStreamer::doSeek(const SeekTarget& target, float rate, bool isSegment)
 {
     RefPtr player = m_player.get();
     if (!player)
@@ -666,34 +658,6 @@ bool MediaPlayerPrivateGStreamer::doSeek(const SeekTarget& target, float rate, b
 
     GST_DEBUG_OBJECT(pipeline(), "[Seek] Performing actual seek to %" GST_TIMEP_FORMAT " (endTime: %" GST_TIMEP_FORMAT ") at rate %f", &seekStart, &seekStop, rate);
 
-    if (isAsync) {
-        auto data = createAsyncSeekData();
-        data->event = WTF::move(event);
-        data->isSegmentSeek = isSegment;
-        data->isSeamlessSeekingEnabled = isSeamlessSeekingEnabled();
-        gst_element_call_async(m_pipeline.get(), reinterpret_cast<GstElementCallAsyncFunc>(+[](GstElement* pipeline, gpointer userData) {
-            auto data = reinterpret_cast<AsyncSeekData*>(userData);
-
-            gdouble rate;
-            GstFormat format;
-            GstSeekFlags flags;
-            GstSeekType startType, stopType;
-            int64_t start, stop;
-            gst_event_parse_seek(data->event.get(), &rate, &format, &flags, &startType, &start, &stopType, &stop);
-            if (!gst_element_send_event(pipeline, data->event.leakRef()))
-                return;
-
-            if (data->isSegmentSeek || !data->isSeamlessSeekingEnabled)
-                return;
-
-            GST_DEBUG_OBJECT(pipeline, "Resuming segment playback");
-            flags = static_cast<GstSeekFlags>(GST_SEEK_FLAG_SEGMENT | GST_SEEK_FLAG_ACCURATE);
-            gst_element_send_event(pipeline, gst_event_new_seek(rate, format, flags, startType, start, stopType, stop));
-        }), data, reinterpret_cast<GDestroyNotify>(destroyAsyncSeekData));
-
-        return true;
-    }
-
     auto result = gst_element_send_event(m_pipeline.get(), event.leakRef());
     if (isSegment || m_isLoopRestartSeekPending || !isSeamlessSeekingEnabled() || !result)
         return result;
@@ -709,14 +673,9 @@ void MediaPlayerPrivateGStreamer::primeInitialSegmentSeek()
     // as a flushing segment seek at preroll, before playback data accumulates between the demuxer and the
     // sinks: a non-flushing seek here would let that queued data render before the restarted segment,
     // replaying the opening of the clip.
-    //
-    // The seek runs synchronously on the main thread. The video sink's flush probe completes FLUSH_START
-    // through callOnMainThreadAndWait, so issuing the seek on a helper thread would block it on the main
-    // thread while the main thread drives the state change that primed this seek. On the main thread that
-    // hop runs inline.
     m_initialSegmentSeekDone = true;
     m_isInitialPrimingSeekPending = true;
-    doSeek(SeekTarget { playbackPosition() }, m_playbackRate, false, true);
+    doSeek(SeekTarget { playbackPosition() }, m_playbackRate, true);
     m_isInitialPrimingSeekPending = false;
 }
 
@@ -1283,7 +1242,7 @@ void MediaPlayerPrivateGStreamer::setPlaybinURL(const URL& url)
     if (url.protocolIsFile())
         cleanURLString = cleanURLString.left(url.pathEnd());
 
-    m_url = URL { cleanURLString };
+    m_url = URL { cleanURLString.impl() };
     GST_INFO_OBJECT(pipeline(), "Load %s", m_url.string());
     g_object_set(m_pipeline.get(), "uri", makeUTF8CString(m_url.string()).legacyCStringPointer(), nullptr);
 }
@@ -2480,7 +2439,7 @@ void MediaPlayerPrivateGStreamer::handleMessage(GstMessage* message)
         if (gst_structure_has_name(structure, "http-headers")) {
             GST_DEBUG_OBJECT(pipeline(), "Processing HTTP headers: %" GST_PTR_FORMAT, structure);
             if (auto uri = gstStructureGetString(structure, "uri"_s)) {
-                URL url { uri.span() };
+                URL url { StringImpl::create(uri.span()) };
 
                 if (url != m_url) {
                     GST_DEBUG_OBJECT(pipeline(), "Ignoring HTTP response headers for non-main URI.");
@@ -3017,7 +2976,7 @@ void MediaPlayerPrivateGStreamer::downloadBufferFileCreatedCallback(MediaPlayerP
     g_object_get(player->m_downloadBuffer.get(), "temp-location", &downloadFileChars.outPtr(), nullptr);
     auto downloadFile = GMallocString::unsafeAdoptFromUTF8(WTF::move(downloadFileChars));
 
-    if (!FileSystem::deleteFile(String(downloadFile.span()))) [[unlikely]] {
+    if (!FileSystem::deleteFile(String(downloadFile.span()).impl())) [[unlikely]] {
         GST_WARNING("Couldn't unlink media temporary file %s after creation", downloadFile.utf8());
         return;
     }
@@ -3030,10 +2989,10 @@ void MediaPlayerPrivateGStreamer::purgeOldDownloadFiles(const String& downloadFi
     if (downloadFilePrefixPath.isEmpty())
         return;
 
-    auto templateDirectory = FileSystem::parentPath(downloadFilePrefixPath);
-    auto templatePrefix = FileSystem::pathFileName(downloadFilePrefixPath);
+    auto templateDirectory = FileSystem::parentPath(downloadFilePrefixPath.impl());
+    auto templatePrefix = FileSystem::pathFileName(downloadFilePrefixPath.impl());
     for (auto& fileName : FileSystem::listDirectory(templateDirectory)) {
-        if (!fileName.startsWith(templatePrefix))
+        if (!startsWith(fileName, templatePrefix))
             continue;
 
         auto filePath = FileSystem::pathByAppendingComponent(templateDirectory, fileName);
@@ -3383,11 +3342,11 @@ bool MediaPlayerPrivateGStreamer::loadNextLocation()
         // though. We need to take the base of the current url and
         // append the value of new-location to it.
         URL baseURL = gst_uri_is_valid(newLocation.utf8()) ? URL() : m_url;
-        URL newURL = URL(baseURL, newLocation.span());
+        URL newURL = URL(baseURL, StringImpl::create(newLocation.span()).get());
 
         GUniqueOutPtr<gchar> playbinURLStr;
         g_object_get(m_pipeline.get(), "current-uri", &playbinURLStr.outPtr(), nullptr);
-        URL playbinURL { String(byteCast<char8_t>(unsafeSpan(playbinURLStr.get()))) };
+        URL playbinURL { String(byteCast<char8_t>(unsafeSpan(playbinURLStr.get()))).releaseImpl() };
 
         if (playbinURL == newURL) {
             GST_DEBUG_OBJECT(pipeline(), "Playbin already handled redirection.");

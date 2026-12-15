@@ -1114,7 +1114,7 @@ static URL absoluteFileURL(const String& fileName)
     if (!directoryName.isValid())
         return URL::fileURLWithFileSystemPath(fileName);
 
-    return URL(directoryName, fileName);
+    return URL(directoryName, fileName.impl());
 }
 
 JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* globalObject, JSModuleLoader*, JSString* moduleNameValue, RefPtr<ScriptFetchParameters> fetchParams, const SourceOrigin& sourceOrigin, bool deferred)
@@ -1174,7 +1174,7 @@ Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* globalObject, JSMod
             return { };
         }
 
-        auto resolvedURL = specifierIsAbsolute ? URL::fileURLWithFileSystemPath(specifier) : URL(directoryURL, specifier);
+        auto resolvedURL = specifierIsAbsolute ? URL::fileURLWithFileSystemPath(specifier) : URL(directoryURL, specifier.impl());
         if (!resolvedURL.isValid()) {
             throwException(globalObject, scope, createError(globalObject, makeString("Resolved module url is not valid: "_s, protect(resolvedURL.string()))));
             return { };
@@ -1355,7 +1355,7 @@ public:
         });
 
         String filename = cachePath();
-        auto handle = FileSystem::openFile(filename, FileSystem::FileOpenMode::ReadWrite, FileSystem::FileAccessPermission::All, { FileSystem::FileLockMode::Exclusive, FileSystem::FileLockMode::Nonblocking });
+        auto handle = FileSystem::openFile(filename.impl(), FileSystem::FileOpenMode::ReadWrite, FileSystem::FileAccessPermission::All, { FileSystem::FileLockMode::Exclusive, FileSystem::FileLockMode::Nonblocking });
         if (!handle)
             return;
 
@@ -1386,7 +1386,7 @@ private:
         if (!cacheEnabled())
             return { };
         String cachePath { Options::diskCachePath() };
-        String filename = FileSystem::encodeForFileName(FileSystem::lastComponentOfPathIgnoringTrailingSlash(sourceOrigin().url().fileSystemPath()));
+        String filename = FileSystem::encodeForFileName(FileSystem::lastComponentOfPathIgnoringTrailingSlash(sourceOrigin().url().fileSystemPath().get()));
         return FileSystem::pathByAppendingComponent(cachePath, makeString(source().hash(), '-', filename, ".bytecode-cache"_s));
     }
 
@@ -1399,7 +1399,7 @@ private:
         if (filename.isNull())
             return;
 
-        auto handle = FileSystem::openFile(filename, FileSystem::FileOpenMode::Read, FileSystem::FileAccessPermission::All, { FileSystem::FileLockMode::Shared, FileSystem::FileLockMode::Nonblocking });
+        auto handle = FileSystem::openFile(filename.impl(), FileSystem::FileOpenMode::Read, FileSystem::FileAccessPermission::All, { FileSystem::FileLockMode::Shared, FileSystem::FileLockMode::Nonblocking });
         if (!handle)
             return;
 
@@ -1495,7 +1495,7 @@ JSPromise* GlobalObject::moduleLoaderFetch(JSGlobalObject* globalObject, JSModul
     String moduleKey = key.toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
 
-    URL moduleURL({ }, moduleKey);
+    URL moduleURL({ }, moduleKey.impl());
     ASSERT(moduleURL.protocolIsFile());
     // Strip the URI from our key so Errors print canonical system paths.
     moduleKey = moduleURL.fileSystemPath();
@@ -2128,7 +2128,7 @@ static URL computeFilePath(VM& vm, JSGlobalObject* globalObject, CallFrame* call
 
     URL path;
     if (callerRelative) {
-        path = URL(callFrame->callerSourceOrigin(vm).url(), fileName);
+        path = URL(callFrame->callerSourceOrigin(vm).url(), fileName.impl());
         if (!path.protocolIsFile()) {
             throwException(globalObject, scope, createURIError(globalObject, makeString("caller relative URL path is not a local file: "_s, protect(path.string()))));
             return URL();
@@ -2191,7 +2191,7 @@ JSC_DEFINE_HOST_FUNCTION(functionWorkerImportScripts, (JSGlobalObject* globalObj
     for (unsigned i = 0; i < callFrame->argumentCount(); ++i) {
         String urlString = callFrame->uncheckedArgument(i).toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, { });
-        URL url(base, urlString);
+        URL url(base, urlString.impl());
         if (!url.protocolIsFile())
             return throwVMError(globalObject, scope, createURIError(globalObject, makeString("importScripts URL is not a local file: "_s, protect(url.string()))));
         urls.append(WTF::move(url));
@@ -2286,7 +2286,7 @@ JSC_DEFINE_HOST_FUNCTION(functionWriteFile, (JSGlobalObject* globalObject, CallF
         RETURN_IF_EXCEPTION(scope, { });
     }
 
-    auto handle = FileSystem::openFile(fileName, FileSystem::FileOpenMode::Truncate);
+    auto handle = FileSystem::openFile(fileName.impl(), FileSystem::FileOpenMode::Truncate);
     if (!handle)
         return throwVMError(globalObject, scope, "Could not open file."_s);
 
@@ -2445,7 +2445,7 @@ JSC_DEFINE_HOST_FUNCTION(functionOpenFile, (JSGlobalObject* globalObject, CallFr
     URL filePath = computeFilePath(vm, globalObject, callFrame);
     RETURN_IF_EXCEPTION(scope, encodedJSValue());
 
-    FILE* descriptor = posixFopen(FileSystem::fileSystemRepresentation(filePath.fileSystemPath()), "r"_s);
+    FILE* descriptor = posixFopen(FileSystem::fileSystemRepresentation(filePath.fileSystemPath().get()), "r"_s);
     if (!descriptor)
         return throwVMException(globalObject, scope, createURIError(globalObject, makeString("Could not open file at "_s, protect(filePath.string()), " fopen had error: "_s, safeStrerror(errno))));
 
@@ -2758,7 +2758,7 @@ JSC_DEFINE_HOST_FUNCTION(functionDollarAgentStart, (JSGlobalObject* globalObject
             [&](VM&, GlobalObject* globalObject, bool& success) {
                 NakedPtr<Exception> evaluationException;
                 JSValue result;
-                result = evaluate(globalObject, jscSource(sourceCode, SourceOrigin(URL({ }, workerPath))), JSValue(), evaluationException);
+                result = evaluate(globalObject, jscSource(sourceCode, SourceOrigin(URL({ }, workerPath.impl()))), JSValue(), evaluationException);
                 if (evaluationException)
                     result = evaluationException->value();
                 checkException(globalObject, true, evaluationException, result, commandLine, success);
@@ -2862,14 +2862,14 @@ void startWorkerThread(JSGlobalObject* globalObject, WorkerScript&& script, Ref<
             sourceURL = WTF::move(script.callerURL);
         },
         [&](ScriptPath& scriptPath) {
-            sourceURL = URL(script.callerURL, scriptPath.path);
+            sourceURL = URL(script.callerURL, scriptPath.path.impl());
             if (!sourceURL.protocolIsFile())
                 sourceURL = absoluteFileURL(scriptPath.path);
             // Check here so that a bad path is a synchronous throw, but leave `source` null and
             // let the worker read the file on its own thread, which keeps the I/O off the
             // critical path when many workers start at once.
             String path = sourceURL.fileSystemPath();
-            if (!FileSystem::fileExists(path))
+            if (!FileSystem::fileExists(path.impl()))
                 throwException(globalObject, scope, createError(globalObject, makeString("Could not open file: "_s, path)));
         });
     RETURN_IF_EXCEPTION(scope, void());
@@ -4316,6 +4316,7 @@ void CommandLine::parseArguments(int argc, char** argv, int start)
     Options::AllowUnfinalizedAccessScope scope;
     Options::initialize([] {
         Options::alwaysUseSharedArrayBuffer() = true;
+        Options::acceptEagerWasmValidationOption() = true;
 #if PLATFORM(IOS_FAMILY) && !PLATFORM(APPLETV) && !PLATFORM(WATCHOS)
         Options::crashIfCantAllocateJITMemory() = true;
 #endif

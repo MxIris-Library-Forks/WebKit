@@ -346,7 +346,7 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
 
         String name = image->attributeWithoutSynchronization(HTMLNames::altAttr);
         if (name.isEmpty())
-            name = URL({ }, resourceURLString).lastPathComponent().toString();
+            name = URL({ }, resourceURLString.impl()).lastPathComponent().toString();
         if (name.isEmpty())
             name = "media"_s;
 
@@ -364,7 +364,7 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
         if (!resource)
             continue;
 
-        String name = URL({ }, resourceURLString).lastPathComponent().toString();
+        String name = URL({ }, resourceURLString.impl()).lastPathComponent().toString();
         if (name.isEmpty())
             name = "file"_s;
 
@@ -382,7 +382,7 @@ static void replaceRichContentWithAttachments(LocalFrame& frame, DocumentFragmen
         if (!resource)
             continue;
 
-        String name = URL({ }, resourceURLString).lastPathComponent().toString();
+        String name = URL({ }, resourceURLString.impl()).lastPathComponent().toString();
         if (name.isEmpty())
             name = "media"_s;
 
@@ -831,7 +831,7 @@ static Ref<HTMLElement> attachmentForFilePath(LocalFrame& frame, const String& p
         return attachment;
     }
 
-    auto fileType = FileSystem::fileTypeFollowingSymlinks(path);
+    auto fileType = FileSystem::fileTypeFollowingSymlinks(path.impl());
     bool isDirectory = fileType == FileSystem::FileType::Directory;
     String contentType = typeForAttachmentElement(explicitContentType);
     if (contentType.isEmpty()) {
@@ -846,7 +846,7 @@ static Ref<HTMLElement> attachmentForFilePath(LocalFrame& frame, const String& p
 
     std::optional<uint64_t> fileSizeForDisplay;
     if (fileType && !isDirectory)
-        fileSizeForDisplay = FileSystem::fileSize(path).value_or(0);
+        fileSizeForDisplay = FileSystem::fileSize(path.impl()).value_or(0);
 
     protect(protect(frame)->editor())->registerAttachmentIdentifier(attachment->ensureUniqueIdentifier(), contentType, path);
 
@@ -863,7 +863,7 @@ static Ref<HTMLElement> attachmentForFilePath(LocalFrame& frame, const String& p
         return image;
     }
 
-    attachment->updateAttributes(WTF::move(fileSizeForDisplay), AtomString { contentType }, AtomString { FileSystem::pathFileName(path) });
+    attachment->updateAttributes(WTF::move(fileSizeForDisplay), AtomString { contentType }, AtomString { FileSystem::pathFileName(path.impl()).get() });
     return attachment;
 }
 

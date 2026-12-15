@@ -26,6 +26,7 @@
 #include "config.h"
 #include "WebFrameProxy.h"
 
+#include "APIContentWorld.h"
 #include "APINavigation.h"
 #include "APIUIClient.h"
 #include "BrowsingContextGroup.h"
@@ -1316,12 +1317,26 @@ void WebFrameProxy::findFocusableElementContinuingFromFrame(WebCore::FocusDirect
     });
 }
 
-void WebFrameProxy::scrollRectToVisibleContinuingFromFrame(WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options)
+void WebFrameProxy::scrollRectToVisibleContinuingFromFrame(IPC::Connection& connection, WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options)
+{
+    scrollRectToVisibleContinuingFromFrameInternal(connection, childFrameID, rectInChildFrameView, options, { });
+}
+
+void WebFrameProxy::scrollRectToVisibleContinuingFromFrameAndNotifyWhenScrolled(IPC::Connection& connection, WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options, CompletionHandler<void()>&& completionHandler)
+{
+    scrollRectToVisibleContinuingFromFrameInternal(connection, childFrameID, rectInChildFrameView, options, WTF::move(completionHandler));
+}
+
+void WebFrameProxy::scrollRectToVisibleContinuingFromFrameInternal(IPC::Connection& connection, WebCore::FrameIdentifier childFrameID, const WebCore::IntRect& rectInChildFrameView, const WebCore::ScrollRectToVisibleOptions& options, CompletionHandlerCallingScope&& didScroll)
 {
     RefPtr childFrame = WebFrameProxy::webFrame(childFrameID);
-    if (!childFrame || childFrame->parentFrame() != this)
+    if (!childFrame || childFrame->parentFrame() != this || !childFrame->process().hasConnection(connection))
         return;
-    send(Messages::WebFrame::ScrollRectToVisibleContinuingFromFrame(childFrameID, rectInChildFrameView, options));
+    if (!didScroll) {
+        send(Messages::WebFrame::ScrollRectToVisibleContinuingFromFrame(childFrameID, rectInChildFrameView, options));
+        return;
+    }
+    sendWithAsyncReply(Messages::WebFrame::ScrollRectToVisibleContinuingFromFrameAndNotifyWhenScrolled(childFrameID, rectInChildFrameView, options), didScroll.release());
 }
 
 void WebFrameProxy::stopAllLoadersFromParentFrame(IPC::Connection& connection, WebCore::ClearProvisionalItem clearProvisionalItem)
@@ -1419,6 +1434,14 @@ void WebFrameProxy::requestContentFrameIdentifierForNode(NodeIdentifier nodeIden
         return completion({ });
 
     sendWithAsyncReply(Messages::WebFrame::RequestContentFrameIdentifierForNode(nodeIdentifier), WTF::move(completion));
+}
+
+void WebFrameProxy::requestJSHandlesForOutOfFlowElements(API::ContentWorld& world, CompletionHandler<void(Vector<JSHandleInfo>&&)>&& completion)
+{
+    if (RefPtr page = m_page; !page || !page->hasRunningProcess())
+        return completion({ });
+
+    sendWithAsyncReply(Messages::WebFrame::RequestJSHandlesForOutOfFlowElements(world.worldDataForProcess(protect(process()))), WTF::move(completion));
 }
 
 void WebFrameProxy::findFirstConnectedNode(Vector<NodeIdentifier>&& candidates, CompletionHandler<void(std::optional<NodeIdentifier>)>&& completion)

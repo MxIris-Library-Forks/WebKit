@@ -62,11 +62,6 @@ namespace DisplayList {
 class DisplayList;
 }
 
-namespace Style {
-// FIXME: This is a layering violation. Platform code should not reference types in the Style namespace.
-class ComputedStyle;
-}
-
 enum class ForTextEmphasis : bool { No, Yes };
 
 // FontCascade is a value type that is frequently embedded in other objects (e.g. Style::FontData,
@@ -164,9 +159,6 @@ public:
     // Sets matchedPrecomposedCharacter when the font was chosen for the precomposed character that the sequence is canonically equivalent to.
     RefPtr<const Font> fontForCombiningCharacterSequence(StringView, std::optional<char32_t>& matchedPrecomposedCharacter) const;
 
-    // FIXME: This is a layering violation. Platform code should not reference types in the Style namespace.
-    NODELETE static bool canUseGlyphDisplayList(const Style::ComputedStyle&);
-
     // Returns (the number of opportunities, whether the last expansion is a trailing expansion)
     // If there are no opportunities, the bool will be true iff we are forbidding leading expansions.
     static std::pair<unsigned, bool> expansionOpportunityCount(StringView, TextDirection, ExpansionBehavior);
@@ -179,8 +171,6 @@ public:
 
     static CodePath characterRangeCodePath(std::span<const Latin1Character>) { return CodePath::Simple; }
     WEBCORE_EXPORT static CodePath characterRangeCodePath(std::span<const char16_t>);
-
-    bool primaryFontIsSystemFont() const;
 
     RefPtr<const DisplayList::DisplayList> displayListForTextRun(GraphicsContext&, const TextRun&, unsigned from = 0, std::optional<unsigned> to = { }, CustomFontNotReadyAction = CustomFontNotReadyAction::DoNotPaintIfFontNotReady) const;
     RefPtr<const DisplayList::DisplayList> displayListForGlyphBuffer(GraphicsContext&, const GlyphBuffer&, CustomFontNotReadyAction) const;
@@ -308,7 +298,6 @@ private:
 
 bool shouldSynthesizeSmallCaps(bool, const Font*, char32_t, std::optional<char32_t>, FontVariantCaps, bool);
 std::optional<char32_t> capitalized(char32_t);
-inline char32_t mirrorCharacterIfNeeded(char32_t); // Defined in FontCascadeInlines.h
 
 WTF::TextStream& operator<<(WTF::TextStream&, const FontCascade&);
 

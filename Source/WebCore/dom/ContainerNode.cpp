@@ -71,6 +71,7 @@
 #include "SlotAssignment.h"
 #include "StaticNodeList.h"
 #include "TemplateContentDocumentFragment.h"
+#include "TypedElementDescendantIteratorInlines.h"
 #include <algorithm>
 #include <wtf/TZoneMallocInlines.h>
 #include "AsyncNodeDeletionQueueInlines.h"
@@ -88,19 +89,6 @@ static_assert(sizeof(ContainerNode) == sizeof(SameSizeAsContainerNode), "Contain
 
 static void dispatchChildInsertionEvents(Node&);
 static void dispatchChildRemovalEvents(Ref<Node>&);
-
-#if OS(WINDOWS) || PLATFORM(PLAYSTATION)
-unsigned& ScriptDisallowedScope::count()
-{
-    static thread_local unsigned s_count = 0;
-    return s_count;
-}
-#else
-thread_local unsigned ScriptDisallowedScope::s_count = 0;
-#endif
-#if ASSERT_ENABLED
-ScriptDisallowedScope::EventAllowedScope* ScriptDisallowedScope::EventAllowedScope::s_currentScope = nullptr;
-#endif
 
 ALWAYS_INLINE auto ContainerNode::removeAllChildrenWithScriptAssertionMaybeAsync(ChildChange::Source source, NodeVector& children, DeferChildrenChanged deferChildrenChanged) -> RemoveAllChildrenResult
 {
@@ -542,13 +530,38 @@ NODELETE static inline bool hasDisplayContents(Element *element)
     return element && element->hasDisplayContents();
 }
 
+// The parent or shadow host of an element with a stored style has one too or a renderer, so the stored styles
+// below an element without a renderer can be found by descending through elements with stored styles.
+static void clearStoredStylesWithoutRenderers(Element& root)
+{
+    if (!root.renderOrDisplayContentsOrNoneStyle())
+        return;
+    auto clearStoredStyle = [](Element& element) {
+        element.clearDisplayContentsOrNoneStyle();
+        if (RefPtr shadowRoot = element.shadowRoot()) {
+            for (Ref child : childrenOfType<Element>(*shadowRoot))
+                clearStoredStylesWithoutRenderers(child);
+        }
+    };
+    clearStoredStyle(root);
+    for (auto it = descendantsOfType<Element>(root).begin(); it;) {
+        Ref element = *it;
+        if (!element->renderOrDisplayContentsOrNoneStyle()) {
+            it.traverseNextSkippingChildren();
+            continue;
+        }
+        clearStoredStyle(element);
+        it.traverseNext();
+    }
+}
+
 static inline void destroyRenderTreeIfNeeded(Node& child)
 {
     auto childAsElement = dynamicDowncast<Element>(child);
     if (!child.renderer() && !hasDisplayContents(childAsElement)) {
-        // There are no renderers to tear down but there may be a stored display:none style.
+        // There are no renderers to tear down but there may be stored styles.
         if (childAsElement)
-            childAsElement->clearDisplayContentsOrNoneStyle();
+            clearStoredStylesWithoutRenderers(*childAsElement);
         return;
     }
     if (childAsElement)
@@ -1690,6 +1703,35 @@ HTMLCollection* ContainerNode::cachedHTMLCollection(CollectionType type)
 ContainerNode& ContainerNode::traverseToRootNode() const
 {
     return traverseToRootNodeInternal(*this);
+}
+
+void ContainerNode::resetChildStyleRelations()
+{
+    clearStyleFlags({
+        NodeStyleFlag::ChildrenAffectedByFirstChildRules,
+        NodeStyleFlag::ChildrenAffectedByLastChildRules,
+        NodeStyleFlag::ChildrenAffectedByForwardPositionalRules,
+        NodeStyleFlag::ChildrenAffectedByBackwardPositionalRules
+    });
+}
+
+void ContainerNode::resetAllDescendantStyleRelations()
+{
+    resetChildStyleRelations();
+
+    clearStyleFlags({
+        NodeStyleFlag::DescendantsAffectedByForwardPositionalRules,
+        NodeStyleFlag::DescendantsAffectedByBackwardPositionalRules
+    });
+}
+
+void ContainerNode::resetHasSiblingFlags()
+{
+    clearStyleFlags({
+        NodeStyleFlag::AffectedByHasWithBackwardSiblingRelationship,
+        NodeStyleFlag::AffectedByHasWithForwardSiblingRelationship,
+        NodeStyleFlag::AffectedByHasWithAdjacentSiblingRelationship,
+    });
 }
 
 } // namespace WebCore

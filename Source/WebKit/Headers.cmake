@@ -81,7 +81,6 @@ set(_webkit_c_api_headers
     UIProcess/API/C/WKPageFindMatchesClient.h
     UIProcess/API/C/WKPageFormClient.h
     UIProcess/API/C/WKPageFullScreenClient.h
-    UIProcess/API/C/WKPageGroup.h
     UIProcess/API/C/WKPageInjectedBundleClient.h
     UIProcess/API/C/WKPageLoaderClient.h
     UIProcess/API/C/WKPageNavigationClient.h
@@ -116,8 +115,6 @@ set(_webkit_c_api_headers
     UIProcess/API/cpp/WKRetainPtr.h
 
     WebProcess/InjectedBundle/API/c/WKBundle.h
-    WebProcess/InjectedBundle/API/c/WKBundleBackForwardList.h
-    WebProcess/InjectedBundle/API/c/WKBundleBackForwardListItem.h
     WebProcess/InjectedBundle/API/c/WKBundleDOMWindowExtension.h
     WebProcess/InjectedBundle/API/c/WKBundleFileHandleRef.h
     WebProcess/InjectedBundle/API/c/WKBundleFrame.h

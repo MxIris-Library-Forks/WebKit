@@ -358,7 +358,7 @@ RetainPtr<NSError> nsErrorFromExceptionDetails(const std::optional<WebCore::Exce
     [userInfo setObject:RetainPtr { @(details->columnNumber) }.get() forKey:_WKJavaScriptExceptionColumnNumberErrorKey];
 
     if (!details->sourceURL.isEmpty()) {
-        if (RetainPtr url = URL(details->sourceURL).createNSURL())
+        if (RetainPtr url = URL(details->sourceURL.impl()).createNSURL())
             [userInfo setObject:url.get() forKey:_WKJavaScriptExceptionSourceURLErrorKey];
     }
 
@@ -5140,6 +5140,19 @@ static RetainPtr<NSArray> wkTextManipulationErrors(NSArray<_WKTextManipulationIt
     });
 }
 
+- (void)_requestHandlesForOutOfFlowElementsInFrame:(WKFrameInfo *)frameInfo inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^)(NSArray<WKJSHandle *> *))completionHandler
+{
+    RefPtr frame = frameInfo ? WebKit::WebFrameProxy::webFrame(frameInfo->_frameInfo->frameInfoData().frameID) : _page->mainFrame();
+    if (!frame)
+        return completionHandler(@[ ]);
+
+    frame->requestJSHandlesForOutOfFlowElements(protect(*contentWorld->_contentWorld), [completionHandler = makeBlockPtr(completionHandler)](Vector<WebKit::JSHandleInfo>&& handleInfos) {
+        completionHandler(createNSArray(WTF::move(handleInfos), [](WebKit::JSHandleInfo&& info) {
+            return wrapper(API::JSHandle::create(WTF::move(info)));
+        }).get());
+    });
+}
+
 - (void)_setStatusBarIsVisible:(BOOL)visible
 {
     UNUSED_PARAM(visible);
@@ -5263,7 +5276,7 @@ static RetainPtr<NSArray> wkTextManipulationErrors(NSArray<_WKTextManipulationIt
 - (void)_setStatisticsCrossSiteLoadWithLinkDecorationForTesting:(NSString *)fromHost withToHost:(NSString *)toHost withWasFiltered:(BOOL)wasFiltered withCompletionHandler:(void(^)(void))completionHandler
 {
     if (RefPtr pageForTesting = _page->pageForTesting())
-        pageForTesting->setCrossSiteLoadWithLinkDecorationForTesting(URL { fromHost }, URL { toHost }, wasFiltered, makeBlockPtr(completionHandler));
+        pageForTesting->setCrossSiteLoadWithLinkDecorationForTesting(URL { StringImpl::create(fromHost) }, URL { StringImpl::create(toHost) }, wasFiltered, makeBlockPtr(completionHandler));
 }
 
 - (_WKMediaMutedState)_mediaMutedState

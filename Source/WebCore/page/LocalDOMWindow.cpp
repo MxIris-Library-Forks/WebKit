@@ -74,7 +74,6 @@
 #include "EventCounts.h"
 #include "EventHandler.h"
 #include "EventListener.h"
-#include "EventLoop.h"
 #include "EventNames.h"
 #include "EventPath.h"
 #include "FloatRect.h"
@@ -151,6 +150,7 @@
 #include "StyleMedia.h"
 #include "StyleResolver.h"
 #include "SuddenTermination.h"
+#include "TaskSource.h"
 #include "UserContentProvider.h"
 #include "UserGestureIndicator.h"
 #include "Viewport.h"
@@ -1015,7 +1015,7 @@ void LocalDOMWindow::processPostMessage(JSC::JSGlobalObject& lexicalGlobalObject
 
     auto userGestureToForward = UserGestureIndicator::currentUserGesture();
 
-    protect(document->eventLoop())->queueTask(TaskSource::PostedMessageQueue, [this, protectedThis = Ref { *this }, message = message, incumbentWindowProxy = WTF::move(incumbentWindowProxy), sourceOrigin = WTF::move(sourceOrigin), userGestureToForward = WTF::move(userGestureToForward), postMessageIdentifier, stackTrace = WTF::move(stackTrace), targetOrigin = WTF::move(targetOrigin), didDispatch = WTF::move(didDispatch)] mutable {
+    document->queueTask(TaskSource::PostedMessageQueue, [this, protectedThis = Ref { *this }, message = message, incumbentWindowProxy = WTF::move(incumbentWindowProxy), sourceOrigin = WTF::move(sourceOrigin), userGestureToForward = WTF::move(userGestureToForward), postMessageIdentifier, stackTrace = WTF::move(stackTrace), targetOrigin = WTF::move(targetOrigin), didDispatch = WTF::move(didDispatch)] mutable {
         if (!isCurrentlyDisplayedInFrame())
             return;
 
@@ -1187,7 +1187,7 @@ void LocalDOMWindow::blur()
 
 void LocalDOMWindow::closePage()
 {
-    protect(protect(document())->eventLoop())->queueTask(TaskSource::DOMManipulation, [this, protectedThis = Ref { *this }] {
+    protect(document())->queueTask(TaskSource::DOMManipulation, [this, protectedThis = Ref { *this }] {
         // Calling closeWindow() may destroy the page.
         if (RefPtr page = this->page())
             page->chrome().closeWindow();
@@ -1690,6 +1690,34 @@ void LocalDOMWindow::revokeForcedActivation(UserGestureTokenIdentifier grantingT
     m_forcedActivations.removeFirstMatching([&](auto& forcedActivation) {
         return forcedActivation.grantingToken == grantingToken;
     });
+}
+
+void LocalDOMWindow::carryOverStickyActivationFromPreviousWindow(const LocalDOMWindow& previousWindow, const SecurityOrigin& previousOrigin, const StickyActivationCarryOverTarget& target)
+{
+    if (&previousWindow == this || !previousWindow.hasStickyActivation())
+        return;
+
+    RefPtr frame = this->frame();
+    if (!frame || !frame->settings().stickyUserActivationAcrossSameOriginNavigationsEnabled())
+        return;
+
+    RefPtr document = this->document();
+    if (!document)
+        return;
+
+    Ref targetOrigin = document->securityOrigin();
+    if (!previousOrigin.isSameOriginAs(targetOrigin))
+        return;
+
+    if (target.documentWasCreatedViaCrossOriginRedirects)
+        return;
+
+    // FIXME: Carry over sticky activation for same-origin navigations that are not reloads.
+    // https://bugs.webkit.org/show_bug.cgi?id=313716
+    if (!target.isReload)
+        return;
+
+    m_hasStickyActivation = true;
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
@@ -3028,7 +3056,7 @@ ExceptionOr<RefPtr<Frame>> LocalDOMWindow::createWindow(const String& urlString,
     if (!activeDocument)
         return RefPtr<Frame> { nullptr };
 
-    URL completedURL = urlString.isEmpty() ? URL({ }, emptyString()) : protect(firstFrame.document())->encodingParseURL(urlString);
+    URL completedURL = urlString.isEmpty() ? URL({ }, emptyString().impl()) : protect(firstFrame.document())->encodingParseURL(urlString);
     if (!completedURL.isEmpty() && !completedURL.isValid())
         return Exception { ExceptionCode::SyntaxError };
 

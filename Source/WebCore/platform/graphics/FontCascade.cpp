@@ -251,11 +251,7 @@ RefPtr<const DisplayList::DisplayList> FontCascade::displayListForGlyphBuffer(Gr
     if (glyphBuffer.isEmpty())
         return nullptr;
 
-#if USE(SKIA)
-    const auto drawGlyphsMode = context.hasPlatformContext() ? DisplayList::Recorder::DrawGlyphsMode::TextBlob : DisplayList::Recorder::DrawGlyphsMode::Normal;
-#else
-    constexpr auto drawGlyphsMode = DisplayList::Recorder::DrawGlyphsMode::Deconstruct;
-#endif
+    auto drawGlyphsMode = DisplayList::Recorder::drawGlyphsModeForGlyphDisplayList(context);
 
     Ref recordingContext = DisplayList::RecorderImpl::create(context.state().clone(GraphicsContextState::Purpose::Initial), { },
         context.getCTM(GraphicsContext::DefinitelyIncludeDeviceScale), context.colorSpace(), drawGlyphsMode);
@@ -400,7 +396,7 @@ NEVER_INLINE float FontCascade::widthForSimpleTextSlow(StringView text, TextDire
         auto addGlyphsFromText = [&](GlyphBuffer& glyphBuffer, const Font& font, auto characters) {
             for (size_t i = 0; i < characters.size(); ++i) {
                 char32_t character = characters[i];
-                auto glyph = font.glyphForCharacter(textDirection == TextDirection::RTL ? mirrorCharacterIfNeeded(character) : character);
+                auto glyph = font.glyphForCharacter(textDirection == TextDirection::RTL ? TextRenderingPolicies::mirrorCharacterIfNeeded(character) : character);
                 glyphBuffer.add(glyph, font, font.widthForGlyph(glyph), i);
             }
         };
@@ -540,11 +536,8 @@ bool FontCascade::hasValidAverageCharWidth() const
     if (family.isEmpty())
         return false;
 
-#if PLATFORM(COCOA)
-    // Internal fonts on macOS and iOS also have an invalid entry in the table for avgCharWidth.
-    if (primaryFontIsSystemFont())
+    if (!primaryFont().platformData().hasValidAverageCharWidth())
         return false;
-#endif
 
     static constexpr SortedArraySet set { WTF::toArray<ComparableASCIILiteral>({
         "#GungSeo"_s,

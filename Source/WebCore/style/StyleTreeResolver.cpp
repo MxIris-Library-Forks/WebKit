@@ -237,7 +237,7 @@ ResolvedStyle TreeResolver::styleForStyleable(const Styleable& styleable, Resolu
 
     // Fully custom styles in UA shadow trees that don't originate from selector matching don't need adjusting.
     if (unadjustedStyle.matchResult) {
-        Adjuster adjuster(m_document, *resolutionContext.parentStyle, resolutionContext.parentBoxStyle.get(), element.ptr());
+        Adjuster adjuster(m_document, protect(*resolutionContext.parentStyle), resolutionContext.parentBoxStyle.get(), element.ptr());
         adjuster.adjust(*style);
     }
 
@@ -297,12 +297,26 @@ static bool affectsRenderedSubtree(Element& element, const Style::ComputedStyle&
     return false;
 }
 
+// Elements whose style is used without a renderer of their own, mostly by the renderer of another element.
+static bool requiresStyleWithoutRenderer(const Element& element)
+{
+    // An image draws the focus ring of an area of its map.
+    if (is<HTMLAreaElement>(element))
+        return true;
+    return HTMLSelectElement::listBoxSelectForContent(element);
+}
+
+// display:none elements whose descendants still require their style.
+static bool requiresDescendantStylesWithoutRenderer(const Element& element)
+{
+    return HTMLSelectElement::isListBoxContentRequiringDescendantStyles(element);
+}
+
 static bool keepsDisplayNoneStyle(const Element& element)
 {
     if (element.hasDisplayNone())
         return true;
-    // RenderTreeUpdater transfers the outline of a focused <area> to its image for the focus ring.
-    if (is<HTMLAreaElement>(element))
+    if (requiresStyleWithoutRenderer(element))
         return true;
     return false;
 }
@@ -374,8 +388,13 @@ auto TreeResolver::resolveElement(Element& element, const Style::ComputedStyle* 
 
     if (!affectsRenderedSubtree(element, protect(*update.style))) {
         styleable.setLastStyleChangeEventStyle(nullptr);
-        if (update.style->display() == DisplayType::None && keepsDisplayNoneStyle(element))
+        if (update.style->display() == DisplayType::None && keepsDisplayNoneStyle(element)) {
+            if (requiresDescendantStylesWithoutRenderer(element)) {
+                auto descendantsToResolve = computeDescendantsToResolve(update, existingStyle, element.styleValidity());
+                return { WTF::move(update), descendantsToResolve };
+            }
             return { WTF::move(update), DescendantsToResolve::None };
+        }
         return { };
     }
 
@@ -947,7 +966,7 @@ ElementUpdate TreeResolver::createAnimatedElementUpdate(ResolvedStyle&& resolved
             styleable.updateCSSViewTimelines(oldStyle, protect(*resolvedStyle.style));
 
         if ((oldStyle && !oldStyle->timelineTriggers().isInitial()) || !resolvedStyle.style->timelineTriggers().isInitial())
-            styleable.updateCSSTimelineTriggers(oldStyle, *resolvedStyle.style);
+            styleable.updateCSSTimelineTriggers(oldStyle, protect(*resolvedStyle.style));
 
         if ((oldStyle && oldStyle->timelineScope().type != NameScope::Type::None) || resolvedStyle.style->timelineScope().type != NameScope::Type::None) {
             CheckedRef styleOriginatedTimelinesController = protect(element->document())->ensureStyleOriginatedTimelinesController();
@@ -1006,7 +1025,7 @@ ElementUpdate TreeResolver::createAnimatedElementUpdate(ResolvedStyle&& resolved
             styleable.setHasPropertiesOverridenAfterAnimation(!overriddenAnimatedProperties.isEmpty());
         }
 
-        Adjuster adjuster(document.get(), *resolutionContext.parentStyle, resolutionContext.parentBoxStyle.get(), !styleable.pseudoElementIdentifier ? styleable.element.ptr() : nullptr);
+        Adjuster adjuster(document.get(), protect(*resolutionContext.parentStyle), resolutionContext.parentBoxStyle.get(), !styleable.pseudoElementIdentifier ? styleable.element.ptr() : nullptr);
         adjuster.adjustAnimatedStyle(*animatedStyle, animationImpact);
 
         return { WTF::move(animatedStyle), animationImpact };
@@ -1404,11 +1423,17 @@ void TreeResolver::resetDescendantStyleRelations(Element& element, DescendantsTo
         element.resetChildStyleRelations();
         break;
     case DescendantsToResolve::All:
+        RefPtr shadowRoot = element.shadowRoot();
         element.resetAllDescendantStyleRelations();
+        if (shadowRoot)
+            shadowRoot->resetAllDescendantStyleRelations();
         if (&element == m_document->documentElement())
             m_isFullDocumentStyleRebuild = true;
-        if (m_isFullDocumentStyleRebuild)
+        if (m_isFullDocumentStyleRebuild) {
             element.resetHasSiblingFlags();
+            if (shadowRoot)
+                shadowRoot->resetHasSiblingFlags();
+        }
         break;
     };
 }
@@ -1535,8 +1560,11 @@ void TreeResolver::resolveComposedTree()
             changes = elementUpdate.changes;
             descendantsToResolve = elementDescendantsToResolve;
 
-            if (style || element->hasDisplayNone())
+            if (style || element->hasDisplayNone()) {
                 update->addElement(element.get(), parent.element.get(), WTF::move(elementUpdate));
+                if (style && requiresStyleWithoutRenderer(element.get()))
+                    update->addNonRenderedElementRequiringStyle(element.get());
+            }
             if (style && element.ptr() == m_document->documentElement())
                 m_computedDocumentElementStyle = Style::ComputedStyle::clonePtr(*style);
             clearNeedsStyleResolution(element.get());
@@ -1555,7 +1583,7 @@ void TreeResolver::resolveComposedTree()
                 return false;
 
             // Some elements like certain SVG containers create renderers even with display::none, so their descendants still need style resolution.
-            if (style->display() == DisplayType::None && !element->rendererIsNeeded(*style))
+            if (style->display() == DisplayType::None && !element->rendererIsNeeded(*style) && !requiresDescendantStylesWithoutRenderer(element.get()))
                 return false;
 
             // Style resolution will be resumed after the container or anchor-positioned element has been resolved.
@@ -1603,7 +1631,12 @@ const Style::ComputedStyle* TreeResolver::existingStyle(const Element& element)
         }
     }
 
-    return element.renderOrDisplayContentsStyle();
+    if (auto* style = element.renderOrDisplayContentsStyle())
+        return style;
+    // The descendants of these display:none elements are resolved, inheriting from the kept style.
+    if (requiresDescendantStylesWithoutRenderer(element))
+        return element.renderOrDisplayContentsOrNoneStyle();
+    return nullptr;
 }
 
 void TreeResolver::deferDescendantResolution(Element& element, OptionSet<Change> changes, DescendantsToResolve descendantsToResolve)
@@ -1905,7 +1938,7 @@ std::unique_ptr<Style::ComputedStyle> TreeResolver::generatePositionOption(const
         .tactics = fallback.ruleAndTactics.tactics->value,
     };
 
-    return resolveAgainInDifferentContext(resolvedStyle, styleable, *resolutionContext.parentStyle, PropertyCascade::normalPropertyTypes(), WTF::move(builderFallback), resolutionContext);
+    return resolveAgainInDifferentContext(resolvedStyle, styleable, protect(*resolutionContext.parentStyle), PropertyCascade::normalPropertyTypes(), WTF::move(builderFallback), resolutionContext);
 }
 
 std::unique_ptr<Style::ComputedStyle> TreeResolver::PositionOptions::currentOption() const

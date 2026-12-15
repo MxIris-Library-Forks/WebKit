@@ -639,7 +639,7 @@ ALLOW_DEPRECATED_DECLARATIONS_END
             auto networkDataTask = [self existingTask:task];
             if (networkDataTask) {
                 RetainPtr<NSURLProtectionSpace> protectionSpace = challenge.protectionSpace;
-                networkDataTask->didNegotiateModernTLS(URL { makeString(String(protectionSpace.get().protocol), "://"_s, String(protectionSpace.get().host), ':', protectionSpace.get().port) });
+                networkDataTask->didNegotiateModernTLS(URL { makeString(String(protectionSpace.get().protocol), "://"_s, String(protectionSpace.get().host), ':', protectionSpace.get().port).releaseImpl() });
             }
             auto decisionHandler = makeBlockPtr([weakSelf = WeakObjCPtr<WKNetworkSessionDelegate>(self), sessionCocoa = WeakPtr { sessionCocoa.get() }, completionHandler = makeBlockPtr(completionHandler), taskIdentifier, networkDataTask = RefPtr { networkDataTask }, negotiatedLegacyTLS](NSURLAuthenticationChallenge *challenge, OSStatus trustResult) mutable {
                 auto strongSelf = weakSelf.get();
@@ -1001,7 +1001,7 @@ static NSDictionary<NSString *, id> *extractResolutionReport(NSError *error)
     CheckedRef downloadManager = protect(WebKit::NetworkProcess::singleton())->downloadManager();
     Ref download = WebKit::Download::create(downloadManager, downloadID, downloadTask, *sessionCocoa, networkDataTask->suggestedFilename(), networkDataTask->advancedPrivacyProtections());
     networkDataTask->transferSandboxExtensionToDownload(download);
-    ASSERT(FileSystem::fileExists(networkDataTask->pendingDownloadLocation()));
+    ASSERT(FileSystem::fileExists(networkDataTask->pendingDownloadLocation().impl()));
     download->didCreateDestination(networkDataTask->pendingDownloadLocation());
     downloadManager->dataTaskBecameDownloadTask(downloadID, WTF::move(download));
 

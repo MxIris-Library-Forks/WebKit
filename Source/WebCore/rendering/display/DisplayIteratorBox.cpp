@@ -63,6 +63,7 @@ Box::~Box() = default;
 
 LayoutSize Box::offsetInParent() const
 {
+    ASSERT(m_parent);
     CheckedRef parent = *m_parent;
     CheckedRef renderer = *m_renderer;
     if (CheckedPtr inlineContent = m_inlineContent) {
@@ -73,6 +74,19 @@ LayoutSize Box::offsetInParent() const
     }
     // In the block axis, a box's location is measured from the parent's block-start edge.
     return toLayoutSize(parent->blockStartRelativeToPhysicalForChild(renderer, renderer->location()));
+}
+
+LayoutSize Box::borderBoxSize() const
+{
+    return m_renderer->borderBoxSize();
+}
+
+LayoutRect Box::visualOverflowRect() const
+{
+    CheckedRef renderer = *m_renderer;
+    auto rect = renderer->visualOverflowRect();
+    renderer->blockStartRelativeToPhysical(rect);
+    return rect;
 }
 
 BoxIterator::BoxIterator(const RenderBox& parent)
@@ -180,6 +194,14 @@ BoxIterator boxFor(const LayoutIntegration::InlineContent& inlineContent, const 
 BoxIterator boxInFormattingContextFor(const RenderBlockFlow& root, const RenderBox& box)
 {
     return BoxIterator::withoutSiblings(root, box);
+}
+
+BoxIterator rootBoxFor(const RenderBox& box)
+{
+    BoxIterator iterator;
+    iterator.m_box.m_renderer = &box;
+    iterator.m_siblingOrder = BoxIterator::SiblingOrder::None;
+    return iterator;
 }
 
 BoxIterator& BoxIterator::traverseNextSibling()

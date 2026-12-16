@@ -461,11 +461,15 @@ Vector<AXTextMarkerRange> AccessibilityObject::misspellingRanges() const
     if (unifiedTextCheckerEnabled(frame.get())) {
         Vector<TextCheckingResult> misspellings;
         checkTextOfParagraph(*textChecker, stringValue(), TextCheckingType::Spelling, misspellings, frame->selection().selection());
+        auto elementRange = simpleRange();
         for (auto& misspelling : misspellings) {
-            if (auto range = editor->rangeForTextCheckingResult(misspelling))
+            if (!elementRange || !misspelling.range.length)
+                continue;
+            std::optional<SimpleRange> range = resolveCharacterRange(*elementRange, misspelling.range);
+            if (editor->isSpellCheckingEnabledFor(range->start.container.ptr()))
                 ranges.append(range);
         }
-    } else {
+    } else if (editor->isSpellCheckingEnabledFor(node.get())) {
         int location = -1;
         int length = 0;
         textChecker->checkSpellingOfString(stringValue(), &location, &length);
@@ -496,20 +500,31 @@ std::optional<SimpleRange> AccessibilityObject::misspellingRange(const SimpleRan
     if (!textChecker)
         return std::nullopt;
 
+    auto elementRange = simpleRange();
+    if (!elementRange)
+        return std::nullopt;
+
     Vector<TextCheckingResult> misspellings;
     checkTextOfParagraph(*textChecker, stringValue(), TextCheckingType::Spelling, misspellings, frame->selection().selection());
+
+    // The offsets are into stringValue(), so resolve them against this object's range rather than the selection's paragraph.
+    auto rangeForMisspelling = [&](const TextCheckingResult& misspelling) -> std::optional<SimpleRange> {
+        if (!misspelling.range.length)
+            return std::nullopt;
+        return resolveCharacterRange(*elementRange, misspelling.range);
+    };
 
     // Find the first misspelling past the start.
     if (direction == AccessibilitySearchDirection::Next) {
         for (auto& misspelling : misspellings) {
-            auto misspellingRange = editor->rangeForTextCheckingResult(misspelling);
-            if (misspellingRange && is_gt(treeOrder<ComposedTree>(misspellingRange->end, start.end)))
+            auto misspellingRange = rangeForMisspelling(misspelling);
+            if (misspellingRange && editor->isSpellCheckingEnabledFor(misspellingRange->start.container.ptr()) && is_gt(treeOrder<ComposedTree>(misspellingRange->end, start.end)))
                 return *misspellingRange;
         }
     } else {
         for (auto& misspelling : misspellings | std::views::reverse) {
-            auto misspellingRange = editor->rangeForTextCheckingResult(misspelling);
-            if (misspellingRange && is_lt(treeOrder<ComposedTree>(misspellingRange->start, start.start)))
+            auto misspellingRange = rangeForMisspelling(misspelling);
+            if (misspellingRange && editor->isSpellCheckingEnabledFor(misspellingRange->start.container.ptr()) && is_lt(treeOrder<ComposedTree>(misspellingRange->start, start.start)))
                 return *misspellingRange;
         }
     }
@@ -1519,10 +1534,10 @@ bool AccessibilityObject::isARIAControl(AccessibilityRole ariaRole)
 
 bool AccessibilityObject::supportsCheckedState() const
 {
-    if (hasTreeItemRole())
+    auto role = this->role();
+    if (hasTreeItemRole() || role == AccessibilityRole::ListBoxOption)
         return hasAttribute(aria_checkedAttr);
 
-    auto role = this->role();
     return isCheckboxOrRadio()
     || role == AccessibilityRole::MenuItemCheckbox
     || role == AccessibilityRole::MenuItemRadio
@@ -1862,13 +1877,6 @@ Document* AccessibilityObject::topDocument() const
     return protect(document())->mainFrameDocument();
 }
 
-RenderView* AccessibilityObject::topRenderer() const
-{
-    if (!topDocument())
-        return nullptr;
-    return topDocument()->renderView();
-}
-
 unsigned AccessibilityObject::ariaLevel() const
 {
     return std::max(0, integralAttribute(aria_levelAttr));
@@ -1899,8 +1907,12 @@ String AccessibilityObject::language() const
 
 VisiblePosition AccessibilityObject::visiblePositionForPoint(const IntPoint& point) const
 {
-    // convert absolute point to view coordinates
-    CheckedPtr renderView = topRenderer();
+    // Start from the root frame of this process. In a cross-site iframe's process, that's the iframe, since
+    // the main frame's document isn't in this process.
+    RefPtr document = this->document();
+    RefPtr frame = document ? document->frame() : nullptr;
+    RefPtr rootDocument = frame ? frame->rootFrame().document() : nullptr;
+    CheckedPtr renderView = rootDocument ? rootDocument->renderView() : nullptr;
     if (!renderView)
         return VisiblePosition();
 
@@ -1916,7 +1928,7 @@ VisiblePosition AccessibilityObject::visiblePositionForPoint(const IntPoint& poi
     while (1) {
         LayoutPoint pointToUse;
 #if PLATFORM(MAC)
-        pointToUse = frameView->screenToContents(point);
+        pointToUse = AXObjectCache::mapScreenPointToContentsPoint(frameView.get(), point);
 #else
         pointToUse = point;
 #endif

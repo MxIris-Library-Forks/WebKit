@@ -1251,6 +1251,7 @@ bool AccessibilityNodeObject::isChecked() const
     switch (ariaRoleAttribute()) {
     case AccessibilityRole::RadioButton:
     case AccessibilityRole::Checkbox:
+    case AccessibilityRole::ListBoxOption:
     case AccessibilityRole::MenuItem:
     case AccessibilityRole::MenuItemCheckbox:
     case AccessibilityRole::MenuItemRadio:
@@ -1831,6 +1832,19 @@ void AccessibilityNodeObject::alterRangeValue(StepAction stepAction)
         }
     }
 #endif
+
+    if (RefPtr input = dynamicDowncast<HTMLInputElement>(*element); input && input->isRangeControl() && is<HTMLMediaElement>(input->shadowHost())) {
+        // Media control sliders use a tiny step for smooth dragging, so move them by 5% of their range instead.
+        float minValue = minValueForRange();
+        float maxValue = maxValueForRange();
+        float delta = (maxValue - minValue) * .05f;
+        float value = std::clamp(valueForRange() + (stepAction == StepAction::Increment ? delta : -delta), minValue, maxValue);
+        if (!input->setValueAsNumber(value, TextFieldEventBehavior::DispatchInputAndChangeEvent).hasException()) {
+            if (CheckedPtr cache = axObjectCache())
+                cache->postNotification(this, protect(document()), AXNotification::ValueChanged);
+        }
+        return;
+    }
 
     if (!getAttribute(stepAttr).isEmpty())
         changeValueByStep(stepAction);
@@ -4297,6 +4311,29 @@ Vector<AXStitchGroup> AccessibilityNodeObject::stitchGroups() const
             appendToCurrentGroup(object->objectID());
     }
 
+    Vector<Ref<Node>> outOfFlowNodes;
+    for (CheckedPtr<const RenderObject> descendant = renderBlockFlow->firstChild(); descendant;) {
+        if (descendant->isOutOfFlowPositioned()) {
+            if (RefPtr node = descendant->node())
+                outOfFlowNodes.append(node.releaseNonNull());
+            descendant = descendant->nextInPreOrderAfterChildren(renderBlockFlow.get());
+        } else if (descendant->isInlineBox())
+            descendant = descendant->nextInPreOrder(renderBlockFlow.get());
+        else
+            descendant = descendant->nextInPreOrderAfterChildren(renderBlockFlow.get());
+    }
+    auto isSeparatedByOutOfFlowContent = [&](const RenderObject& renderer) {
+        if (outOfFlowNodes.isEmpty() || !context.lastRenderer)
+            return false;
+        RefPtr previousNode = context.lastRenderer->node();
+        RefPtr node = renderer.node();
+        if (!previousNode || !node)
+            return false;
+        return std::ranges::any_of(outOfFlowNodes, [&](auto& outOfFlowNode) {
+            return is_lt(treeOrder<ComposedTree>(*previousNode, outOfFlowNode)) && is_lt(treeOrder<ComposedTree>(outOfFlowNode, *node));
+        });
+    };
+
     for (auto lineBox = inlineLayout->firstLineBox(); lineBox; lineBox.traverseNext()) {
         for (auto box = lineBox->logicalLeftmostLeafBox(); box; box.traverseLogicalRightwardOnLine()) {
             auto updateLastRenderer = makeScopeExit([&] {
@@ -4323,6 +4360,8 @@ Vector<AXStitchGroup> AccessibilityNodeObject::stitchGroups() const
                 AXID axID = object->objectID();
 
                 auto action = stitchActionFor(renderer, *object, context);
+                if (action == StitchAction::Continue && isSeparatedByOutOfFlowContent(renderer))
+                    action = StitchAction::BreakAndAdd;
                 if (action != StitchAction::Continue) {
                     finalizeCurrentGroup();
                     if (action == StitchAction::BreakAndSkip)
@@ -4370,9 +4409,23 @@ std::optional<AXStitchGroup> AccessibilityNodeObject::stitchGroup(IncludeGroupMe
     if (!blockFlowAncestor)
         return { };
 
-    if (CheckedPtr cache = axObjectCache())
-        return stitchGroupFromGroups(cache->stitchGroupsOwnedBy(*blockFlowAncestor), includeGroupMembers);
-    return { };
+    CheckedPtr cache = axObjectCache();
+    if (!cache)
+        return { };
+
+    // An outside marker is stitched into the first line of its list item, which may be in a descendant block (e.g. <li><p>).
+    if (CheckedPtr renderer = this->renderer(); renderer && renderer->isListMarkerBox()) {
+        if (CheckedPtr listItem = RenderListItem::listItemForMarker(*renderer); listItem && listItem->outsideMarker() == renderer.get()) {
+            if (auto& markerPosition = listItem->outsideMarkerPosition(); markerPosition) {
+                if (CheckedPtr firstLineRoot = markerPosition->firstFormattedLineRoot) {
+                    if (RefPtr lineRoot = cache->getOrCreate(*firstLineRoot))
+                        blockFlowAncestor = WTF::move(lineRoot);
+                }
+            }
+        }
+    }
+
+    return stitchGroupFromGroups(cache->stitchGroupsOwnedBy(*blockFlowAncestor), includeGroupMembers);
 }
 
 String AccessibilityNodeObject::stringValue() const

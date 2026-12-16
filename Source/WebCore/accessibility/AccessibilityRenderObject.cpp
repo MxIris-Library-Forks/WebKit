@@ -1592,20 +1592,19 @@ AXTextRuns AccessibilityRenderObject::textRuns()
 
     bool isHorizontal = fontOrientation() == FontOrientation::Horizontal;
 
-    bool didComputeBoundsOffsets = false;
+    // These offsets are properties of the renderer, not of any one text box, so compute them once, and do so
+    // before creating any InlineIterator below. elementRect() runs a lot of accessibility and rendering code,
+    // and if any of it rebuilds the inline content, earlier iterators would point at a destroyed InlineContent.
+    // Renderers with no text boxes don't need them at all.
     float containingBlockOffset = 0;
     LayoutUnit elementRectOffset;
-    auto computeBoundsOffsetsIfNeeded = [&] {
-        if (didComputeBoundsOffsets)
-            return;
-        didComputeBoundsOffsets = true;
-
+    if (InlineIterator::lineLeftmostTextBoxFor(*renderText)) {
         if (CheckedPtr containingBlock = renderText->containingBlock())
             containingBlockOffset = isHorizontal ? containingBlock->absoluteBoundingBoxRect().x() : containingBlock->absoluteBoundingBoxRect().y();
 
         LayoutRect rect = elementRect();
         elementRectOffset = isHorizontal ? rect.x() : rect.y();
-    };
+    }
 
     // Appends text to the current lineString, collapsing whitespace as necessary (similar to how TextIterator::handleTextRun() does).
     auto appendToLineString = [&](const InlineIterator::TextBoxIterator& textBox) {
@@ -1636,7 +1635,6 @@ AXTextRuns AccessibilityRenderObject::textRuns()
         // non-zero value indicates it was already set by an earlier text box.
         if (!didComputeDistanceFromBounds) {
             didComputeDistanceFromBounds = true;
-            computeBoundsOffsetsIfNeeded();
             distanceFromBoundsInDirection = isHorizontal ? textRun.xPos() + lineBox.contentLogicalLeft() + containingBlockOffset - elementRectOffset : -textRun.xPos() + containingBlockOffset - elementRectOffset;
         }
 
@@ -3288,6 +3286,22 @@ FloatRect AccessibilityRenderObject::localRect() const
 
     CheckedPtr renderText = dynamicDowncast<RenderText>(renderer.get());
     return renderText ? renderText->linesBoundingBox() : FloatRect();
+}
+
+FloatRect AccessibilityRenderObject::initialRelativeFrame() const
+{
+    CheckedPtr renderer = this->renderer();
+    if (!renderer)
+        return { };
+
+    // Unlike boundingBoxRect(), only map this renderer's own boxes (not absoluteFocusRingQuads), so we don't walk its descendants.
+    Vector<FloatQuad> quads;
+    renderer->absoluteQuads(quads);
+    auto rect = boundingBoxForQuads(renderer.get(), quads);
+#if !ENABLE(ACCESSIBILITY_LOCAL_FRAME)
+    rect.moveBy(remoteFrameOffset());
+#endif
+    return convertFrameToSpace(rect, AccessibilityConversionSpace::Page);
 }
 
 #if ENABLE(MATHML)

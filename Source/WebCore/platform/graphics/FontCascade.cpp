@@ -29,6 +29,7 @@
 #include "DisplayListRecorderImpl.h"
 #include "FloatRect.h"
 #include "FontCache.h"
+#include "FontCascadeCache.h"
 #include "FontCascadeInlines.h"
 #include "FontInlines.h"
 #include "GlyphBuffer.h"
@@ -169,7 +170,7 @@ void FontCascade::updateFonts(Ref<FontCascadeFonts>&& fonts) const
 void FontCascade::update(RefPtr<FontSelector>&& fontSelector) const
 {
     m_fontSelector = WTF::move(fontSelector);
-    protect(FontCache::forCurrentThread())->updateFontCascade(*this);
+    updateFonts(protect(FontCascadeCache::forCurrentThread())->retrieveOrAddCachedFonts(m_fontDescription, protect(this->fontSelector())));
 }
 
 TextShapingResult FontCascade::layoutText(CodePath codePathToUse, const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
@@ -455,6 +456,11 @@ std::optional<float> FontCascade::zeroWidth() const
     if (!glyphData.isValid())
         return std::nullopt;
     return glyphData.font->fontMetrics().zeroWidth();
+}
+
+std::optional<float> FontCascade::ideogramWidth() const
+{
+    return protect(m_fonts)->ideogramWidth(m_fontDescription, protect(fontSelector()).get());
 }
 
 GlyphData FontCascade::glyphDataForCharacter(char32_t c, bool mirror, FontVariant variant, std::optional<ResolvedEmojiPolicy> resolvedEmojiPolicy) const
@@ -1591,9 +1597,6 @@ public:
         , m_fontData(glyphBuffer.fontAt(m_index))
         , m_translation(AffineTransform::makeTranslation(toFloatSize(textOrigin)))
     {
-#if USE(CG)
-        m_translation.flipY();
-#endif
     }
 
     NODELETE bool containsMorePaths() { return m_index != m_glyphBuffer.size(); }

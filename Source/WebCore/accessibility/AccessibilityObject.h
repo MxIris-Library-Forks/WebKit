@@ -570,7 +570,6 @@ public:
     inline LocalFrame* frame() const;
     RefPtr<LocalFrame> localMainFrame() const;
     Document* topDocument() const;
-    RenderView* topRenderer() const;
     virtual ScrollView* scrollView() const { return nullptr; }
     unsigned ariaLevel() const final;
     unsigned computedHeadingLevel() const final;
@@ -892,6 +891,7 @@ public:
 #endif // PLATFORM(IOS_FAMILY)
 
     virtual FloatRect localRect() const { return { }; }
+    virtual FloatRect initialRelativeFrame() const { return { }; }
     virtual bool isNonLayerSVGObject() const { return false; }
 
     class iterator;

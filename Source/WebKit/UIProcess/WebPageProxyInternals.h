@@ -25,6 +25,7 @@
 
 #pragma once
 
+#include "APIWebsitePolicies.h"
 #if ENABLE(WEBDRIVER_BIDI)
 #include "BidiDigitalCredentialsAgent.h"
 #endif
@@ -373,6 +374,8 @@ public:
     WebCore::Color underPageBackgroundColorOverride;
     WebCore::Color underlayColor;
     RunLoop::Timer updateReportedMediaCaptureStateTimer;
+    HashSet<WebCore::ProcessIdentifier> processesWithActiveGeolocationRequests;
+    RunLoop::Timer geolocationUsageRecentTimer;
     HashMap<WebURLSchemeHandlerIdentifier, Ref<WebURLSchemeHandler>> urlSchemeHandlersByIdentifier;
     std::optional<WebCore::FloatRect> viewExposedRect;
     std::optional<WebCore::FloatSize> viewportSizeForCSSViewportUnits;
@@ -619,6 +622,14 @@ public:
 
     std::optional<WebCore::DevicePostureType> currentDevicePostureType;
     bool forceNeedsSecureInputReevaluation { false };
+
+    struct PendingRestoredBackForwardWebsitePolicies {
+        RefPtr<API::WebsitePolicies> websitePolicies;
+        bool contentExtensionsDisabledByReload { false };
+    };
+    HashMap<WebCore::BackForwardItemIdentifier, PendingRestoredBackForwardWebsitePolicies> pendingRestoredBackForwardWebsitePolicies;
+    bool mainFrameContentExtensionsDisabledByReload { false };
+    bool isCommittingProvisionalPage { false };
 
     explicit Internals(WebPageProxy&, bool processInheritedFromOpener);
 

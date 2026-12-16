@@ -45,7 +45,6 @@
 #include "DocumentPage.h"
 #include "DocumentTimeline.h"
 #include "Element.h"
-#include "EventLoop.h"
 #include "EventNames.h"
 #include "HTMLNames.h"
 #include "InspectorInstrumentation.h"
@@ -62,6 +61,7 @@
 #include "StylePropertyShorthand.h"
 #include "StyleResolver.h"
 #include "StyledElement.h"
+#include "TaskSource.h"
 #include "ViewTimeline.h"
 #include "WebAnimationTypes.h"
 #include "WebAnimationUtilities.h"
@@ -864,7 +864,7 @@ void WebAnimation::cancel(Silently silently)
         // 2. Reject the current finished promise with a DOMException named "AbortError".
         // 3. Set the [[PromiseIsHandled]] internal slot of the current finished promise to true.
         if (RefPtr context = scriptExecutionContext(); context && !m_finishedPromise->isFulfilled()) {
-            protect(context->eventLoop())->queueMicrotask(context->vm(), [finishedPromise = WTF::move(m_finishedPromise)] mutable {
+            context->queueMicrotask([finishedPromise = WTF::move(m_finishedPromise)] mutable {
                 finishedPromise->reject(Exception { ExceptionCode::AbortError }, RejectAsHandled::Yes);
             });
         }
@@ -985,7 +985,7 @@ void WebAnimation::resetPendingTasks()
     // 5. Reject animation's current ready promise with a DOMException named "AbortError".
     // 6. Set the [[PromiseIsHandled]] internal slot of animation’s current ready promise to true.
     if (RefPtr context = scriptExecutionContext()) {
-        protect(context->eventLoop())->queueMicrotask(context->vm(), [readyPromise = WTF::move(m_readyPromise)] mutable {
+        context->queueMicrotask([readyPromise = WTF::move(m_readyPromise)] mutable {
             if (!readyPromise->isFulfilled())
                 readyPromise->reject(Exception { ExceptionCode::AbortError }, RejectAsHandled::Yes);
         });
@@ -1134,7 +1134,7 @@ void WebAnimation::updateFinishedState(DidSeek didSeek, SynchronouslyNotify sync
             // is already a microtask queued to run those steps for animation.
             m_finishNotificationStepsMicrotaskPending = true;
             if (RefPtr context = scriptExecutionContext()) {
-                protect(context->eventLoop())->queueMicrotask(context->vm(), [this, protectedThis = Ref { *this }] {
+                context->queueMicrotask([this, protectedThis = Ref { *this }] {
                     if (m_finishNotificationStepsMicrotaskPending) {
                         m_finishNotificationStepsMicrotaskPending = false;
                         finishNotificationSteps();
@@ -1778,9 +1778,26 @@ bool WebAnimation::virtualHasPendingActivity() const
 
     ASSERT(m_timeline->isMonotonic());
 
+    // A trigger can play the animation again without script.
+    if (m_trigger)
+        return true;
+
+    if (pending())
+        return true;
+
     // On a monotonic timeline, a canceled (idle) animation cannot become relevant again unless script holds a reference to it.
-    auto playStateIsIdle = !m_holdTime && !m_startTime && !pending();
-    return !playStateIsIdle;
+    if (!m_holdTime && !m_startTime)
+        return false;
+
+    // Neither can a finished animation whose finish notification steps have run, which is when its finished promise is fulfilled,
+    // since its current time is held. Style can still update the timing of a style-originated animation or cancel it though.
+    if (m_holdTime && m_finishedPromise->isFulfilled()) {
+        if (auto* styleOriginatedAnimation = dynamicDowncast<StyleOriginatedAnimation>(*this))
+            return styleOriginatedAnimation->hasOwningElement();
+        return false;
+    }
+
+    return true;
 }
 
 void WebAnimation::updateRelevance()

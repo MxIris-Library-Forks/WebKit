@@ -57,6 +57,7 @@
 #import <WebKit/WKPage.h>
 #import <WebKit/WKPageFindMatchesClient.h>
 #import <WebKit/WKProcessPoolPrivate.h>
+#import <WebKit/WKSnapshotConfigurationPrivate.h>
 #import <WebKit/WKStringCF.h>
 #import <WebKit/WKUIDelegatePrivate.h>
 #import <WebKit/WKURL.h>
@@ -101,6 +102,28 @@
 @interface WKContentView (SiteIsolationTapRedispatch)
 - (void)_singleTapIdentified:(UITapGestureRecognizer *)gestureRecognizer;
 - (void)_singleTapRecognized:(UITapGestureRecognizer *)gestureRecognizer;
+- (void)_enableInspectorNodeSearch;
+- (void)_disableInspectorNodeSearch;
+- (void)_inspectorNodeSearchRecognized:(UIGestureRecognizer *)gestureRecognizer;
+@end
+
+@interface SiteIsolationInspectorNodeSearchGestureRecognizer : UIGestureRecognizer
+@property (nonatomic) CGPoint testLocation;
+@property (nonatomic) UIGestureRecognizerState testState;
+@end
+
+@implementation SiteIsolationInspectorNodeSearchGestureRecognizer
+
+- (CGPoint)locationInView:(UIView *)view
+{
+    return _testLocation;
+}
+
+- (UIGestureRecognizerState)state
+{
+    return _testState;
+}
+
 @end
 
 @interface UIView (SiteIsolationAccessibilitySelectionRects)
@@ -2004,6 +2027,58 @@ TEST(SiteIsolation, RemoteSnapshotIncludesCrossSiteFrameScrollbars)
 
     // Put anything that observed the swizzled style back on the real one.
     [NSNotificationCenter.defaultCenter postNotificationName:NSPreferredScrollerStyleDidChangeNotification object:nil];
+}
+
+// A cross-site frame paints itself into remote snapshots in its own process, so its process has to leave
+// out its selection when the snapshot is taken without selection highlighting.
+TEST(SiteIsolation, RemoteSnapshotExcludesSelectionInCrossSiteFrame)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<body style='margin: 0; background-color: rgb(0, 0, 255)'><iframe style='display: block; width: 300px; height: 200px; border: none;' src='https://webkit.org/iframe'></iframe></body>"_s } },
+        { "/iframe"_s, { "<style>::selection { background-color: rgb(255, 0, 0); }</style><body style='margin: 0; background-color: rgb(0, 255, 0)'><div id='target' style='font-size: 100px; line-height: 100px; white-space: pre'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</div></body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    setFeatureEnabled(configuration.get(), @"RemoteSnapshottingEnabled", true);
+    setFeatureEnabled(configuration.get(), @"UseGPUProcessForDOMRenderingEnabled", true);
+    CGFloat viewSize = 400;
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, viewSize, viewSize));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigationAndLoadInSubframe];
+    RetainPtr childFrame = [webView firstChildFrame];
+
+    [webView objectByEvaluatingJavaScript:@"getSelection().selectAllChildren(document.getElementById('target'))" inFrame:childFrame.get()];
+    EXPECT_WK_STREQ("range", [webView stringByEvaluatingJavaScript:@"getSelection().type.toLowerCase()" inFrame:childFrame.get()]);
+
+    auto takeSnapshot = [&](BOOL includesSelectionHighlighting) {
+        RetainPtr snapshotConfiguration = adoptNS([[WKSnapshotConfiguration alloc] init]);
+        [snapshotConfiguration setRect:NSMakeRect(0, 0, viewSize, viewSize)];
+        [snapshotConfiguration setSnapshotWidth:@(viewSize)];
+        [snapshotConfiguration _setIncludesSelectionHighlighting:includesSelectionHighlighting];
+
+        __block RetainPtr<CGImageRef> image;
+        __block bool done = false;
+        [webView takeSnapshotWithConfiguration:snapshotConfiguration.get() completionHandler:^(NSImage *snapshotImage, NSError *error) {
+            EXPECT_NULL(error);
+            image = Util::convertToCGImage(snapshotImage);
+            done = true;
+        }];
+        Util::run(&done);
+        return image;
+    };
+
+    // The selection covers the start of the frame, which is otherwise green, and the main frame is blue around it.
+    // A snapshot that excludes selection highlighting must show the frame's green background under the selection.
+    RetainPtr imageWithoutSelection = takeSnapshot(NO);
+    ASSERT_NOT_NULL(imageWithoutSelection.get());
+    CGImagePixelReader readerWithoutSelection { imageWithoutSelection.get() };
+    unsigned scale = readerWithoutSelection.width() / viewSize;
+    EXPECT_WK_STREQ("rgb(0, 255, 0)", readerWithoutSelection.cssColorAt(20 * scale, 50 * scale));
+    EXPECT_WK_STREQ("rgb(0, 255, 0)", readerWithoutSelection.cssColorAt(20 * scale, 150 * scale));
+    EXPECT_WK_STREQ("rgb(0, 0, 255)", readerWithoutSelection.cssColorAt(350 * scale, 50 * scale));
+
+    // Taking the snapshot leaves the selection in place.
+    EXPECT_WK_STREQ("range", [webView stringByEvaluatingJavaScript:@"getSelection().type.toLowerCase()" inFrame:childFrame.get()]);
 }
 
 TEST(SiteIsolation, OverlayScrollbarStyleChangeUpdatesCrossOriginIframe)
@@ -5844,6 +5919,85 @@ TEST(SiteIsolation, IgnoresNonWheelEventsAppliesToCrossOriginIframe)
 
 #endif // PLATFORM(MAC)
 
+#if PLATFORM(IOS_FAMILY)
+
+static void sendInspectorNodeSearchGesture(WKContentView *contentView, CGPoint location, UIGestureRecognizerState state)
+{
+    RetainPtr gestureRecognizer = adoptNS([[SiteIsolationInspectorNodeSearchGestureRecognizer alloc] init]);
+    [gestureRecognizer setTestLocation:location];
+    [gestureRecognizer setTestState:state];
+    [contentView _inspectorNodeSearchRecognized:gestureRecognizer.get()];
+}
+
+static NSUInteger countInspectorNodeSearchGestureRecognizers(UIView *view)
+{
+    NSUInteger count = 0;
+    for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
+        if ([NSStringFromClass([recognizer class]) isEqualToString:@"WKInspectorNodeSearchGestureRecognizer"])
+            ++count;
+    }
+    return count;
+}
+
+TEST(SiteIsolation, InspectorNodeSearchMovesMouseInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<meta name='viewport' content='width=device-width, initial-scale=1'><body style='margin: 0'>"
+            "<div id='mainTarget' style='width: 100px; height: 100px;'></div>"
+            "<iframe style='position: absolute; left: 100px; top: 100px; width: 300px; height: 100px; border: none;' src='https://domain2.com/subframe'></iframe>"
+            "<iframe style='position: absolute; left: 100px; top: 200px; width: 300px; height: 100px; border: none;' src='https://domain1.com/middle'></iframe>"
+            "<script>window.mouseMoveTarget = ''; addEventListener('mousemove', event => { window.mouseMoveTarget = event.target.id; });</script></body>"_s } },
+        { "/subframe"_s, { "<body style='margin: 0'><div id='target' style='width: 300px; height: 100px;'></div><script>window.mouseMoveTarget = ''; addEventListener('mousemove', event => { window.mouseMoveTarget = event.target.id; });</script></body>"_s } },
+        { "/middle"_s, { "<body style='margin: 0'><iframe style='position: absolute; left: 0; top: 0; width: 300px; height: 100px; border: none;' src='https://domain3.com/nested'></iframe></body>"_s } },
+        { "/nested"_s, { "<body style='margin: 0'><div id='nestedTarget' style='width: 300px; height: 100px;'></div><script>window.mouseMoveTarget = ''; addEventListener('mousemove', event => { window.mouseMoveTarget = event.target.id; });</script></body>"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server, CGRectMake(0, 0, 400, 400));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://domain1.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+    [webView waitForNextPresentationUpdate];
+
+    RetainPtr<WKFrameInfo> directCrossOriginFrame;
+    RetainPtr<WKFrameInfo> nestedCrossOriginFrame;
+    EXPECT_TRUE(Util::waitFor([&] {
+        for (_WKFrameTreeNode *child in [webView mainFrame].childFrames) {
+            if ([child.info.request.URL.host isEqualToString:@"domain2.com"])
+                directCrossOriginFrame = child.info;
+            else if ([child.info.request.URL.host isEqualToString:@"domain1.com"] && child.childFrames.count)
+                nestedCrossOriginFrame = child.childFrames.firstObject.info;
+        }
+        return directCrossOriginFrame && nestedCrossOriginFrame
+            && [[webView objectByEvaluatingJavaScript:@"!!document.getElementById('target')" inFrame:directCrossOriginFrame.get()] boolValue]
+            && [[webView objectByEvaluatingJavaScript:@"!!document.getElementById('nestedTarget')" inFrame:nestedCrossOriginFrame.get()] boolValue];
+    }));
+
+    RetainPtr contentView = [webView wkContentView];
+    [contentView _enableInspectorNodeSearch];
+    [contentView _enableInspectorNodeSearch];
+    EXPECT_EQ(countInspectorNodeSearchGestureRecognizers(contentView.get()), 1u);
+
+    sendInspectorNodeSearchGesture(contentView.get(), CGPointMake(50, 50), UIGestureRecognizerStateChanged);
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.mouseMoveTarget"] isEqualToString:@"mainTarget"];
+    }));
+
+    sendInspectorNodeSearchGesture(contentView.get(), CGPointMake(250, 150), UIGestureRecognizerStateChanged);
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.mouseMoveTarget" inFrame:directCrossOriginFrame.get()] isEqualToString:@"target"];
+    }));
+
+    sendInspectorNodeSearchGesture(contentView.get(), CGPointMake(250, 250), UIGestureRecognizerStateChanged);
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.mouseMoveTarget" inFrame:nestedCrossOriginFrame.get()] isEqualToString:@"nestedTarget"];
+    }));
+
+    sendInspectorNodeSearchGesture(contentView.get(), CGPointMake(250, 150), UIGestureRecognizerStateEnded);
+    [contentView _disableInspectorNodeSearch];
+    EXPECT_EQ(countInspectorNodeSearchGestureRecognizers(contentView.get()), 0u);
+}
+
+#endif // PLATFORM(IOS_FAMILY)
+
 #if PLATFORM(IOS_FAMILY) && ENABLE(IPC_TESTING_API)
 
 // When a web process's hit test reaches a frame hosted by another process, it replies with that frame and the point in
@@ -6038,6 +6192,22 @@ TEST(SiteIsolation, SyntheticClickRedispatchToTheSourceFrameIsRejected)
     });
 }
 
+TEST(SiteIsolation, InspectorNodeSearchMovedToPositionRedispatchToTheSourceFrameIsRejected)
+{
+    expectRedispatchToTheSourceFrameIsRejected(@"WebPage_InspectorNodeSearchMovedToPosition", optionalRedispatchReply, ^(TestWKWebView *webView) {
+        [[webView wkContentView] _enableInspectorNodeSearch];
+        sendInspectorNodeSearchGesture([webView wkContentView], CGPointMake(10, 10), UIGestureRecognizerStateChanged);
+    });
+}
+
+TEST(SiteIsolation, InspectorNodeSearchEndedAtPositionRedispatchToTheSourceFrameIsRejected)
+{
+    expectRedispatchToTheSourceFrameIsRejected(@"WebPage_InspectorNodeSearchEndedAtPosition", optionalRedispatchReply, ^(TestWKWebView *webView) {
+        [[webView wkContentView] _enableInspectorNodeSearch];
+        sendInspectorNodeSearchGesture([webView wkContentView], CGPointMake(10, 10), UIGestureRecognizerStateEnded);
+    });
+}
+
 // Each request below is answered with another web view's main frame. Following that reply would send the request on with
 // the other page's frame, and a tap commit would also mark that frame as user activated.
 static void expectRedispatchToFrameInAnotherPageIsRejected(NSString *messageName, NSString *replyArguments, SendRedispatchRequest sendRequest)
@@ -6091,6 +6261,22 @@ TEST(SiteIsolation, CommitPotentialTapRedispatchToFrameInAnotherPageIsRejected)
         [webView _simulateDoubleClickAtLocation:CGPointMake(10, 10)];
         sendPotentialTap(webView);
         [[webView wkContentView] _singleTapRecognized:gestureRecognizer.get()];
+    });
+}
+
+TEST(SiteIsolation, InspectorNodeSearchMovedToPositionRedispatchToFrameInAnotherPageIsRejected)
+{
+    expectRedispatchToFrameInAnotherPageIsRejected(@"WebPage_InspectorNodeSearchMovedToPosition", optionalRedispatchReply, ^(TestWKWebView *webView) {
+        [[webView wkContentView] _enableInspectorNodeSearch];
+        sendInspectorNodeSearchGesture([webView wkContentView], CGPointMake(10, 10), UIGestureRecognizerStateChanged);
+    });
+}
+
+TEST(SiteIsolation, InspectorNodeSearchEndedAtPositionRedispatchToFrameInAnotherPageIsRejected)
+{
+    expectRedispatchToFrameInAnotherPageIsRejected(@"WebPage_InspectorNodeSearchEndedAtPosition", optionalRedispatchReply, ^(TestWKWebView *webView) {
+        [[webView wkContentView] _enableInspectorNodeSearch];
+        sendInspectorNodeSearchGesture([webView wkContentView], CGPointMake(10, 10), UIGestureRecognizerStateEnded);
     });
 }
 

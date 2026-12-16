@@ -2889,10 +2889,12 @@ void WebPage::loadRequest(LoadParameters&& loadParameters)
     m_pendingNavigationID = loadParameters.navigationID;
     m_pendingRedirectResponseForInspector = WTF::move(loadParameters.redirectResponseForInspector);
     m_internals->pendingWebsitePolicies = WTF::move(loadParameters.websitePolicies);
+    m_internals->pendingContentExtensionsDisabledByReload = loadParameters.contentExtensionsDisabledByReload;
     m_pendingUnpartitionedStorageSite = WTF::move(loadParameters.unpartitionedStorageSite);
     m_pendingAgentClusterAssignment = loadParameters.agentClusterAssignment;
     auto pendingAgentClusterAssignmentScope = makeScopeExit([this] {
         m_pendingAgentClusterAssignment = std::nullopt;
+        m_internals->pendingContentExtensionsDisabledByReload = false;
     });
 
     m_sandboxExtensionTracker.beginLoad(WTF::move(loadParameters.sandboxExtensionHandle));
@@ -3956,6 +3958,7 @@ void WebPage::takeRemoteSnapshot(std::optional<FrameIdentifier> rootFrameID, Int
 
     // Painted at the size of the bitmap.
     recordRemoteSnapshot(snapshotIdentifier, coreFrame->frameID(), RemoteSnapshotRole::Root, RenderingMode::DisplayList, IntRect { { }, bitmapSize }, { 1, 1 }, bitmapSize, MainRunLoopSuccessCallbackAggregator::create(WTF::move(completionHandler)), [&](GraphicsContext& context) {
+        m_remoteSnapshotState->selectionInSnapshot = snapshotOptions.contains(SnapshotOption::ExcludeSelectionHighlighting) ? SelectionInSnapshot::Exclude : SelectionInSnapshot::Include;
         paintSnapshotAtSize(snapshotRect, bitmapSize, snapshotOptions, *coreFrame, *frameView, context);
     });
     postSnapshotTakedown(originalPaintBehavior, paintBehavior, originalLayoutViewportOverrideRect, *frameView);
@@ -7944,7 +7947,7 @@ bool WebPage::recordRemoteSnapshot(RemoteSnapshotIdentifier snapshotIdentifier, 
     // process is the one that asks the frame's process to record it.
     Ref parentProcessConnection = *WebProcess::singleton().parentProcessConnection();
     for (auto& [paintedFrameID, paintedFrame] : borrow(m_remoteSnapshotState->paintedFrames))
-        parentProcessConnection->send(Messages::WebProcessProxy::DrawFrameToSnapshot(paintedFrameID, paintedFrame.rectRelativeToVisibleContent, snapshotIdentifier, renderingMode, paintedFrame.scale), 0, IPC::SendOption::DispatchMessageEvenWhenWaitingForSyncReply);
+        parentProcessConnection->send(Messages::WebProcessProxy::DrawFrameToSnapshot(paintedFrameID, paintedFrame.rectRelativeToVisibleContent, snapshotIdentifier, renderingMode, paintedFrame.scale, m_remoteSnapshotState->selectionInSnapshot), 0, IPC::SendOption::DispatchMessageEvenWhenWaitingForSyncReply);
 
     remoteRenderingBackend->sinkSnapshotRecorderIntoSnapshotFrame(WTF::move(m_remoteSnapshotState->recorder), frameIdentifier, Ref { m_remoteSnapshotState->callback }->chain());
     m_remoteSnapshotState = std::nullopt;
@@ -7989,7 +7992,7 @@ void WebPage::drawToSnapshot(const std::optional<FloatRect>& rect, bool allowTra
 #endif
 }
 
-void WebPage::drawFrameToSnapshot(FrameIdentifier frameID, const IntRect& rectRelativeToVisibleContent, RemoteSnapshotIdentifier snapshotIdentifier, RenderingMode renderingMode, const FloatSize& scale)
+void WebPage::drawFrameToSnapshot(FrameIdentifier frameID, const IntRect& rectRelativeToVisibleContent, RemoteSnapshotIdentifier snapshotIdentifier, RenderingMode renderingMode, const FloatSize& scale, SelectionInSnapshot selectionInSnapshot)
 {
 #if ENABLE(GPU_PROCESS)
     ASSERT(m_page->settings().siteIsolationEnabled());
@@ -8021,6 +8024,9 @@ void WebPage::drawFrameToSnapshot(FrameIdentifier frameID, const IntRect& rectRe
     FloatSize recordingScale { recordingScaleComponent(scale.width()), recordingScaleComponent(scale.height()) };
 
     bool recorded = recordRemoteSnapshot(snapshotIdentifier, frameID, RemoteSnapshotRole::Frame, renderingMode, rectRelativeToVisibleContent, recordingScale, { }, MainRunLoopSuccessCallbackAggregator::create([](bool) { }), [&](GraphicsContext& context) {
+        // Frames hosted elsewhere within this one are told the same.
+        m_remoteSnapshotState->selectionInSnapshot = selectionInSnapshot;
+
         // Painting in view coordinates applies the current scroll position (see paintRemoteFrameContents()) and paints the
         // scroll bars. The frame view is at the location of the frame in its parent, and the rect is relative to the frame.
         auto location = frameView->location();
@@ -8028,7 +8034,7 @@ void WebPage::drawFrameToSnapshot(FrameIdentifier frameID, const IntRect& rectRe
         context.translate(-location.x(), -location.y());
         IntRect viewRect { { saturatingSum(rectRelativeToVisibleContent.x(), location.x()), saturatingSum(rectRelativeToVisibleContent.y(), location.y()) }, rectRelativeToVisibleContent.size() };
 
-        frameView->paintContentsForSnapshot(context, viewRect, nullptr, LocalFrameView::IncludeSelection, LocalFrameView::ViewCoordinates);
+        frameView->paintContentsForSnapshot(context, viewRect, nullptr, selectionInSnapshot == SelectionInSnapshot::Exclude ? LocalFrameView::ExcludeSelection : LocalFrameView::IncludeSelection, LocalFrameView::ViewCoordinates);
     });
     if (!recorded)
         abandon();
@@ -8037,6 +8043,7 @@ void WebPage::drawFrameToSnapshot(FrameIdentifier frameID, const IntRect& rectRe
     UNUSED_PARAM(rectRelativeToVisibleContent);
     UNUSED_PARAM(snapshotIdentifier);
     UNUSED_PARAM(scale);
+    UNUSED_PARAM(selectionInSnapshot);
 #endif
 }
 
@@ -9548,6 +9555,11 @@ Ref<DocumentLoader> WebPage::createDocumentLoader(LocalFrame& frame, ResourceReq
             documentLoader->setRedirectResponseFromPreviousProcessForInspector(std::exchange(m_pendingRedirectResponseForInspector, { }));
         }
 
+        if (frame.isMainFrame() && std::exchange(m_internals->pendingContentExtensionsDisabledByReload, false)) {
+            documentLoader->setContentExtensionEnablement({ ContentExtensionDefaultEnablement::Disabled, { } });
+            documentLoader->setContentExtensionsDisabledByReload(true);
+        }
+
         if (m_internals->pendingWebsitePolicies) {
             m_allowsContentJavaScriptFromMostRecentNavigation = m_internals->pendingWebsitePolicies->allowsContentJavaScript;
             WebsitePoliciesData::applyToDocumentLoader(*std::exchange(m_internals->pendingWebsitePolicies, std::nullopt), documentLoader);
@@ -9571,9 +9583,17 @@ Ref<DocumentLoader> WebPage::createDocumentLoader(LocalFrame& frame, ResourceReq
 
 void WebPage::updateCachedDocumentLoader(DocumentLoader& documentLoader, LocalFrame& frame)
 {
-    if (m_pendingNavigationID && frame.isMainFrame()) {
+    if (!frame.isMainFrame())
+        return;
+
+    if (m_pendingNavigationID) {
         documentLoader.setNavigationID(*m_pendingNavigationID);
         m_pendingNavigationID = std::nullopt;
+    }
+
+    if (auto websitePolicies = std::exchange(m_internals->pendingWebsitePolicies, std::nullopt)) {
+        m_allowsContentJavaScriptFromMostRecentNavigation = websitePolicies->allowsContentJavaScript;
+        WebsitePoliciesData::applyToDocumentLoader(WTF::move(*websitePolicies), documentLoader);
     }
 }
 

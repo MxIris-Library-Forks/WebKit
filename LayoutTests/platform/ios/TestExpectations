@@ -359,14 +359,6 @@ fullscreen [ Skip ]
 http/tests/fullscreen [ Skip ]
 imported/w3c/web-platform-tests/fullscreen [ Skip ]
 
-# These exercise fullscreen state preservation across moveBefore() rather than the fullscreen UI, and pass on iOS.
-fullscreen/fullscreen-moveBefore-element.html [ Pass ]
-fullscreen/fullscreen-moveBefore-ancestor.html [ Pass ]
-fullscreen/fullscreen-moveBefore-nested-iframe-ancestor.html [ Pass ]
-fullscreen/fullscreen-moveBefore-pending-request.html [ Pass ]
-fullscreen/fullscreen-moveBefore-into-display-none.html [ Pass ]
-http/tests/fullscreen/fullscreen-moveBefore-cross-site-iframe-ancestor.html [ Pass ]
-
 compositing/no-compositing-when-full-screen-is-present.html [ Skip ]
 http/tests/site-isolation/viewer-mode-fullscreens-owner-iframe.html [ Skip ]
 webkit.org/b/200308 fast/events/touch/ios/content-observation/non-visible-content-change-in-fullscreen-mode.html [ Skip ]
@@ -10367,6 +10359,7 @@ imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-keyboard-scroll-child-frame.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-root.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-single-axis-keyboard.html [ Skip ]
+imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-single-axis.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-without-overflow.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-borders/corner-shape/render-corner-shape.html?corner-shape=2.3&border-radius=40% [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-borders/corner-shape/render-corner-shape.html?corner-shape=squircle&border-radius=50% [ ImageOnlyFailure ]
@@ -10391,3 +10384,7 @@ webkit.org/b/332874 imported/w3c/web-platform-tests/css/CSS2/floats-clear/margin
 http/tests/navigation/page-setting-change-during-cross-site-provisional-load.html [ Skip ]
 http/tests/navigation/page-setting-change-during-cross-site-provisional-load-site-isolation.html [ Skip ]
 webkit.org/b/336144 imported/w3c/web-platform-tests/content-security-policy/svg/svg-policy-with-resource.html [ Pass Failure ]
+
+# webkit.org/b/336165 REGRESSION(327111@main): [ iOS ] 2 imported/w3c/web-platform-tests/webcodecs/videoFrame-drawImage-hbd tests are a constant TEXT failure
+imported/w3c/web-platform-tests/webcodecs/videoFrame-drawImage-hbd.any.worker.html [ Failure ]
+imported/w3c/web-platform-tests/webcodecs/videoFrame-drawImage-hbd.any.html [ Failure ]

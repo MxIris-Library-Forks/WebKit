@@ -30,6 +30,9 @@
 #include "BackgroundProcessResponsivenessTimer.h"
 #include "EnhancedSecurity.h"
 #include "GPUProcessConnectionIdentifier.h"
+#if ENABLE(GPU_PROCESS)
+#include "GPUProcessProxy.h"
+#endif
 #include "LoadedWebArchive.h"
 #include "MessageReceiverMap.h"
 #include "NetworkProcessProxy.h"
@@ -176,6 +179,7 @@ struct WebsiteData;
 enum class ProcessTerminationReason : uint8_t;
 enum class ProcessThrottleState : uint8_t;
 enum class RemoteWorkerType : uint8_t;
+enum class SelectionInSnapshot : bool;
 enum class WebsiteDataType : uint32_t;
 
 #if ENABLE(MEDIA_STREAM)
@@ -505,6 +509,10 @@ public:
     enum ShutdownPreventingScopeType { };
     using ShutdownPreventingScopeCounter = RefCounter<ShutdownPreventingScopeType>;
     ShutdownPreventingScopeCounter::Token shutdownPreventingScope() { return m_shutdownPreventingScopeCounter.count(); }
+#if ENABLE(GPU_PROCESS)
+    void didCreateGPUProcessConnection();
+    static void setGPUProcessShutdownPreventingScopeTimeoutForTesting(Seconds);
+#endif
 
     void didStartProvisionalLoadForMainFrame(const URL&);
     void didCommitMainFrameLoad(const URL&);
@@ -815,7 +823,7 @@ private:
 #if ENABLE(GPU_PROCESS)
     void createGPUProcessConnection(GPUProcessConnectionIdentifier, IPC::Connection::Handle&&);
     void gpuProcessConnectionDidBecomeUnresponsive(GPUProcessConnectionIdentifier);
-    void drawFrameToSnapshot(WebCore::FrameIdentifier, const WebCore::IntRect& rectRelativeToVisibleContent, RemoteSnapshotIdentifier, WebCore::RenderingMode, const WebCore::FloatSize& scale);
+    void drawFrameToSnapshot(WebCore::FrameIdentifier, const WebCore::IntRect& rectRelativeToVisibleContent, RemoteSnapshotIdentifier, WebCore::RenderingMode, const WebCore::FloatSize& scale, SelectionInSnapshot);
 #endif
 
 #if HAVE(IOSURFACE)
@@ -1008,6 +1016,12 @@ private:
     std::optional<WebProcessWithMediaStreamingToken> m_mediaStreamingActivity;
 
     ShutdownPreventingScopeCounter m_shutdownPreventingScopeCounter;
+#if ENABLE(GPU_PROCESS)
+    void preventGPUProcessShutdownUntilConnection();
+    void clearGPUProcessShutdownPreventingScope();
+    GPUProcessProxy::ShutdownPreventingScopeCounter::Token m_gpuProcessShutdownPreventingScope;
+    RunLoop::Timer m_gpuProcessShutdownPreventingScopeTimer;
+#endif
 
 #if ENABLE(IPC_TESTING_API)
     bool m_ignoreInvalidMessageForTesting { false };

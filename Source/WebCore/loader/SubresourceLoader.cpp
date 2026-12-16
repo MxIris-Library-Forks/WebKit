@@ -696,6 +696,7 @@ static void logResourceLoaded(LocalFrame* frame, CachedResource::Type type)
         break;
 #endif
     case CachedResource::Type::LinkPrefetch:
+    case CachedResource::Type::MainResourcePrefetch:
 #if ENABLE(VIDEO)
     case CachedResource::Type::TextTrackResource:
 #endif
@@ -1037,7 +1038,7 @@ void SubresourceLoader::reportResourceTiming(const NetworkLoadMetrics& networkLo
 
     if (resource->type() == CachedResource::Type::MainResource
         && document->frame()
-        && document->frame()->loader().shouldReportResourceTimingToParentFrame()) {
+        && documentLoader->shouldReportResourceTimingToParentFrame()) {
         if (RefPtr remoteParent = dynamicDowncast<RemoteFrame>(document->frame()->tree().parent())) {
             resourceTiming.overrideInitiatorType(document->frame()->ownerElement() ? document->frame()->ownerElement()->localName() : "iframe"_s);
             remoteParent->addResourceTimingFromChild(document->frame()->frameID(), WTF::move(resourceTiming));

@@ -109,17 +109,27 @@
 - (NSInteger)positionForTextMarker:(id)marker;
 @end
 
-@implementation WAKView (iOSAccessibility)
-
-- (BOOL)accessibilityIsIgnored
-{
-    return YES;
-}
-
-@end
-
 using namespace WebCore;
 using namespace HTMLNames;
+
+// True if |object| has a descendant other than the containers of a frame (such as an <object> showing an SVG).
+static bool hasNonFrameContent(AXCoreObject& object)
+{
+    return Accessibility::findUnignoredDescendant(object, /* includeSelf */ false, [](auto& descendant) {
+        switch (descendant.role()) {
+        case AccessibilityRole::Generic:
+        case AccessibilityRole::Group:
+            return !descendant.descriptionAttributeValue().isEmpty();
+        case AccessibilityRole::FrameHost:
+        case AccessibilityRole::LocalFrame:
+        case AccessibilityRole::ScrollArea:
+        case AccessibilityRole::WebArea:
+            return false;
+        default:
+            return true;
+        }
+    });
+}
 
 static AccessibilityObjectWrapper* AccessibilityUnignoredAncestor(AccessibilityObjectWrapper *wrapper)
 {
@@ -975,6 +985,8 @@ static AccessibilityObjectWrapper *ancestorWithRole(const AXCoreObject& descenda
 
     if (backingObject->isSelected())
         traits |= [self _axSelectedTrait];
+    else if (RefPtr treeItem = [self treeItemParentForObject:backingObject.get()]; treeItem && !backingObject->isControl() && treeItem->isSelected())
+        traits |= [self _axSelectedTrait];
 
     if (!backingObject->isEnabled())
         traits |= [self _axNotEnabledTrait];
@@ -1023,6 +1035,10 @@ static AccessibilityObjectWrapper *ancestorWithRole(const AXCoreObject& descenda
         return false;
 #endif
 
+    // Empty cells of a data table are still cells a user should be able to navigate to.
+    if (backingObject->isExposedTableCell() && ![self accessibilityElementCount])
+        return true;
+
     switch (backingObject->role()) {
     case AccessibilityRole::TextField:
     case AccessibilityRole::TextArea:
@@ -1060,6 +1076,10 @@ static AccessibilityObjectWrapper *ancestorWithRole(const AXCoreObject& descenda
         // Text elements that are just pieces of links or headers should not be exposed.
         if ([protect(AccessibilityUnignoredAncestor(dynamic_objc_cast<WebAccessibilityObjectWrapper>([self accessibilityContainer]))) containsUnnaturallySegmentedChildren])
             return false;
+
+        // The text of a label for a checkbox or radio button is already spoken as that control's name.
+        if (RefPtr control = downcast<AccessibilityObject>(*backingObject).controlForLabelElement(); control && control->isCheckboxOrRadio() && !control->isIgnored())
+            return false;
         return true;
     }
 
@@ -1075,7 +1095,7 @@ static AccessibilityObjectWrapper *ancestorWithRole(const AXCoreObject& descenda
     case AccessibilityRole::Link:
         // Links can sometimes be elements (when they only contain static text or don't contain anything).
         // They should not be elements when containing text and other types.
-        return [self containsUnnaturallySegmentedChildren] || ![self accessibilityElementCount];
+        return [self containsUnnaturallySegmentedChildren] || ![self accessibilityElementCount] || !hasNonFrameContent(*backingObject);
     case AccessibilityRole::Group:
         if ([self isSVGGroupElement])
             return true;
@@ -1575,13 +1595,21 @@ static void appendStringToResult(NSMutableString *result, NSString *string)
         if (listItemChildren.isEmpty())
             return NSMakeRange(NSNotFound, 0);
 
-        // Only expose positional information for the first non-list-marker child in a list item.
+        // Only expose positional information for the first element of the first non-list-marker child in a list item.
+        RefPtr<AXCoreObject> firstContent;
         for (const auto& child : listItemChildren) {
             if (child->role() != AccessibilityRole::ListMarker) {
-                if (child.ptr() == self.axBackingObject)
-                    break;
-                return NSMakeRange(NSNotFound, 0);
+                firstContent = child.ptr();
+                break;
             }
+        }
+        if (firstContent) {
+            while (firstContent && firstContent.get() != self.axBackingObject) {
+                auto children = firstContent->stitchedUnignoredChildren();
+                firstContent = children.isEmpty() ? nullptr : children[0].ptr();
+            }
+            if (!firstContent)
+                return NSMakeRange(NSNotFound, 0);
         }
 
         if (RefPtr listAncestor = Accessibility::findAncestor(*protect(self.axBackingObject), false, [] (const auto& object) {
@@ -2399,6 +2427,13 @@ static RenderObject* rendererForView(WAKView* view)
     return nullptr;
 }
 
+- (AXCoreObject*)expandableRowAncestorForObject:(AXCoreObject*)object
+{
+    return Accessibility::findAncestor<AXCoreObject>(*object, true, [](const AXCoreObject& ancestor) {
+        return ancestor.role() == AccessibilityRole::Row && ancestor.supportsExpanded();
+    });
+}
+
 - (NSArray<WebAccessibilityObjectWrapper *> *)accessibilityFindMatchingObjects:(NSDictionary *)parameters
 {
     RefPtr<AXCoreObject> backingObject = self.axBackingObject;
@@ -2858,6 +2893,42 @@ static RenderObject* rendererForView(WAKView* view)
     return [WebAccessibilityTextMarker textMarkerWithVisiblePosition:lineStart cache:protect(self.axBackingObject->axObjectCache())];
 }
 
+- (WebAccessibilityTextMarker *)textMarkerForMarker:(WebAccessibilityTextMarker *)marker usingCacheFunction:(CharacterOffset (AXObjectCache::*)(const CharacterOffset&))cacheFunction
+{
+    if (![self _prepareAccessibilityCall])
+        return nil;
+
+    if (!marker)
+        return nil;
+
+    CheckedPtr cache = self.axBackingObject->axObjectCache();
+    if (!cache)
+        return nil;
+
+    CharacterOffset characterOffset = ((*cache).*cacheFunction)([marker characterOffset]);
+    return [WebAccessibilityTextMarker textMarkerWithCharacterOffset:characterOffset cache:cache.get()];
+}
+
+- (WebAccessibilityTextMarker *)paragraphEndMarkerForMarker:(WebAccessibilityTextMarker *)marker
+{
+    return [self textMarkerForMarker:marker usingCacheFunction:&AXObjectCache::nextParagraphEndCharacterOffset];
+}
+
+- (WebAccessibilityTextMarker *)paragraphStartMarkerForMarker:(WebAccessibilityTextMarker *)marker
+{
+    return [self textMarkerForMarker:marker usingCacheFunction:&AXObjectCache::previousParagraphStartCharacterOffset];
+}
+
+- (WebAccessibilityTextMarker *)sentenceEndMarkerForMarker:(WebAccessibilityTextMarker *)marker
+{
+    return [self textMarkerForMarker:marker usingCacheFunction:&AXObjectCache::nextSentenceEndCharacterOffset];
+}
+
+- (WebAccessibilityTextMarker *)sentenceStartMarkerForMarker:(WebAccessibilityTextMarker *)marker
+{
+    return [self textMarkerForMarker:marker usingCacheFunction:&AXObjectCache::previousSentenceStartCharacterOffset];
+}
+
 - (NSArray *)misspellingTextMarkerRange:(NSArray *)startMarkers forward:(BOOL)forward
 {
     AXTRACE("misspellingTextMarkerRange:forward:"_s);
@@ -3264,7 +3335,12 @@ static RenderObject* rendererForView(WAKView* view)
     if (RefPtr treeItemParent = [self treeItemParentForObject:protect(self.axBackingObject).get()])
         return treeItemParent->supportsExpanded();
 
-    return protect(self.axBackingObject)->supportsExpanded();
+    RefPtr<AccessibilityObject> backingObject = self.axBackingObject;
+    if (!backingObject->supportsExpanded()) {
+        if (RefPtr row = [self expandableRowAncestorForObject:backingObject.get()])
+            return row->supportsExpanded();
+    }
+    return backingObject->supportsExpanded();
 }
 
 - (BOOL)accessibilityIsExpanded
@@ -3280,7 +3356,12 @@ static RenderObject* rendererForView(WAKView* view)
     if (RefPtr treeItemParent = [self treeItemParentForObject:protect(self.axBackingObject).get()])
         return treeItemParent->isExpanded();
 
-    return protect(self.axBackingObject)->isExpanded();
+    RefPtr<AccessibilityObject> backingObject = self.axBackingObject;
+    if (!backingObject->supportsExpanded()) {
+        if (RefPtr row = [self expandableRowAncestorForObject:backingObject.get()])
+            return row->isExpanded();
+    }
+    return backingObject->isExpanded();
 }
 
 - (BOOL)accessibilityIsShowingValidationMessage

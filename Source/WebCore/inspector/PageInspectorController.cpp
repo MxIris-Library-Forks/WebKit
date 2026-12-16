@@ -103,7 +103,7 @@ WTF_MAKE_TZONE_ALLOCATED_IMPL(PageInspectorController);
 PageInspectorController::PageInspectorController(Page& page, std::unique_ptr<InspectorBackendClient>&& inspectorBackendClient)
     : m_page(page)
     , m_instrumentingAgents(InstrumentingAgents::create(*this))
-    , m_injectedScriptManager(WebInjectedScriptManager::create(*this, WebInjectedScriptHost::create()))
+    , m_injectedScriptManager(WebInjectedScriptManager::create(*this, WebInjectedScriptHost::create(), m_instrumentingAgents.get()))
     , m_frontendRouter(FrontendRouter::create())
     , m_backendDispatcher(BackendDispatcher::create(m_frontendRouter.copyRef()))
     , m_overlay(makeUniqueRefWithoutRefCountedCheck<InspectorOverlay>(*this))
@@ -490,15 +490,18 @@ void PageInspectorController::inspect(Node* node)
     if (!enabled())
         return;
 
-    if (!hasRemoteFrontend())
-        show();
-
     if (node) {
         if (RefPtr frame = node->document().frame(); frame && !isCoveredByPageDOMAgent(*frame)) {
-            frame->inspectorController().inspect(*node);
+            Ref frameInspectorController = frame->inspectorController();
+            if (!hasRemoteFrontend() && !frameInspectorController->hasRemoteFrontend())
+                show();
+            frameInspectorController->inspect(*node);
             return;
         }
     }
+
+    if (!hasRemoteFrontend())
+        show();
 
     CheckedRef { ensureDOMAgent() }->inspect(node);
 }

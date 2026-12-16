@@ -843,7 +843,8 @@ void Internals::resetToConsistentState(Page& page)
     LocalDOMWindow::overrideTransientActivationDurationForTesting(std::nullopt);
 
 #if PLATFORM(IOS) || PLATFORM(VISION)
-    WebCore::setContentSizeCategory(PAL::kCTFontContentSizeCategoryL);
+    if (WebCore::setContentSizeCategory(PAL::kCTFontContentSizeCategoryL))
+        Page::invalidateAllFontCaches();
 #endif
 #if HAVE(TEXT_SCALE_FACTOR)
     WebCore::setTextScaleFactor(std::nullopt);
@@ -2571,7 +2572,7 @@ ExceptionOr<RefPtr<ImageData>> Internals::snapshotNode(Node& node)
 
 void Internals::invalidateFontCache()
 {
-    FontCache::invalidateAllFontCaches();
+    Page::invalidateAllFontCaches();
 }
 
 ExceptionOr<void> Internals::setLowPowerModeEnabled(bool isEnabled)
@@ -6902,7 +6903,7 @@ void Internals::queueMicroTask(int testNumber)
     if (!document)
         return;
 
-    protect(document->eventLoop())->queueMicrotask(document->vm(), [document, testNumber]() {
+    document->queueMicrotask([document, testNumber] {
         document->addConsoleMessage(MessageSource::JS, MessageLevel::Debug, makeString("MicroTask #"_s, testNumber, " has run."_s));
     });
 }
@@ -7405,8 +7406,7 @@ ExceptionOr<void> Internals::queueTaskToQueueMicrotask(Document& document, const
 
     ScriptExecutionContext& context = document; // This avoids unnecessarily exporting Document::eventLoop.
     context.queueTask(*source, [movedCallback = WTF::move(callback), protectedDocument = Ref { document }] mutable {
-        ScriptExecutionContext& context = protectedDocument.get();
-        protect(context.eventLoop())->queueMicrotask(context.vm(), [callback = WTF::move(movedCallback)] {
+        protectedDocument->queueMicrotask([callback = WTF::move(movedCallback)] {
             callback->invoke();
         });
     });
@@ -9009,8 +9009,10 @@ void Internals::setContentSizeCategory(Internals::ContentSizeCategory category)
         ctCategory = kCTFontContentSizeCategoryXXXL;
         break;
     }
-    WebCore::setContentSizeCategory(ctCategory);
-    Page::updateStyleForAllPagesAfterGlobalChangeInEnvironment();
+    if (WebCore::setContentSizeCategory(ctCategory))
+        Page::invalidateAllFontCaches();
+    else
+        Page::updateStyleForAllPagesAfterGlobalChangeInEnvironment();
 #else
     UNUSED_PARAM(category);
 #endif

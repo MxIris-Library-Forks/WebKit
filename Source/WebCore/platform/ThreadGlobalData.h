@@ -39,10 +39,9 @@ class CallFrame;
 namespace WebCore {
 
 class FontCache;
+class FontCascadeCache;
 class QualifiedNameCache;
 class ThreadTimers;
-
-struct EventNames;
 
 class ThreadGlobalData : public PAL::ThreadGlobalData {
     WTF_MAKE_TZONE_ALLOCATED_EXPORT(ThreadGlobalData, WEBCORE_EXPORT);
@@ -52,13 +51,6 @@ public:
     WEBCORE_EXPORT ~ThreadGlobalData();
     void destroy(); // called on workers to clean up the ThreadGlobalData before the thread exits.
 
-    EventNames& eventNames() LIFETIME_BOUND
-    {
-        ASSERT(!m_destroyed);
-        if (!m_eventNames) [[unlikely]]
-            initializeEventNames();
-        return *m_eventNames;
-    }
     QualifiedNameCache& qualifiedNameCache() LIFETIME_BOUND
     {
         ASSERT(!m_destroyed);
@@ -90,18 +82,28 @@ public:
     FontCache* fontCacheIfExists() LIFETIME_BOUND { return m_fontCache.get(); }
     FontCache* fontCacheIfNotDestroyed() LIFETIME_BOUND { return m_destroyed ? nullptr : &fontCache(); }
 
+    FontCascadeCache& fontCascadeCache() LIFETIME_BOUND
+    {
+        ASSERT(!m_destroyed);
+        if (!m_fontCascadeCache) [[unlikely]]
+            initializeFontCascadeCache();
+        return *m_fontCascadeCache;
+    }
+
+    FontCascadeCache* fontCascadeCacheIfNotDestroyed() LIFETIME_BOUND { return m_destroyed ? nullptr : &fontCascadeCache(); }
+
 private:
     bool m_destroyed { false };
 
-    WEBCORE_EXPORT void initializeEventNames();
     WEBCORE_EXPORT void initializeQualifiedNameCache();
     WEBCORE_EXPORT void initializeFontCache();
+    WEBCORE_EXPORT void initializeFontCascadeCache();
 
-    const std::unique_ptr<EventNames> m_eventNames;
     const UniqueRef<ThreadTimers> m_threadTimers;
     const std::unique_ptr<QualifiedNameCache> m_qualifiedNameCache;
     JSC::JSGlobalObject* m_currentState { nullptr };
     std::unique_ptr<FontCache> m_fontCache;
+    std::unique_ptr<FontCascadeCache> m_fontCascadeCache;
 
 #ifndef NDEBUG
     bool m_isMainThread;

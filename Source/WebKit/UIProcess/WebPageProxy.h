@@ -250,6 +250,7 @@ enum class DragSourceAction : uint8_t;
 enum class EventMakesGamepadsVisible : bool;
 enum class FocusDirection : uint8_t;
 enum class FrameLoadType : uint8_t;
+enum class HasActiveGeolocationRequests : bool;
 enum class HasInsecureContent : bool;
 enum class HighlightRequestOriginatedInApp : bool;
 enum class HighlightVisibility : bool;
@@ -615,6 +616,7 @@ class VisitedLinkStore;
 class WebAuthenticatorCoordinatorProxy;
 class WebAutomationSession;
 class WebBackForwardCache;
+class WebBackForwardCacheEntry;
 #if ENABLE(BACK_FORWARD_LIST_SWIFT)
 class WebBackForwardListWrapper;
 #else
@@ -761,6 +763,7 @@ enum class EnhancedSecurity : uint8_t;
 enum class FindDecorationStyle : uint8_t;
 enum class FindOptions : uint16_t;
 enum class ForceSoftwareCapturingViewportSnapshot : bool;
+enum class GeolocationUsageState : uint8_t { None, Active, Recent };
 enum class GestureRecognizerState : uint8_t;
 enum class GestureType : uint8_t;
 enum class HitTestAtPointError : uint8_t;
@@ -2308,7 +2311,9 @@ public:
     void didRecognizeLongPress();
 
     void inspectorNodeSearchMovedToPosition(const WebCore::FloatPoint&);
+    void inspectorNodeSearchMovedToPositionInFrame(std::optional<WebCore::FrameIdentifier>, const WebCore::FloatPoint&);
     void inspectorNodeSearchEndedAtPosition(const WebCore::FloatPoint&);
+    void inspectorNodeSearchEndedAtPositionInFrame(std::optional<WebCore::FrameIdentifier>, const WebCore::FloatPoint&);
 
     void blurFocusedElement(std::optional<WebCore::FrameIdentifier>);
     void setIsShowingInputViewForFocusedElement(std::optional<WebCore::FrameIdentifier>, bool);
@@ -2902,6 +2907,10 @@ public:
     void setInitialPDFDisplayMode(PDFPluginDisplayMode);
 #endif
 
+    GeolocationUsageState geolocationUsageState() const { return m_geolocationUsageState; }
+    Seconds geolocationUsageRecentInterval() const { return m_geolocationUsageRecentInterval; }
+    void setGeolocationUsageRecentInterval(Seconds interval) { m_geolocationUsageRecentInterval = interval; }
+
     Seconds mediaCaptureReportingDelay() const { return m_mediaCaptureReportingDelay; }
     void setMediaCaptureReportingDelay(Seconds captureReportingDelay) { m_mediaCaptureReportingDelay = captureReportingDelay; }
     size_t suspendMediaPlaybackCounter() { return m_suspendMediaPlaybackCounter; }
@@ -3230,6 +3239,7 @@ public:
 #endif
 
     API::WebsitePolicies* mainFrameWebsitePolicies() const LIFETIME_BOUND { return m_mainFrameWebsitePolicies.get(); }
+    static WebsitePoliciesData remotePageWebsitePoliciesForBackForwardCacheRestore(API::Navigation&);
 
 #if PLATFORM(COCOA)
     void sendScrollUpdateForNode(std::optional<WebCore::FrameIdentifier>, WebCore::ScrollUpdate, bool isLastUpdate);
@@ -3651,6 +3661,12 @@ private:
 
     void requestGeolocationPermissionForFrame(IPC::Connection&, GeolocationIdentifier, FrameInfoData&&, WebCore::AccuracyMode requestedAccuracyMode);
     void revokeGeolocationAuthorizationToken(const String& authorizationToken);
+    void setHasActiveGeolocationRequests(IPC::Connection&, WebCore::HasActiveGeolocationRequests);
+    void updateGeolocationUsageState();
+    void setGeolocationUsageState(GeolocationUsageState);
+    void geolocationUsageRecentTimerFired();
+    void removeActiveGeolocationRequestsForProcess(WebProcessProxy&);
+    void resetGeolocationUsageState();
 
 #if PLATFORM(GTK) || PLATFORM(WPE)
     void sendMessageToWebView(UserMessage&&);
@@ -3663,6 +3679,9 @@ private:
 #endif
 
     bool shouldClosePreviousPage(const ProvisionalPageProxy&);
+    void saveMainFrameWebsitePoliciesToBackForwardCacheEntry(WebBackForwardCacheEntry&) const;
+    void updateMainFrameWebsitePoliciesForCommit(API::Navigation*, API::WebsitePolicies* fallbackPolicies, WebCore::RestoredFromBackForwardCache);
+    void sendMainFrameWebsitePoliciesToRemotePages();
 
     enum class MuteCaptureInOtherPages : bool { No, Yes };
     void applyMutedState(WebCore::MediaProducerMutedStateFlags, MuteCaptureInOtherPages, CompletionHandler<void()>&&);
@@ -4711,6 +4730,11 @@ private:
     // To make sure capture indicators are visible long enough, m_reportedMediaCaptureState is the same as m_mediaState except that we might delay a bit transition from capturing to not-capturing.
     static constexpr Seconds DefaultMediaCaptureReportingDelay { 3_s };
     Seconds m_mediaCaptureReportingDelay { DefaultMediaCaptureReportingDelay };
+
+    // How long geolocationUsageState() stays Recent after the page stops using geolocation.
+    static constexpr Seconds DefaultGeolocationUsageRecentInterval { 1_min };
+    Seconds m_geolocationUsageRecentInterval { DefaultGeolocationUsageRecentInterval };
+    GeolocationUsageState m_geolocationUsageState { GeolocationUsageState::None };
 
     WebCore::IntDegrees m_orientationForMediaCapture { 0 };
 

@@ -946,6 +946,16 @@ static RetainPtr<NSArray<NSDictionary<NSString *, NSString *> *>> devicesForTest
     _page->setMediaCaptureReportingDelay(Seconds(captureReportingDelay));
 }
 
+- (double)_geolocationUsageRecentIntervalForTesting
+{
+    return _page->geolocationUsageRecentInterval().value();
+}
+
+- (void)_setGeolocationUsageRecentIntervalForTesting:(double)interval
+{
+    _page->setGeolocationUsageRecentInterval(Seconds(interval));
+}
+
 - (BOOL)_wirelessVideoPlaybackDisabled
 {
 #if ENABLE(VIDEO_PRESENTATION_MODE)
@@ -965,6 +975,28 @@ static RetainPtr<NSArray<NSDictionary<NSString *, NSString *> *>> devicesForTest
     }
 #endif
     return std::numeric_limits<double>::quiet_NaN();
+}
+
+- (double)_playbackControlsManagerDuration
+{
+#if ENABLE(VIDEO_PRESENTATION_MODE)
+    if (RefPtr playbackSessionManager = _page->playbackSessionManager()) {
+        if (RefPtr model = playbackSessionManager->controlsManagerModel())
+            return static_cast<WebCore::PlaybackSessionModel&>(*model).duration();
+    }
+#endif
+    return 0;
+}
+
+- (double)_playbackControlsManagerVolume
+{
+#if ENABLE(VIDEO_PRESENTATION_MODE)
+    if (RefPtr playbackSessionManager = _page->playbackSessionManager()) {
+        if (RefPtr model = playbackSessionManager->controlsManagerModel())
+            return static_cast<WebCore::PlaybackSessionModel&>(*model).volume();
+    }
+#endif
+    return 0;
 }
 
 - (NSUInteger)_textExtractionTextRecognitionCountForTesting

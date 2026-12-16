@@ -85,7 +85,7 @@ Callee::Callee(Wasm::CompilationMode compilationMode)
 {
 }
 
-Callee::Callee(Wasm::CompilationMode compilationMode, FunctionSpaceIndex index, std::pair<const Name*, RefPtr<NameSection>>&& name)
+Callee::Callee(Wasm::CompilationMode compilationMode, FunctionSpaceIndex index, std::pair<const String*, RefPtr<NameSection>>&& name)
     : NativeCallee(NativeCallee::Category::Wasm, ImplementationVisibility::Public)
     , m_compilationMode(compilationMode)
     , m_index(index)
@@ -267,7 +267,7 @@ JITCallee::JITCallee(Wasm::CompilationMode compilationMode)
 {
 }
 
-JITCallee::JITCallee(Wasm::CompilationMode compilationMode, FunctionSpaceIndex index, std::pair<const Name*, RefPtr<NameSection>>&& name)
+JITCallee::JITCallee(Wasm::CompilationMode compilationMode, FunctionSpaceIndex index, std::pair<const String*, RefPtr<NameSection>>&& name)
     : Callee(compilationMode, index, WTF::move(name))
 {
 }
@@ -323,7 +323,7 @@ RestoreFrameCallee& RestoreFrameCallee::singleton()
     return callee.get().get();
 }
 
-IPIntCallee::IPIntCallee(FunctionCodeIndex functionIndex, FunctionSpaceIndex index, const RTT& signatureRTT, std::pair<const Name*, RefPtr<NameSection>>&& name, std::span<const uint8_t> bytecode)
+IPIntCallee::IPIntCallee(FunctionCodeIndex functionIndex, FunctionSpaceIndex index, const RTT& signatureRTT, std::pair<const String*, RefPtr<NameSection>>&& name, std::span<const uint8_t> bytecode)
     : Callee(Wasm::CompilationMode::IPIntMode, index, WTF::move(name))
     , m_functionIndex(functionIndex)
     , m_bytecodeStart(bytecode.data())
@@ -525,12 +525,23 @@ IndexOrName OptimizingJITCallee::getOrigin(unsigned csi, unsigned depth, bool& i
 std::optional<CallSiteIndex> OptimizingJITCallee::tryGetCallSiteIndex(const void* pc) const
 {
     constexpr bool verbose = false;
-    if (m_callSiteIndexMap) {
-        dataLogLnIf(verbose, "Querying ", RawPointer(pc));
-        if (std::optional<CodeOrigin> codeOrigin = m_callSiteIndexMap->findPC(removeCodePtrTag<void*>(pc))) {
-            dataLogLnIf(verbose, "Found ", *codeOrigin);
-            return CallSiteIndex { codeOrigin->bytecodeIndex().offset() };
-        }
+    if (!m_callSiteIndexMap)
+        return std::nullopt;
+
+    void* untaggedPC = removeCodePtrTag<void*>(pc);
+    // A callee's code is far smaller than 4 GB, so the low 32 bits tell its return addresses apart.
+    uint32_t pcBits = static_cast<uint32_t>(std::bit_cast<uintptr_t>(untaggedPC));
+    auto& slot = m_callSiteIndexCache[(pcBits >> 2) % callSiteIndexCacheSize];
+    uint64_t entry = slot.load(std::memory_order_relaxed);
+    if (entry && static_cast<uint32_t>(entry >> 32) == pcBits)
+        return CallSiteIndex::fromBits(static_cast<uint32_t>(entry));
+
+    dataLogLnIf(verbose, "Querying ", RawPointer(pc));
+    if (std::optional<CodeOrigin> codeOrigin = m_callSiteIndexMap->findPC(untaggedPC)) {
+        dataLogLnIf(verbose, "Found ", *codeOrigin);
+        CallSiteIndex callSiteIndex { codeOrigin->bytecodeIndex().offset() };
+        slot.store((static_cast<uint64_t>(pcBits) << 32) | callSiteIndex.bits(), std::memory_order_relaxed);
+        return callSiteIndex;
     }
     return std::nullopt;
 }
@@ -642,7 +653,7 @@ unsigned OptimizingJITCallee::computeCodeHashImpl() const
     return m_profiledCallee->computeCodeHashImpl();
 }
 
-BBQCallee::BBQCallee(FunctionSpaceIndex index, std::pair<const Name*, RefPtr<NameSection>>&& name, Ref<IPIntCallee>&& profiledCallee)
+BBQCallee::BBQCallee(FunctionSpaceIndex index, std::pair<const String*, RefPtr<NameSection>>&& name, Ref<IPIntCallee>&& profiledCallee)
     : OptimizingJITCallee(Wasm::CompilationMode::BBQMode, index, WTF::move(name), WTF::move(profiledCallee))
     , m_tierUpCounter(this->profiledCallee().bytecodeSize())
 {
@@ -657,7 +668,7 @@ BBQCallee::~BBQCallee()
 
 #endif
 
-WasmBuiltinCallee::WasmBuiltinCallee(const WebAssemblyBuiltin* builtin, std::pair<const Name*, RefPtr<NameSection>>&& name)
+WasmBuiltinCallee::WasmBuiltinCallee(const WebAssemblyBuiltin* builtin, std::pair<const String*, RefPtr<NameSection>>&& name)
     : Callee(Wasm::CompilationMode::WasmBuiltinMode, Wasm::FunctionSpaceIndex(0xDEAD), WTF::move(name))
     , m_builtin(builtin, { })
 {

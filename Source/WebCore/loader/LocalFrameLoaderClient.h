@@ -36,6 +36,7 @@
 #include <WebCore/LinkIcon.h>
 #include <WebCore/LoaderMalloc.h>
 #include <WebCore/RegistrableDomain.h>
+#include <WebCore/ResourceLoadNotifier.h>
 #include <WebCore/ResourceLoaderIdentifier.h>
 #include <wtf/Forward.h>
 #include <wtf/Platform.h>
@@ -150,7 +151,7 @@ public:
 
     virtual void assignIdentifierToInitialRequest(ResourceLoaderIdentifier, DocumentLoader*, const ResourceRequest&) = 0;
 
-    virtual void dispatchWillSendRequest(DocumentLoader*, ResourceLoaderIdentifier, ResourceRequest&, const ResourceResponse& redirectResponse) = 0;
+    virtual void dispatchWillSendRequest(DocumentLoader*, ResourceLoaderIdentifier, ResourceRequest&, const ResourceResponse& redirectResponse, const std::optional<NetworkRequestDetails>&) = 0;
     virtual bool shouldUseCredentialStorage(DocumentLoader*, ResourceLoaderIdentifier) = 0;
     virtual void dispatchDidReceiveAuthenticationChallenge(DocumentLoader*, ResourceLoaderIdentifier, const AuthenticationChallenge&) = 0;
 #if USE(PROTECTION_SPACE_AUTH_CALLBACK)
@@ -235,7 +236,6 @@ public:
     virtual bool supportsAsyncShouldGoToHistoryItem() const = 0;
     virtual void shouldGoToHistoryItemAsync(HistoryItem&, CompletionHandler<void(ShouldGoToHistoryItem)>&&) const = 0;
     virtual void dispatchGoToBackForwardItemAtIndex(int steps) = 0;
-    virtual void dispatchEnqueueHistoryTraversalDelta(int delta) = 0;
     virtual void dispatchEnqueueHistoryTraversalToItem(BackForwardFrameItemIdentifier, CompletionHandler<void(bool)>&&) = 0;
 
     virtual bool shouldFallBack(const ResourceError&) const = 0;
@@ -393,6 +393,7 @@ public:
 
 #if ENABLE(CONTENT_EXTENSIONS)
     virtual void didExceedNetworkUsageThreshold();
+    virtual void addNetworkUsageToParentFrameResourceMonitor(size_t);
 #endif
 
     virtual void applyMonitorUnloadToOwnerFrame(IFrameUnloadReason);

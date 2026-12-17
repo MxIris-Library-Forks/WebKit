@@ -385,6 +385,7 @@ public:
 
     NODELETE RefPtr<Attr> attrIfExists(const QualifiedName&);
     Ref<Attr> ensureAttr(const QualifiedName&);
+    void willMoveToAnotherRealm();
 
     NODELETE const Vector<Ref<Attr>>& attrNodeList();
 
@@ -777,7 +778,6 @@ public:
     inline bool hasName() const;
     inline const SpaceSplitString& classNames() const;
     inline bool hasClassName(const AtomString& className) const;
-    inline bool hasClassNamePrefix(StringView prefix) const;
 
     NODELETE ScrollPosition savedLayerScrollPosition() const;
     void setSavedLayerScrollPosition(const ScrollPosition&);
@@ -805,7 +805,6 @@ public:
 
     virtual void willRecalcStyle(OptionSet<Style::Change>);
     virtual void didRecalcStyle(OptionSet<Style::Change>);
-    virtual void willResetComputedStyle();
     virtual void willAttachRenderers();
     virtual void didAttachRenderers();
     virtual void willDetachRenderers();

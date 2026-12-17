@@ -332,6 +332,7 @@
 #include <WebCore/Report.h>
 #include <WebCore/ReportingScope.h>
 #include <WebCore/ResourceLoadStatistics.h>
+#include <WebCore/ResourceMonitor.h>
 #include <WebCore/ResourceRequest.h>
 #include <WebCore/ResourceResponse.h>
 #include <WebCore/ResourceTiming.h>
@@ -1450,11 +1451,11 @@ void WebPage::frameTreeSyncDataChangedInAnotherProcess(FrameIdentifier frameID, 
     coreFrame->updateFrameTreeSyncData(data);
 
     // Frame geometry arrives through frameGeometryChangedInAnotherProcess instead.
-    // FIXME: consider moving FrameRect to FrameGeometryUpdate.
-    if (data.value.index() != std::to_underlying(FrameTreeSyncDataType::FrameRect))
+    // FIXME: consider moving FrameRectAndZoom to FrameGeometryUpdate.
+    if (data.value.index() != std::to_underlying(FrameTreeSyncDataType::FrameRectAndZoom))
         return;
 
-    frame->updateFrameRectFromRemote(coreFrame->frameTreeSyncData().frameRect);
+    frame->updateFrameRectFromRemote(coreFrame->frameTreeSyncData().frameRectAndZoom.rect);
 #if ENABLE(PDF_HUD)
     updatePDFHUDLocationsAfterRemoteFrameGeometryChange();
 #endif
@@ -1758,18 +1759,28 @@ void WebPage::updateLastHandledUserGestureTimestamp(const Vector<FrameIdentifier
     }
 }
 
-void WebPage::consumeUserActivations(const Vector<FrameIdentifier>& frameIDs)
+void WebPage::consumeUserActivations()
 {
-    for (auto frameID : borrow(frameIDs)) {
-        RefPtr webFrame = WebProcess::singleton().webFrame(frameID);
-        if (!webFrame || webFrame->page() != this)
-            continue;
-        RefPtr localFrame = webFrame->coreLocalFrame();
-        if (!localFrame)
-            continue;
-        if (RefPtr window = localFrame->window())
+    RefPtr page = corePage();
+    if (!page)
+        return;
+
+    page->forEachLocalFrame([](LocalFrame& frame) {
+        if (RefPtr window = frame.window())
             window->consumeLastActivationIfNecessary();
-    }
+    });
+}
+
+void WebPage::consumeHistoryActionUserActivations()
+{
+    RefPtr page = corePage();
+    if (!page)
+        return;
+
+    page->forEachLocalFrame([](LocalFrame& frame) {
+        if (RefPtr window = frame.window())
+            window->consumeHistoryActionActivation();
+    });
 }
 
 void WebPage::revokeForcedUserActivation(UserGestureTokenIdentifier forcedActivationToken)
@@ -2821,6 +2832,23 @@ void WebPage::applyMonitorUnloadToIFrameElement(FrameIdentifier frameID, WebCore
         return;
     }
 }
+
+#if ENABLE(CONTENT_EXTENSIONS)
+void WebPage::addNetworkUsageToResourceMonitor(FrameIdentifier frameID, uint64_t bytes)
+{
+    RefPtr frame = WebProcess::singleton().webFrame(frameID);
+    if (!frame || frame->page() != this)
+        return;
+
+    RefPtr localFrame = frame->coreLocalFrame();
+    RefPtr document = localFrame ? localFrame->document() : nullptr;
+    if (!document)
+        return;
+
+    if (RefPtr resourceMonitor = document->resourceMonitorIfExists())
+        resourceMonitor->addNetworkUsage(bytes);
+}
+#endif
 
 #if !PLATFORM(COCOA)
 void WebPage::platformDidReceiveLoadParameters(const LoadParameters& loadParameters)
@@ -5126,6 +5154,12 @@ void WebPage::sendMessageToTargetBackend(const String& message)
     ensureInspectorTarget()->sendMessageToTargetBackend(message);
 }
 
+void WebPage::setInspectorShowRulers(bool showRulers)
+{
+    if (RefPtr page = corePage())
+        protect(page->inspectorController())->setShowRulers(showRulers);
+}
+
 void WebPage::insertNewlineInQuotedContent()
 {
     RefPtr frame = corePage()->focusController().focusedOrMainFrame();
@@ -5472,6 +5506,7 @@ void WebPage::resume(CompletionHandler<void(bool)>&& completionHandler)
         return completionHandler(false);
 
     cachedPage->restore(*page);
+    page->completeFramesRestoredWithoutCommit();
     unfreezeLayerTree(LayerTreeFreezeReason::PageSuspended);
     completionHandler(true);
 }
@@ -9967,6 +10002,7 @@ void WebPage::restoreWithFrameItem(BackForwardFrameItemIdentifier identifier, st
     detachResidualSubframesForBackForwardCacheRestore(*page);
 
     cachedPage->restore(*page);
+    page->completeFramesRestoredWithoutCommit();
     completionHandler(true);
 }
 

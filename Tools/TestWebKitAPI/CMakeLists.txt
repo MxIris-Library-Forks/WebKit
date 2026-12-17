@@ -226,6 +226,7 @@ if (ENABLE_JAVASCRIPTCORE)
         Runner/TestsController.cpp
 
         Tests/JavaScriptCore/StaticIdentifiers.cpp
+        Tests/JavaScriptCore/BytecodeIndex.cpp
         Tests/JavaScriptCore/DisallowVMEntry.cpp
         Tests/JavaScriptCore/InspectorConsoleMessage.cpp
         Tests/JavaScriptCore/MarkedVector.cpp
@@ -730,6 +731,9 @@ if (ENABLE_WEBKIT)
                 ${WEBKIT_DIR}/Platform/Logging.cpp
                 ${WEBKIT_DIR}/Shared/WebFoundTextRange.cpp
                 ${WebKit_DERIVED_SOURCES_DIR}/MessageNames.cpp
+                ${WebKit_DERIVED_SOURCES_DIR}/MessageNamesGPU.cpp
+                ${WebKit_DERIVED_SOURCES_DIR}/MessageNamesLookup.cpp
+                ${WebKit_DERIVED_SOURCES_DIR}/MessageNamesNetworking.cpp
                 ${WebKit_DERIVED_SOURCES_DIR}/WebKitPlatformGeneratedSerializers.cpp
             )
 

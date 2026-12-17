@@ -2089,6 +2089,17 @@ void AXObjectCache::handleChildrenChanged(AccessibilityObject& object)
     if (object.isAccessibilityList())
         object.updateRole();
 
+#if PLATFORM(IOS_FAMILY)
+    if (m_focusedObjectIDForNameChanges) {
+        for (RefPtr ancestor = &object; ancestor; ancestor = ancestor->parentObject()) {
+            if (ancestor->objectID() == *m_focusedObjectIDForNameChanges) {
+                postNotification(ancestor.get(), nullptr, AXNotification::TextChanged);
+                break;
+            }
+        }
+    }
+#endif
+
 #if PLATFORM(COCOA)
     if (m_formActivityMonitor)
         m_formActivityMonitor->onChangedContent(object);
@@ -4958,6 +4969,7 @@ void AXObjectCache::handleAttributeChange(Element* element, const QualifiedName&
         if (is<HTMLTableElement>(*element))
             relationsNeedUpdate(true);
         handleTextChanged(axObject.get());
+        postNotification(axObject.get(), AXNotification::LabelChanged);
     } else if (attrName == aria_checkedAttr)
         checkedStateChanged(*element);
     else if (attrName == aria_colcountAttr) {

@@ -392,6 +392,7 @@
 #endif
 
 #if ENABLE(WEB_RTC)
+#include "RTCDtlsTransport.h"
 #include "RTCPeerConnection.h"
 #endif
 
@@ -2281,6 +2282,11 @@ bool Internals::hasPeerConnectionEnabledServiceClass(const RTCPeerConnection& co
 {
     return protect(connection.backend())->shouldEnableServiceClass();
 }
+
+String Internals::dtlsKeyExchangeGroup(const RTCDtlsTransport& transport)
+{
+    return transport.keyExchangeGroupForTesting();
+}
 #endif // ENABLE(WEB_RTC)
 
 #if ENABLE(MEDIA_STREAM)
@@ -2435,6 +2441,15 @@ ExceptionOr<unsigned> Internals::inspectorPaintRectCount()
         return Exception { ExceptionCode::InvalidAccessError };
 
     return protect(document->page()->inspectorController())->paintRectCount();
+}
+
+ExceptionOr<bool> Internals::inspectorDrawsRulerBars()
+{
+    RefPtr document = contextDocument();
+    if (!document || !document->page())
+        return Exception { ExceptionCode::InvalidAccessError };
+
+    return protect(document->page()->inspectorController())->drawsRulerBars();
 }
 
 ExceptionOr<void> Internals::paintInspectorOverlay()
@@ -5193,11 +5208,11 @@ ExceptionOr<String> Internals::getCurrentCursorInfo()
     if (cursor.image()) {
         FloatSize size = cursor.image()->size();
         result.append(" image="_s, size.width(), 'x', size.height());
-    }
 #if ENABLE(MOUSE_CURSOR_SCALE)
-    if (cursor.imageScaleFactor() != 1)
-        result.append(" scale="_s, cursor.imageScaleFactor());
+        if (cursor.size() != size)
+            result.append(" size="_s, cursor.size().width(), 'x', cursor.size().height());
 #endif
+    }
     return String { result.toString() };
 #else
     return "FAIL: Cursor details not available on this platform."_str;
@@ -7231,8 +7246,8 @@ bool Internals::hasHistoryActionActivation()
 
 bool Internals::consumeHistoryActionUserActivation()
 {
-    if (auto* document = contextDocument()) {
-        if (auto* window = document->window())
+    if (RefPtr document = contextDocument()) {
+        if (RefPtr window = document->window())
             return window->consumeHistoryActionUserActivation();
     }
     return false;

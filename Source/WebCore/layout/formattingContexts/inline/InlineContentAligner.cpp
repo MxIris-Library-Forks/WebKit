@@ -26,9 +26,12 @@
 #include "config.h"
 #include "InlineContentAligner.h"
 
+#include "FormattingContextBoxIterator.h"
 #include "InlineFormattingContext.h"
 #include "InlineLine.h"
 #include "LayoutBoxInlines.h"
+#include "LayoutState.h"
+#include "PlacedFloats.h"
 #include "TextUtil.h"
 
 namespace WebCore::Layout {
@@ -341,6 +344,48 @@ void InlineContentAligner::adjustAnnotationContentWithAlignmentOffset(std::span<
 {
     for (auto& displayBox : displayBoxes)
         shiftDisplayBox(displayBox, alignmentOffset, inlineFormattingContext);
+}
+
+std::optional<LayoutUnit> InlineContentAligner::alignContentOffset(const ElementBox& rootBox, LayoutUnit contentBoxLogicalHeight, LayoutUnit contentLogicalHeight)
+{
+    // https://drafts.csswg.org/css-align-3/#distribution-block
+    CheckedRef rootStyle = rootBox.style();
+    auto alignment = rootStyle->alignContent().resolve();
+    // "normal otherwise behaves as start."
+    if (alignment.isNormal() || alignment.isStartward())
+        return { };
+
+    auto offset = contentBoxLogicalHeight - contentLogicalHeight;
+    if (offset <= 0) {
+        // "If no <overflow-position> is specified, and the block container is not a block-axis scroll container, then alignment is safe."
+        auto isScrollContainer = rootStyle->overflowY() == Overflow::Scroll || rootStyle->overflowY() == Overflow::Hidden || rootStyle->overflowY() == Overflow::Auto;
+        auto isSafe = (alignment.overflow() == OverflowAlignment::Default && !isScrollContainer) || alignment.overflow() == OverflowAlignment::Safe || alignment.position() == ContentPosition::Normal;
+        // "If the size of the alignment subject overflows the alignment container, the alignment subject is instead aligned as if the alignment mode were flow-start."
+        if (isSafe)
+            return LayoutUnit { };
+    }
+    if (alignment.isCentered())
+        offset = offset / 2;
+    return offset;
+}
+
+void InlineContentAligner::moveContentInBlockDirection(const ElementBox& rootBox, LayoutUnit offset, InlineDisplay::Content& displayContent, PlacedFloats& placedFloats, LayoutState& layoutState)
+{
+    for (size_t lineIndex = 0; lineIndex < displayContent.lines.size(); ++lineIndex)
+        displayContent.moveLineInBlockDirection(lineIndex, offset);
+    auto isHorizontalWritingMode = rootBox.writingMode().isHorizontal();
+    for (auto& displayBox : displayContent.boxes) {
+        if (isHorizontalWritingMode)
+            displayBox.moveVertically(offset);
+        else
+            displayBox.moveHorizontally(offset);
+    }
+    for (size_t index = 0; index < placedFloats.list().size(); ++index)
+        placedFloats.moveOnBlockAxis(index, offset);
+    for (CheckedRef layoutBox : formattingContextBoxes(rootBox)) {
+        if (layoutBox->isOutOfFlowPositioned() || layoutBox->isInlineBox() || layoutBox->isAtomicInlineBox() || layoutBox->isLineBreakBox() || layoutBox->isFloatingPositioned())
+            layoutState.ensureGeometryForBox(layoutBox).moveVertically(offset);
+    }
 }
 
 }

@@ -42,6 +42,7 @@
 #include "LocalFrameViewInlines.h"
 #include "Page.h"
 #include "PaintInfo.h"
+#include "PaintSelectionFillTracker.h"
 #include "RenderBoxInlines.h"
 #include "RenderBoxModelObjectInlines.h"
 #include "RenderElementInlines.h"
@@ -143,6 +144,8 @@ void BoxDecorationPainter::paintBoxDecorations()
             borderPainter.paintBorder(paintRect, m_renderer->usedStyle(), bleedAvoidance);
 
         backgroundPainter.paintBackground(paintRect, bleedAvoidance);
+        if (m_renderer->hasBackground())
+            didPaintOverSelection(m_paintInfo, paintRect);
 
         if (style->hasUsedAppearance()) {
             if (RefPtr control = m_renderer->controlPartForDecorations())
@@ -259,7 +262,7 @@ void BoxDecorationPainter::paintTableCellDecorations(const RenderTableCell& cell
     // For collapsed borders, we expand from inner edge to outer edge for inset shadow painting.
     LayoutRect insetShadowRect = paintRect;
     if (table->collapseBorders())
-        insetShadowRect.expand(RectEdges<LayoutUnit> { cell.borderTop(), cell.borderRight(), cell.borderBottom(), cell.borderLeft() });
+        insetShadowRect.expand(m_box.borderWidths());
 
     backgroundPainter.paintBoxShadow(insetShadowRect, cell.usedStyle(), Style::ShadowStyle::Inset);
 

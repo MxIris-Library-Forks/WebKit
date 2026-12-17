@@ -688,6 +688,7 @@ enum LayerType {
     DOMRectList inspectorFrameHighlightRects();
     DOMRectList inspectorLocalRootHighlightRects();
     unsigned long inspectorPaintRectCount();
+    boolean inspectorDrawsRulerBars();
     undefined paintInspectorOverlay();
 
     unsigned long markerCountForNode(Node node, DOMString markerType);
@@ -1262,6 +1263,7 @@ enum LayerType {
     [Conditional=WEB_RTC] undefined clearWebRTCCodecsConnection();
     [Conditional=WEB_RTC] undefined setEnableWebRTCEncryption(boolean enabled);
     [Conditional=WEB_RTC] boolean hasPeerConnectionEnabledServiceClass(RTCPeerConnection connection);
+    [Conditional=WEB_RTC] DOMString dtlsKeyExchangeGroup(RTCDtlsTransport transport);
 
     [Conditional=VIDEO] undefined simulateSystemSleep();
     [Conditional=VIDEO] undefined simulateSystemWake();

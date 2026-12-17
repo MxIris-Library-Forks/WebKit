@@ -42,6 +42,7 @@
 #include <wtf/HashMap.h>
 #include <wtf/Observer.h>
 #include <wtf/RetainPtr.h>
+#include <wtf/RunLoop.h>
 #include <wtf/TypeCasts.h>
 #include <wtf/URL.h>
 #include <wtf/UniqueRef.h>
@@ -99,7 +100,7 @@ private:
         bool isPlaying() const { return pauseState == PauseState::Playing; }
 
 #if ENABLE(SPATIAL_PORTAL)
-        WebCore::TransformationMatrix anchorPlacementTransform(const HostedModel& anchor);
+        WebCore::TransformationMatrix anchorPlacementTransform(const HostedModel& anchor) const;
 #endif
 
         RetainPtr<WKBridgeModelLoader> loader;
@@ -122,7 +123,6 @@ private:
         std::optional<WebCore::TransformationMatrix> childTransform;
         std::optional<WebCore::NodeIdentifier> anchorNode;
         String anchorPlacementName;
-        std::optional<WebCore::TransformationMatrix> anchorCorrection;
 #endif
 #if HAVE(SUPPORT_HDR_DISPLAY) && ENABLE(PIXEL_FORMAT_RGBA16F)
         RefPtr<WebCore::Model> cachedModelSource;
@@ -235,6 +235,8 @@ private:
 
     void setPortalTransform(const WebCore::UsedPortalTransform&) final;
     void setPortalAction(WebCore::PortalActionKind) final;
+    std::optional<WebCore::FloatPoint> portalOrbitRotation() const final;
+    void setPortalOrbitRotation(WebCore::FloatPoint) final;
     void configurePortalSelectionLayers(WebCore::GraphicsLayer* selectionLayer, WebCore::GraphicsLayer* selectionMaskLayer) final;
     void setSelectedPortalPromotedChild(std::optional<WebCore::NodeIdentifier>) final;
     void ensureSelectionOcclusionMaskBuffers();
@@ -266,6 +268,8 @@ private:
     void dynamicRangeLimitDidChange();
 #endif
 
+    void unloadModelTimerFired();
+
     WeakPtr<WebCore::ModelPlayerClient> m_client;
 
     WebCore::ModelPlayerIdentifier m_id;
@@ -277,7 +281,10 @@ private:
     WeakPtr<WebCore::GraphicsLayer> m_graphicsLayer;
     uint32_t m_renderTextureIndex { 0 };
     uint32_t m_displayTextureIndex { 0 };
+    uint64_t m_displayBufferGeneration { 0 };
     bool m_hasRenderedFrame { false };
+    bool m_isResizingRenderBuffers { false };
+    std::optional<WebCore::LayoutSize> m_pendingResizeLayoutSize;
     WebCore::StageModeOperation m_stageMode { WebCore::StageModeOperation::None };
     WebCore::IntSize m_currentPixelSize;
     std::optional<WebCore::LayoutPoint> m_initialPoint;
@@ -310,6 +317,7 @@ private:
 
     UpdateLoopState m_updateLoopState { UpdateLoopState::Idle };
     bool m_needsEntityTransformNotification { false };
+    RunLoop::Timer m_unloadModelTimer;
 
 #if HAVE(SUPPORT_HDR_DISPLAY) && ENABLE(PIXEL_FORMAT_RGBA16F)
     using ScreenPropertiesChangedObserver = Observer<void(WebCore::PlatformDisplayID)>;

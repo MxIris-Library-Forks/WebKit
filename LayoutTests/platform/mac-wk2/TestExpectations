@@ -126,6 +126,7 @@ compositing/repaint/sticky-repaint-on-scroll.html [ Pass ]
 
 # Cocoa-only tests
 http/tests/iframe-monitor/ [ Pass ]
+http/tests/site-isolation/iframe-monitor/ [ Pass ]
 
 http/tests/ipc/write-web-archive-frame-ancestry-check.html [ Pass ]
 
@@ -2779,6 +2780,9 @@ webkit.org/b/335185 http/tests/site-isolation/inspector/network/cross-origin-ifr
 [ Debug ] fast/history/page-cache-suspended-audiocontext.html [ Pass Crash ]
 [ Debug ] fast/history/multiple-classes-visited.html [ Pass Crash ]
 
+# New WebKitGTK test that timeouts on mac-wk2, but might be considered WebKitGTK specific (webkit.org/b/332430)
+webkit.org/b/332430 media/video-buffering-policy-data-flow-suspension.html [ Skip ]
+
 # Site Isolation enabled by default (webkit.org/b/335051)
 webkit.org/b/335546 imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-popup-navigated-by-non-opener.window.html?cross-site&1-4 [ Skip ]
 webkit.org/b/335546 imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-popup-navigated-by-non-opener.window.html?cross-site&5-last [ Skip ]
@@ -2804,7 +2808,6 @@ webkit.org/b/327495 webkit.org/b/332480 http/tests/websocket/tests/hybi/inspecto
 webkit.org/b/308894 inspector/network/interceptContinue.html [ Failure ]
 webkit.org/b/308894 inspector/network/intercept-aborted-request.html [ Timeout ]
 webkit.org/b/334577 http/tests/inspector/network/clear-non-buffered-resource-data-on-navigate.html [ Failure ]
-webkit.org/b/334580 http/tests/inspector/network/fetch-response-body-304.html [ Failure Timeout ]
 webkit.org/b/312828 http/tests/inspector/network/resource-mime-type.html [ Failure Timeout ]
 webkit.org/b/330867 http/tests/inspector/network/set-extra-http-headers.html [ Failure ]
 webkit.org/b/320122 inspector/network/clear-resource-data-on-navigate.html [ Timeout ]
@@ -2815,7 +2818,12 @@ webkit.org/b/335732 [ Debug ] webaudio/audioworklet-exception-handling.html [ Pa
 webkit.org/b/335732 [ Debug ] webaudio/audioworklet-addmodule-document-stop-crash.html [ Pass Crash ]
 webkit.org/b/335732 [ Debug ] webaudio/crashtest/audioworklet-register-processor-after-gc-crash.html [ Pass Crash Timeout ]
 webkit.org/b/335732 [ Debug ] imported/w3c/web-platform-tests/webaudio/the-audio-api/the-audioworklet-interface/audioworkletprocessor-unconnected-outputs.https.window.html [ Pass Crash Failure ]
-webkit.org/b/336268 [ Debug ] webrtc/canvas-to-peer-connection-vp8.html [ Pass Failure ]
 webkit.org/b/336279 [ Debug ] inspector/formatting/source-map-html-5.html [ Timeout ]
 webkit.org/b/336282 [ Debug ] webaudio/audioparam-collected-while-rendering-crash.html [ Timeout ]
 webkit.org/b/336283 [ Debug ] http/wpt/mediarecorder/MediaRecorder-matroska-AV-audio-video-dataavailable.html [ Pass Crash ]
+
+# webkit.org/b/336470 REGRESSION(330146@main?): [ macOS  x86_64 ] 4 tests in imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs are flaky failures
+[ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hev1.1.6.L186.B0,mp4a.40.2 [ Pass Failure ]
+[ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hev1.1.6.L186.B0,opus [ Pass Failure ]
+[ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hvc1.1.6.L186.B0,mp4a.40.2 [ Pass Failure ]
+[ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hvc1.1.6.L186.B0,opus [ Pass Failure ]

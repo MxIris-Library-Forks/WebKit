@@ -89,6 +89,7 @@ class Region;
 namespace Paint {
 class ClipPathScope;
 class ReplicaPainter;
+class SelectionFillTracker;
 }
 class RegionContext;
 class RenderFragmentedFlow;
@@ -680,6 +681,8 @@ public:
     RenderLayer* clippingRootForPainting() const;
 
     NODELETE RenderLayer* enclosingOverflowClipLayer(IncludeSelfOrNot) const;
+    // Like enclosingOverflowClipLayer(), but skips single-axis scroll containers that don't scroll in the given axis.
+    NODELETE RenderLayer* enclosingScrollContainerLayer(IncludeSelfOrNot, BoxAxis) const;
 
     // Enclosing compositing layer; if includeSelf is true, may return this.
     NODELETE RenderLayer* enclosingCompositingLayer(IncludeSelfOrNot = IncludeSelf) const;
@@ -1044,6 +1047,7 @@ public:
         OptionSet<PaintBehavior> paintBehavior;
         bool requireSecurityOriginAccessForWidgets { false };
         CheckedPtr<RegionContext> regionContext;
+        SUPPRESS_FORWARD_DECL_MEMBER Paint::SelectionFillTracker* selectionFillTracker { nullptr };
     };
 
 private:

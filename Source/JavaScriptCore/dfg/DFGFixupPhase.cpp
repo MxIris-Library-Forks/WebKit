@@ -1525,7 +1525,11 @@ private:
             case Array::Uint32Array:
                 fixEdge<KnownCellUse>(child1);
                 fixEdge<Int32Use>(child2);
-                if (child3->shouldSpeculateInt32())
+                // The store takes an Int52 directly. Converting one to Int32 adds a check that fails for every
+                // uint32 at or above 2^31, such as a DataView getUint32 result, even when its prediction says Int32.
+                if (child3->hasInt52Result())
+                    fixEdge<Int52RepUse>(child3);
+                else if (child3->shouldSpeculateInt32())
                     fixIntOrBooleanEdge(child3);
                 else if (child3->shouldSpeculateInt52())
                     fixEdge<Int52RepUse>(child3);
@@ -4264,16 +4268,19 @@ private:
 
         // If the prediction of the child is Number, we attempt to convert ToNumber to Identity.
         if (node->child1()->shouldSpeculateNumber()) {
-            if ((node->op() == CallNumberConstructor && isInt32Speculation(node->getHeapPrediction())) || (!node->mayHaveDoubleResult() && !node->mayHaveBigIntResult())) {
-                // If the both predictions of this node and the child is Int32, we just convert ToNumber to Identity, that's simple.
+            bool speculateInt32;
+            if (node->op() == CallNumberConstructor) {
+                speculateInt32 = isInt32Speculation(node->getHeapPrediction())
+                    && !m_graph.hasExitSite(node->origin.semantic, Overflow);
+            } else
+                speculateInt32 = !node->mayHaveDoubleResult() && !node->mayHaveBigIntResult();
+            if (speculateInt32) {
                 if (node->child1()->shouldSpeculateInt32()) {
                     fixEdge<Int32Use>(node->child1());
                     node->convertToIdentity();
                     return;
                 }
 
-                // The another case is that the predicted type of the child is Int32, but the heap prediction tell the users that this will produce non Int32 values.
-                // In that case, let's receive the child value as a Double value and convert it to Int32. This case happens in misc-bugs-847389-jpeg2000.
                 fixEdge<DoubleRepUse>(node->child1());
                 node->setOp(DoubleAsInt32);
                 node->setArithMode(Arith::CheckOverflowAndNegativeZero);
@@ -5048,13 +5055,13 @@ private:
     void fixIntConvertingEdge(Edge& edge)
     {
         Node* node = edge.node();
-        if (node->shouldSpeculateInt32OrBoolean()) {
+        if (node->shouldSpeculateInt32OrBoolean() && !node->hasInt52Result()) {
             fixIntOrBooleanEdge(edge);
             return;
         }
         
         UseKind useKind;
-        if (node->shouldSpeculateInt52())
+        if (node->hasInt52Result() || node->shouldSpeculateInt52())
             useKind = Int52RepUse;
         else if (node->shouldSpeculateNumber())
             useKind = DoubleRepUse;

@@ -321,6 +321,118 @@ struct WKWebExtensionAPIDeclarativeNetRequestTests {
         }
     }
 
+    private func moduleImportOutcome(
+        path: String,
+        contentType: String,
+        body: String,
+        importAttributeType: String,
+        rules: String
+    ) async throws -> String {
+        var server = try HTTPServer(protocol: .http) {
+            Route("/", headerFields: ["Content-Type": "text/html"]) {
+                "<body></body>"
+            }
+
+            Route(path, headerFields: ["Content-Type": contentType]) {
+                body
+            }
+        }
+
+        let backgroundScript = """
+            browser.test.sendMessage('Load Tab')
+            """
+
+        let manifest: [String: Any] = [
+            "manifest_version": 3,
+            "permissions": ["declarativeNetRequest"],
+            "background": [
+                "scripts": ["background.js"],
+                "type": "module",
+                "persistent": false,
+            ],
+            "declarative_net_request": [
+                "rule_resources": [
+                    [
+                        "id": "rules",
+                        "enabled": true,
+                        "path": "rules.json",
+                    ]
+                ]
+            ],
+        ]
+
+        return try await server.run { configuration in
+            let manager = try loadWebExtension(manifest: manifest, resources: ["background.js": backgroundScript, "rules.json": rules])
+            let context = try #require(manager.context)
+            context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.Permission.declarativeNetRequest)
+            try await manager.waitForTestMessage("Load Tab")
+
+            let webView = try #require(manager.defaultTab?.webView)
+            let navigationDelegate = TestNavigationDelegate()
+            webView.navigationDelegate = navigationDelegate
+
+            webView.load(URLRequest(url: configuration.localhostAddress))
+            try await navigationDelegate.waitForDidFinishNavigation()
+
+            let script = """
+                try {
+                  await import('\(path)', { with: { type: '\(importAttributeType)' } })
+                  return 'loaded'
+                } catch {
+                  return 'blocked'
+                }
+                """
+
+            let outcome = try await webView.callAsyncJavaScript(script, contentWorld: .page)
+            return try #require(outcome as? String)
+        }
+    }
+
+    @Test
+    func textModuleImportMatchesOtherResourceType() async throws {
+        let rules =
+            "[{\"id\":1,\"action\":{\"type\":\"block\"},\"condition\":{\"urlFilter\":\"greeting.txt\",\"resourceTypes\":[\"other\"]}}]"
+        let outcome = try await moduleImportOutcome(
+            path: "/greeting.txt",
+            contentType: "text/plain",
+            body: "Hello, world!",
+            importAttributeType: "text",
+            rules: rules
+        )
+
+        #expect(outcome == "blocked")
+    }
+
+    @Test
+    func textModuleImportDoesNotMatchScriptResourceType() async throws {
+        let rules =
+            "[{\"id\":1,\"action\":{\"type\":\"block\"},\"condition\":{\"urlFilter\":\"greeting.txt\",\"resourceTypes\":[\"script\"]}}]"
+        let outcome = try await moduleImportOutcome(
+            path: "/greeting.txt",
+            contentType: "text/plain",
+            body: "Hello, world!",
+            importAttributeType: "text",
+            rules: rules
+        )
+
+        #expect(outcome == "loaded")
+    }
+
+    @Test
+    func jsonModuleImportMatchesScriptResourceType() async throws {
+        let rules =
+            "[{\"id\":1,\"action\":{\"type\":\"block\"},\"condition\":{\"urlFilter\":\"settings.json\",\"resourceTypes\":[\"script\"]}}]"
+        let outcome = try await moduleImportOutcome(
+            path: "/settings.json",
+            contentType: "application/json",
+            body: "{ \"greeting\": \"Hello, world!\" }",
+            importAttributeType: "json",
+            rules: rules
+        )
+
+        #expect(outcome == "blocked")
+    }
+
     @Test
     func getEnabledRulesets() async throws {
         let backgroundScript = """
@@ -933,6 +1045,56 @@ struct WKWebExtensionAPIDeclarativeNetRequestTests {
     }
 
     @Test
+    func getSessionRuleIds() async throws {
+        let backgroundScript = """
+            let sessionRuleIds = await browser.declarativeNetRequest.getSessionRuleIds()
+            browser.test.assertDeepEq(sessionRuleIds, [ ], 'There should be no session rule identifiers at first')
+
+            await browser.declarativeNetRequest.updateSessionRules({ addRules: [
+                { id: 3, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'baz' } },
+                { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'foo' } },
+                { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'bar' } }
+            ] })
+
+            await browser.declarativeNetRequest.updateDynamicRules({ addRules: [{ id: 10, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'qux' } }] })
+
+            sessionRuleIds = await browser.declarativeNetRequest.getSessionRuleIds()
+            browser.test.assertDeepEq(sessionRuleIds, [ 1, 2, 3 ], 'Should list every session rule identifier in ascending order, without the dynamic rules')
+
+            let sessionRules = await browser.declarativeNetRequest.getSessionRules()
+            browser.test.assertEq(sessionRules.length, sessionRuleIds.length, 'The identifiers should match the rules')
+
+            await browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ 2 ] })
+
+            sessionRuleIds = await browser.declarativeNetRequest.getSessionRuleIds()
+            browser.test.assertDeepEq(sessionRuleIds, [ 1, 3 ], 'Should not list a removed rule')
+
+            sessionRuleIds = await new Promise(resolve => browser.declarativeNetRequest.getSessionRuleIds(resolve))
+            browser.test.assertDeepEq(sessionRuleIds, [ 1, 3 ], 'Should pass the identifiers to a callback')
+
+            await browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ 1, 3 ] })
+
+            sessionRuleIds = await browser.declarativeNetRequest.getSessionRuleIds()
+            browser.test.assertDeepEq(sessionRuleIds, [ ], 'Should be empty after removing every session rule')
+
+            browser.test.notifyPass()
+            """
+
+        let declarativeNetRequestManifest: [String: Any] = [
+            "manifest_version": 3,
+            "permissions": ["declarativeNetRequest"],
+            "background": [
+                "scripts": ["background.js"],
+                "type": "module",
+                "persistent": false,
+            ],
+        ]
+
+        let manager = try loadWebExtension(manifest: declarativeNetRequestManifest, resources: ["background.js": backgroundScript])
+        try await manager.run()
+    }
+
+    @Test
     func removeSessionRules() async throws {
         let backgroundScript = """
             let sessionRules = await browser.declarativeNetRequest.getSessionRules()
@@ -1127,6 +1289,56 @@ struct WKWebExtensionAPIDeclarativeNetRequestTests {
             browser.test.assertEq(dynamicRules[0].id, 1)
             browser.test.assertEq(dynamicRules[1].id, 2)
             browser.test.assertEq(dynamicRules[2].id, 3)
+
+            browser.test.notifyPass()
+            """
+
+        let declarativeNetRequestManifest: [String: Any] = [
+            "manifest_version": 3,
+            "permissions": ["declarativeNetRequest"],
+            "background": [
+                "scripts": ["background.js"],
+                "type": "module",
+                "persistent": false,
+            ],
+        ]
+
+        let manager = try loadWebExtension(manifest: declarativeNetRequestManifest, resources: ["background.js": backgroundScript])
+        try await manager.run()
+    }
+
+    @Test
+    func getDynamicRuleIds() async throws {
+        let backgroundScript = """
+            let dynamicRuleIds = await browser.declarativeNetRequest.getDynamicRuleIds()
+            browser.test.assertDeepEq(dynamicRuleIds, [ ], 'There should be no dynamic rule identifiers at first')
+
+            await browser.declarativeNetRequest.updateDynamicRules({ addRules: [
+                { id: 3, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'baz' } },
+                { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'foo' } },
+                { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'bar' } }
+            ] })
+
+            await browser.declarativeNetRequest.updateSessionRules({ addRules: [{ id: 10, priority: 1, action: { type: 'block' }, condition: { urlFilter: 'qux' } }] })
+
+            dynamicRuleIds = await browser.declarativeNetRequest.getDynamicRuleIds()
+            browser.test.assertDeepEq(dynamicRuleIds, [ 1, 2, 3 ], 'Should list every dynamic rule identifier in ascending order, without the session rules')
+
+            let dynamicRules = await browser.declarativeNetRequest.getDynamicRules()
+            browser.test.assertEq(dynamicRules.length, dynamicRuleIds.length, 'The identifiers should match the rules')
+
+            await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [ 2 ] })
+
+            dynamicRuleIds = await browser.declarativeNetRequest.getDynamicRuleIds()
+            browser.test.assertDeepEq(dynamicRuleIds, [ 1, 3 ], 'Should not list a removed rule')
+
+            dynamicRuleIds = await new Promise(resolve => browser.declarativeNetRequest.getDynamicRuleIds(resolve))
+            browser.test.assertDeepEq(dynamicRuleIds, [ 1, 3 ], 'Should pass the identifiers to a callback')
+
+            await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [ 1, 3 ] })
+
+            dynamicRuleIds = await browser.declarativeNetRequest.getDynamicRuleIds()
+            browser.test.assertDeepEq(dynamicRuleIds, [ ], 'Should be empty after removing every dynamic rule')
 
             browser.test.notifyPass()
             """

@@ -57,7 +57,6 @@
 #include "EXTTextureMirrorClampToEdge.h"
 #include "EXTTextureNorm16.h"
 #include "EXTsRGB.h"
-#include "EventLoop.h"
 #include "EventNames.h"
 #include "FrameLoader.h"
 #include "GraphicsContext.h"
@@ -102,6 +101,7 @@
 #include "RenderBox.h"
 #include "Settings.h"
 #include "ScriptExecutionContextInlines.h"
+#include "TaskSource.h"
 #include "WebCodecsVideoFrame.h"
 #include "WebCoreOpaqueRootInlines.h"
 #include "WebGL2RenderingContext.h"
@@ -5629,13 +5629,19 @@ ExceptionOr<bool> WebGLRenderingContextBase::validateHTMLCanvasElement(HTMLCanva
 }
 
 #if ENABLE(VIDEO)
+bool WebGLRenderingContextBase::isProjectionRendererUpload(const HTMLVideoElement& video) const
+{
+    RefPtr canvasElement = dynamicDowncast<HTMLCanvasElement>(canvasBase());
+    return canvasElement && canvasElement->isInUserAgentShadowTree() && canvasElement->shadowHost() == &video && video.isSpatialVideoRendererActive();
+}
+
 ExceptionOr<bool> WebGLRenderingContextBase::validateHTMLVideoElement(ASCIILiteral functionName, HTMLVideoElement& video)
 {
     if (!video.videoWidth() || !video.videoHeight()) {
         synthesizeGLError(GraphicsContextGL::INVALID_VALUE, functionName, "no video"_s);
         return false;
     }
-    if (taintsOrigin(&video))
+    if (taintsOrigin(&video) && !isProjectionRendererUpload(video))
         return Exception { ExceptionCode::SecurityError };
     return true;
 }
@@ -5750,7 +5756,7 @@ void WebGLRenderingContextBase::maybeRestoreContextSoon(Seconds timeout)
     if (!scriptExecutionContext)
         return;
 
-    m_restoreTimer = protect(scriptExecutionContext->eventLoop())->scheduleTask(timeout, TaskSource::WebGL, [weakThis = WeakPtr { *this }] {
+    m_restoreTimer = scriptExecutionContext->scheduleTask(timeout, TaskSource::WebGL, [weakThis = WeakPtr { *this }] {
         if (RefPtr protectedThis = weakThis.get()) {
             protectedThis->m_restoreTimer = nullptr;
             protectedThis->maybeRestoreContext();

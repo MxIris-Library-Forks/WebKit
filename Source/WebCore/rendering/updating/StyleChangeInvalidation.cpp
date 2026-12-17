@@ -293,13 +293,11 @@ void StyleChangeInvalidation::updateForInitialStyle()
     }
 
     // As invalidateViewAfterChange().
-#if ENABLE(SMART_IMAGE_RESIZER)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     invalidateSmartImageResizer(nullptr);
 #endif
     updateViewRegistrations(nullptr);
-#if ENABLE(IOS_TOUCH_EVENTS) || PLATFORM(IOS_FAMILY)
-    invalidateRenderingDependentRegions(nullptr);
-#endif
+    // The layout that inserting the renderer causes invalidates the rendering dependent regions, see LocalFrameView::didLayout().
 
     // As invalidateSVGResourceDependentsAfterChange(). A new stop invalidates its gradient from
     // RenderTreeUpdater::Observers::didCreateRenderer().
@@ -340,6 +338,8 @@ void StyleChangeInvalidation::invalidateAfterChange(const Style::ComputedStyle& 
     // The rest reads the layout state and the layer these set up.
     if (m_renderer->parent())
         m_renderer->setNeedsLayoutForStyleDifference(m_diff, &oldStyle);
+    // RenderLayer::styleChanged() rebuilds the layer transform with the cached SVG transform origin.
+    invalidateCachedSVGTransformOrigin(oldStyle);
     invalidateLayersAfterChange(oldStyle);
 
     // Repaints of descendants below, such as of the inner text of a text control and of the anonymous children, read the
@@ -437,7 +437,7 @@ void StyleChangeInvalidation::invalidateCountersAndQuotesAfterChange(const Style
 
 void StyleChangeInvalidation::invalidateViewAfterChange(const Style::ComputedStyle& oldStyle)
 {
-#if ENABLE(SMART_IMAGE_RESIZER)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     invalidateSmartImageResizer(&oldStyle);
 #endif
     updateViewRegistrations(&oldStyle);
@@ -460,7 +460,7 @@ void StyleChangeInvalidation::invalidateViewAfterChange(const Style::ComputedSty
     };
     invalidateCanvasBackground();
 #if ENABLE(IOS_TOUCH_EVENTS) || PLATFORM(IOS_FAMILY)
-    invalidateRenderingDependentRegions(&oldStyle);
+    invalidateRenderingDependentRegions(oldStyle);
 #endif
 }
 
@@ -804,7 +804,7 @@ void StyleChangeInvalidation::invalidateEnclosingFragmentedFlowInfo(const Style:
         enclosingFragmentedFlow->removeFlowChildInfo(m_renderer);
 }
 
-#if ENABLE(SMART_IMAGE_RESIZER)
+#if ENABLE(ADAPTIVE_DARK_MODE)
 void StyleChangeInvalidation::invalidateSmartImageResizer(const Style::ComputedStyle* oldStyle)
 {
     if (CheckedPtr box = dynamicDowncast<RenderBox>(m_renderer); box && box->imageResizerNeedsUpdateAfterStyleChange(oldStyle))
@@ -912,7 +912,6 @@ void StyleChangeInvalidation::updateMenuListOptionsWidth(const Style::ComputedSt
     if (oldStyle && oldStyle->fontCascadeEqual(protect(menuList->style())) && oldStyle->textTransform() == menuList->style().textTransform())
         return;
     menuList->updateOptionsWidth();
-    menuList->setOptionsChanged(false);
 }
 
 void StyleChangeInvalidation::updateListBoxOptionsWidth(const Style::ComputedStyle* oldStyle)
@@ -922,10 +921,7 @@ void StyleChangeInvalidation::updateListBoxOptionsWidth(const Style::ComputedSty
         return;
     if (oldStyle && oldStyle->fontCascadeEqual(protect(listBox->style())) && oldStyle->textTransform() == listBox->style().textTransform())
         return;
-    listBox->setOptionsChanged();
-    // Before the list box is attached, HTMLFormControlElement::didAttachRenderers() calls updateFromElement().
-    if (listBox->parent())
-        listBox->updateFromElement();
+    listBox->updateOptionsWidth();
 }
 
 void StyleChangeInvalidation::invalidateAsInitialContainingBlockAfterChange(const Style::ComputedStyle& oldStyle)
@@ -1194,7 +1190,6 @@ void StyleChangeInvalidation::invalidateAsSVGRendererAfterChange(const Style::Co
     }
     if (m_diff == Style::DifferenceResult::Repaint)
         updateLegacySVGRootBoxDecorations();
-    invalidateCachedSVGTransformOrigin(oldStyle);
     if (m_diff >= Style::DifferenceResult::Repaint)
         repaintForSVGVisualOverflowChange(oldStyle);
 }
@@ -2257,10 +2252,10 @@ void StyleChangeInvalidation::notifyTextManipulationController()
 
 // Document::invalidateRenderingDependentRegions() only updates the touch event and event tracking regions of iOS.
 #if ENABLE(IOS_TOUCH_EVENTS) || PLATFORM(IOS_FAMILY)
-void StyleChangeInvalidation::invalidateRenderingDependentRegions(const Style::ComputedStyle* oldStyle)
+void StyleChangeInvalidation::invalidateRenderingDependentRegions(const Style::ComputedStyle& oldStyle)
 {
     auto regionsMayHaveChanged = [&] {
-        if (oldStyle && effectiveVisibilityOrZIndexChanged(*oldStyle, protect(m_renderer->style())))
+        if (effectiveVisibilityOrZIndexChanged(oldStyle, protect(m_renderer->style())))
             return true;
 #if ENABLE(IOS_TOUCH_EVENTS)
         // The layer may have moved.

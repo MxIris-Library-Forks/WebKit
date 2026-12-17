@@ -188,6 +188,10 @@ messages -> WebPage WantsAsyncDispatchMessage {
     ConnectInspector(Inspector::FrontendChannel::ConnectionType connectionType)
     DisconnectInspector()
     SendMessageToTargetBackend(String message)
+    SetInspectorShowRulers(bool showRulers)
+#if PLATFORM(MAC)
+    SetInspectorRulerBarsSuppressed(bool suppressed)
+#endif
 
 #if ENABLE(REMOTE_INSPECTOR)
     SetIndicating(bool indicating);
@@ -224,6 +228,9 @@ messages -> WebPage WantsAsyncDispatchMessage {
     LoadDataInFrame(std::span<const uint8_t> data, String MIMEType, String encodingName, URL baseURL, WebCore::FrameIdentifier frameID, struct WebCore::AgentClusterAssignment agentClusterAssignment)
 
     ApplyMonitorUnloadToIFrameElement(WebCore::FrameIdentifier frameID, enum:bool WebCore::IFrameUnloadReason reason)
+#if ENABLE(CONTENT_EXTENSIONS)
+    AddNetworkUsageToResourceMonitor(WebCore::FrameIdentifier frameID, uint64_t bytes)
+#endif
 
     LoadRequest(struct WebKit::LoadParameters loadParameters)
     LoadDidCommitInAnotherProcess(WebCore::FrameIdentifier frameID, WebCore::ProcessIdentifier hostingProcessID, std::optional<WebCore::LayerHostingContextIdentifier> layerHostingContextIdentifier, RefPtr<WebCore::DocumentSyncData> topDocumentSyncData, struct std::optional<WebKit::BackForwardItemIdentifiers> cacheIdentifiers) -> (enum:bool WebKit::DidCacheOutgoingDocument didCache)
@@ -246,7 +253,8 @@ messages -> WebPage WantsAsyncDispatchMessage {
     AllFrameTreeSyncDataChangedInAnotherProcess(WebCore::FrameIdentifier frameID, Ref<WebCore::FrameTreeSyncData> frameTreeSyncData)
 
     UpdateUserActivationState(Vector<WebCore::FrameIdentifier> frameIDs, MonotonicTime activationTime, std::optional<WebCore::UserGestureTokenIdentifier> forcedActivationToken)
-    ConsumeUserActivations(Vector<WebCore::FrameIdentifier> frameIDs)
+    ConsumeUserActivations()
+    ConsumeHistoryActionUserActivations()
     RevokeForcedUserActivation(WebCore::UserGestureTokenIdentifier forcedActivationToken)
     UpdateLastHandledUserGestureTimestamp(Vector<WebCore::FrameIdentifier> frameIDs, MonotonicTime gestureTime)
 
@@ -747,7 +755,7 @@ messages -> WebPage WantsAsyncDispatchMessage {
 #endif
 
 #if PLATFORM(COCOA)
-    RequestActiveNowPlayingSessionInfo() -> (bool registeredAsNowPlayingApplication, struct WebCore::NowPlayingInfo nowPlayingInfo)
+    RequestActiveNowPlayingSessionInfo() -> (bool registeredAsNowPlayingApplication, std::optional<WebCore::NowPlayingInfo> nowPlayingInfo, struct WebCore::NowPlayingSelectionState selectionState)
 #endif
 
     SetShouldDispatchFakeMouseMoveEvents(bool shouldDispatchFakeMouseMoveEvents)

@@ -688,6 +688,7 @@ public:
 #if PLATFORM(IOS_FAMILY)
     // Tells assistive technology which captions or subtitles are currently displayed for a media element.
     void postCaptionsDisplayedNotification(const Vector<String>&);
+    void onValidationMessageShown(Element&, const String& message);
 #endif
 #if PLATFORM(COCOA)
     void postLiveRegionNotification(AccessibilityObject&, LiveRegionStatus, const AttributedString&);
@@ -827,6 +828,7 @@ public:
 
 #if PLATFORM(IOS_FAMILY)
     void relayNotification(String&&, RetainPtr<NSData>&&);
+    void announceFocusedElementNameChangeIfNeeded(AccessibilityObject&);
 
     void setWillPresentDatePopover(bool willPresent) { m_willPresentDatePopover = willPresent; }
     bool willPresentDatePopover() const { return m_willPresentDatePopover; }
@@ -1245,6 +1247,8 @@ private:
 
 #if PLATFORM(IOS_FAMILY)
     bool m_willPresentDatePopover;
+    Markable<AXID> m_focusedObjectIDForNameChanges;
+    String m_focusedObjectName;
 #endif
 
     // Relationships between objects.

@@ -117,6 +117,7 @@ media/wireless-route-monitoring.html [ Pass ]
 
 # Cocoa only tests
 http/tests/iframe-monitor [ Pass ]
+http/tests/site-isolation/iframe-monitor [ Pass ]
 
 # mac-only IPC test
 ipc/webpageproxy-correctionpanel-no-crash.html [ Skip ]
@@ -849,6 +850,9 @@ fast/events/mosuedrag-on-canvas-should-not-start-selection.html [ Skip ]
 fast/events/mousemove-events-within-no-element.html [ Skip ]
 fast/events/mouse-click-events.html [ Skip ]
 fast/events/mouse-cursor-change.html [ Skip ]
+fast/events/mouse-cursor-image-density-corrected-size.html [ Skip ]
+fast/events/mouse-cursor-image-exif-orientation.html [ Skip ]
+fast/events/mouse-cursor-image-exif-resolution.html [ Skip ]
 fast/events/mouse-cursor-image-set.html [ Skip ]
 fast/events/mouse-cursor-image-set-svg.html [ Skip ]
 fast/events/mouse-cursor-light-dark.html [ Skip ]
@@ -3301,8 +3305,9 @@ fast/text/selection-gap-subpixel-vertical-lr.html [ Skip ]
 fast/text/selection-gap-subpixel-vertical-rl.html [ Skip ]
 fast/text/selection-partial-sideways-lr.html [ Skip ]
 
-# Selection isn't painted in the web process on iOS, so this reftest has nothing to compare.
+# Selection isn't painted in the web process on iOS, so these reftests have nothing to compare.
 editing/selection/selection-inline-box-padding-bottom.html [ Skip ]
+editing/selection/selection-overlapping-text-paints-once.html [ Skip ]
 
 webkit.org/b/172610 media/ios/autoplay-only-in-main-document.html [ Skip ]
 webkit.org/b/172672 fast/events/before-unload-returnValue.html [ Skip ]
@@ -10364,9 +10369,6 @@ imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-
 imported/w3c/web-platform-tests/css/css-borders/corner-shape/render-corner-shape.html?corner-shape=2.3&border-radius=40% [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-borders/corner-shape/render-corner-shape.html?corner-shape=squircle&border-radius=50% [ ImageOnlyFailure ]
 
-# The input is too wide to fit the block ellipsis after it, and with no soft wrap opportunity before it, the whole line is displaced.
-# The test expects the input to stay with the ellipsis after it (https://github.com/w3c/csswg-drafts/issues/14448).
-imported/w3c/web-platform-tests/css/css-overflow/line-clamp/line-clamp-form-input-003.tentative.html [ ImageOnlyFailure ]
 # line-clamp on form controls.
 imported/w3c/web-platform-tests/css/css-overflow/line-clamp/line-clamp-form-select-001.tentative.html [ Pass ]
 

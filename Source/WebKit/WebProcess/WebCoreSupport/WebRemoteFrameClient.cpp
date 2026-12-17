@@ -90,9 +90,9 @@ void WebRemoteFrameClient::destroyProvisionalFrame()
     m_frame->destroyProvisionalFrame();
 }
 
-void WebRemoteFrameClient::frameRectDidChange(IntRect rect)
+void WebRemoteFrameClient::frameRectAndZoomDidChange(const FrameRectAndZoom& frameRectAndZoom)
 {
-    broadcastFrameRectToOtherProcesses(rect);
+    broadcastFrameRectAndZoomToOtherProcesses(frameRectAndZoom);
 }
 
 void WebRemoteFrameClient::paintContents(GraphicsContext& context, const IntRect& rect)
@@ -358,6 +358,12 @@ void WebRemoteFrameClient::dispatchCrossOriginBeforeUnloadCheck(const WebCore::S
 {
     if (RefPtr page = m_frame->page())
         page->send(Messages::WebPageProxy::DispatchCrossOriginBeforeUnloadCheckForFrame(m_frame->frameID(), navigatingFrameOrigin));
+}
+
+void WebRemoteFrameClient::dispatchEnqueueHistoryTraversalDelta(int delta)
+{
+    if (RefPtr page = m_frame->page())
+        page->send(Messages::WebPageProxy::EnqueueHistoryTraversalDelta(delta));
 }
 
 void WebRemoteFrameClient::stopAllLoaders(WebCore::ClearProvisionalItem clearProvisionalItem)

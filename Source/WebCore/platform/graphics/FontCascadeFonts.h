@@ -42,10 +42,6 @@
 #include <wtf/UniqueRef.h>
 #include <wtf/unicode/CharacterNames.h>
 
-#if PLATFORM(IOS_FAMILY)
-#include <WebCore/WebCoreThread.h>
-#endif
-
 namespace WTF {
 class TextStream;
 }
@@ -74,7 +70,6 @@ struct GlyphOverflow {
 struct GlyphGeometryCacheEntry {
     Markable<float> width;
     Markable<GlyphOverflow> glyphOverflow;
-    bool usedFallbackFonts { false };
 };
 
 struct CharacterAdvancesCacheEntry {

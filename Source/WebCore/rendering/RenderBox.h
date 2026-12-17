@@ -275,8 +275,7 @@ public:
     bool canAutoscroll() const;
     IntSize calculateAutoscrollDirection(const IntPoint& windowPoint) const;
     static RenderBox* findAutoscrollable(RenderObject*);
-    virtual void stopAutoscroll() { }
-    virtual void panScroll(const IntPoint&);
+    void panScroll(const IntPoint&);
 
     bool usesCompositedScrolling() const;
 
@@ -687,7 +686,7 @@ private:
     void updateShapeOutsideInfoAfterStyleChange(const Style::ComputedStyle&, const Style::ComputedStyle* oldStyle, Style::Difference);
 
     void updateControlPartAfterStyleChange();
-#if ENABLE(SMART_IMAGE_RESIZER)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     bool imageResizerNeedsUpdateAfterStyleChange(const Style::ComputedStyle* oldStyle) const;
 #endif
     ControlPart* controlPart() const;

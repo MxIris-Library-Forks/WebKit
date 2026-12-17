@@ -80,7 +80,7 @@ private:
     void markSVGShapeForUpdate();
     void repaintForSVGVisualOverflowChange(const Style::ComputedStyle& oldStyle);
     void invalidateNativeAppearance();
-#if ENABLE(SMART_IMAGE_RESIZER)
+#if ENABLE(ADAPTIVE_DARK_MODE)
     void invalidateSmartImageResizer(const Style::ComputedStyle* oldStyle);
 #endif
     void updateShapeOutside(const Style::ComputedStyle* oldStyle);
@@ -129,7 +129,7 @@ private:
     void notifyAccessibilityOfInertOrVisibilityChange(const Style::ComputedStyle& oldStyle);
     void notifyTextManipulationController();
 #if ENABLE(IOS_TOUCH_EVENTS) || PLATFORM(IOS_FAMILY)
-    void invalidateRenderingDependentRegions(const Style::ComputedStyle* oldStyle);
+    void invalidateRenderingDependentRegions(const Style::ComputedStyle& oldStyle);
 #endif
 #if !PLATFORM(IOS_FAMILY)
     void scheduleCursorUpdate(const Style::ComputedStyle& oldStyle);

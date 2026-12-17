@@ -104,6 +104,7 @@
 #include "Page.h"
 #include "PaintClipPathScope.h"
 #include "PaintDispatcher.h"
+#include "PaintSelectionFillTracker.h"
 #include "PaintTransformScope.h"
 #include "PlatformMouseEvent.h"
 #include "PositionedLayoutConstraints.h"
@@ -2012,6 +2013,19 @@ RenderLayer* RenderLayer::enclosingOverflowClipLayer(IncludeSelfOrNot includeSel
     return nullptr;
 }
 
+RenderLayer* RenderLayer::enclosingScrollContainerLayer(IncludeSelfOrNot includeSelf, BoxAxis axis) const
+{
+    const RenderLayer* layer = (includeSelf == IncludeSelf) ? this : parent();
+    while (layer) {
+        auto& renderer = layer->renderer();
+        if (renderer.hasPotentiallyScrollableOverflow() && isScrollableOverflow(axis == BoxAxis::Horizontal ? renderer.style().overflowX() : renderer.style().overflowY()))
+            return const_cast<RenderLayer*>(layer);
+
+        layer = layer->parent();
+    }
+    return nullptr;
+}
+
 // FIXME: This is terrible. Bring back a cached bit for this someday. This crawl is going to slow down all
 // painting of content inside paginated layers.
 bool RenderLayer::hasCompositedLayerInEnclosingPaginationChain() const
@@ -3492,8 +3506,11 @@ bool RenderLayer::isPointInResizeControl(IntPoint localPoint) const
 void RenderLayer::paint(GraphicsContext& context, const LayoutRect& damageRect, const LayoutSize& subpixelOffset, OptionSet<PaintBehavior> paintBehavior, RenderObject* subtreePaintRoot, OptionSet<PaintLayerFlag> paintFlags, SecurityOriginPaintPolicy paintPolicy, RegionContext* regionContext)
 {
     OverlapTestRequestMap overlapTestRequests;
+    Paint::SelectionFillTracker selectionFillTracker;
 
     LayerPaintingInfo paintingInfo(this, enclosingIntRect(damageRect), paintBehavior, subpixelOffset, subtreePaintRoot, &overlapTestRequests, paintPolicy == SecurityOriginPaintPolicy::AccessibleOriginOnly);
+    if (renderer().pageSettings().selectionPaintWithoutOverlapEnabled && renderer().view().selection().start())
+        paintingInfo.selectionFillTracker = &selectionFillTracker;
     if (regionContext) {
         paintingInfo.regionContext = regionContext;
         if (is<EventRegionContext>(regionContext))
@@ -3567,6 +3584,12 @@ static void performOverlapTests(OverlapTestRequestMap& overlapTestRequests, cons
 NODELETE static inline bool shouldDoSoftwarePaint(const RenderLayer* layer, bool paintingReflection)
 {
     return paintingReflection && !layer->has3DTransform();
+}
+
+// A reflection is not clipped by the rounded corners of the box it reflects.
+NODELETE static inline BorderRadiusClippingRule parentBorderRadiusClippingRule(const RenderLayer& layer)
+{
+    return layer.isReflection() ? DoNotIncludeSelfForBorderRadius : IncludeSelfForBorderRadius;
 }
 
 NODELETE static inline bool shouldSuppressPaintingLayer(RenderLayer* layer)
@@ -3734,7 +3757,7 @@ void RenderLayer::paintLayerWithEffects(GraphicsContext& context, const LayerPai
                 paintBehavior.add(PaintBehavior::CompositedOverflowScrollContent);
 
             // Push the parent coordinate space's clip.
-            protect(parent())->clipToRect(context, stateSaver, regionContextStateSaver, paintingInfo, paintBehavior, clipRect);
+            protect(parent())->clipToRect(context, stateSaver, regionContextStateSaver, paintingInfo, paintBehavior, clipRect, parentBorderRadiusClippingRule(*this));
         }
 
         paintLayerByApplyingTransform(context, paintingInfo, paintFlags);
@@ -4594,7 +4617,7 @@ void RenderLayer::paintTransformedLayerIntoFragments(GraphicsContext& context, c
         GraphicsContextStateSaver stateSaver(context, false);
         RegionContextStateSaver regionContextStateSaver(paintingInfo.regionContext);
 
-        protect(parent())->clipToRect(context, stateSaver, regionContextStateSaver, paintingInfo, paintBehavior, clipRect);
+        protect(parent())->clipToRect(context, stateSaver, regionContextStateSaver, paintingInfo, paintBehavior, clipRect, parentBorderRadiusClippingRule(*this));
         paintLayerByApplyingTransform(context, paintingInfo, paintFlags, fragment.paginationOffset);
     }
 }
@@ -4642,6 +4665,7 @@ void RenderLayer::paintBackgroundForFragments(const LayerFragments& layerFragmen
 
         // Paint the background.
         PaintInfo paintInfo(context, fragment.dirtyBackgroundRect().rect(), PaintPhase::BlockBackground, paintBehavior, subtreePaintRootForRenderer, nullptr, nullptr, &localPaintingInfo.rootLayer->renderer(), this);
+        paintInfo.selectionFillTracker = localPaintingInfo.selectionFillTracker;
         paintContentForRenderer(paintInfo, fragment, localPaintingInfo);
     }
 }
@@ -4729,6 +4753,7 @@ void RenderLayer::paintForegroundForFragmentsWithPhase(PaintPhase phase, const L
             clipToRect(context, stateSaver, regionContextStateSaver, localPaintingInfo, paintBehavior, fragment.dirtyForegroundRect());
 
         PaintInfo paintInfo(context, fragment.dirtyForegroundRect().rect(), phase, paintBehavior, subtreePaintRootForRenderer, nullptr, nullptr, &localPaintingInfo.rootLayer->renderer(), this, localPaintingInfo.requireSecurityOriginAccessForWidgets);
+        paintInfo.selectionFillTracker = localPaintingInfo.selectionFillTracker;
         if (phase == PaintPhase::Foreground)
             paintInfo.overlapTestRequests = localPaintingInfo.overlapTestRequests;
         paintContentForRenderer(paintInfo, fragment, localPaintingInfo);
@@ -5883,6 +5908,10 @@ NODELETE static inline ClipRect backgroundClipRectForPosition(const ClipRects& p
 ClipRect RenderLayer::backgroundClipRect(const ClipRectsContext& clipRectsContext) const
 {
     ASSERT(parent());
+    // A reflection paints outside the box it reflects, so it is clipped like that box and not by that box's own clip.
+    if (isReflection())
+        return protect(parent())->backgroundClipRect(clipRectsContext);
+
     ClipRect backgroundClipRect;
     auto parentRects = parentClipRects(clipRectsContext);
     if (!parentRects) {

@@ -359,6 +359,9 @@ void PageInspectorController::disconnectFrontend(FrontendChannel& frontendChanne
         // Notify agents first.
         m_agents.willDestroyFrontendAndBackend(DisconnectReason::InspectorDestroyed);
 
+        // The client suppresses the bars only while it draws highlights of this session.
+        m_overlay->setRulerBarsSuppressed(false);
+
         // Clean up inspector resources.
         m_injectedScriptManager->removeClient();
 
@@ -403,11 +406,7 @@ void PageInspectorController::disconnectAllFrontends()
 
 void PageInspectorController::connectRemoteInstrumentation()
 {
-    // Called before any frontend connects to this WebProcess. The UIProcess has an
-    // active frontend on the web-page target and needs this WebProcess to participate
-    // in instrumentation (e.g., network events) before connectFrontend() is called.
-    // frontendCreated() / registerInstrumentingAgents() make InspectorInstrumentation
-    // hooks active so that FrameNetworkAgentProxy can observe early page loads.
+    // Lets InspectorInstrumentation hooks reach the Network and Page agent proxies when no frontend is connected in this process.
     InspectorInstrumentation::frontendCreated();
     InspectorInstrumentation::registerInstrumentingAgents(m_instrumentingAgents.get());
 }
@@ -472,6 +471,21 @@ Vector<FloatQuad> PageInspectorController::highlightQuadsForLocalRootForTesting(
 bool PageInspectorController::shouldShowOverlay() const
 {
     return m_overlay->shouldShowOverlay();
+}
+
+void PageInspectorController::setShowRulers(bool showRulers)
+{
+    m_overlay->setShowRulers(showRulers);
+}
+
+void PageInspectorController::setRulerBarsSuppressed(bool suppressed)
+{
+    m_overlay->setRulerBarsSuppressed(suppressed);
+}
+
+bool PageInspectorController::drawsRulerBars() const
+{
+    return m_overlay->drawsRulerBars();
 }
 
 // The page DOM agent covers the main frame's document and the documents of the frames below it that live in

@@ -49,6 +49,7 @@ enum class ShouldFocusElement : bool;
 
 struct AccessibilityRemoteToken;
 struct FocusEventData;
+struct FrameRectAndZoom;
 struct MessageWithMessagePorts;
 struct ScrollRectToVisibleOptions;
 struct UserGestureTokenData;
@@ -58,7 +59,7 @@ class RemoteFrameClient : public FrameLoaderClient {
 public:
     virtual void frameDetached() = 0;
     virtual void destroyProvisionalFrame() = 0;
-    virtual void frameRectDidChange(IntRect) = 0;
+    virtual void frameRectAndZoomDidChange(const FrameRectAndZoom&) = 0;
     virtual void paintContents(GraphicsContext&, const IntRect&) = 0;
     virtual void postMessageToRemote(FrameIdentifier source, const SecurityOriginData& sourceOrigin, FrameIdentifier target, std::optional<SecurityOriginData> targetOrigin, const MessageWithMessagePorts&, const std::optional<UserGestureTokenData>&) = 0;
     virtual void changeLocation(FrameLoadRequest&&, std::optional<PrivateClickMeasurement>&&) = 0;
@@ -81,6 +82,7 @@ public:
     virtual void scrollRectToVisibleContinuingFromFrame(FrameIdentifier childFrameID, const IntRect& rectInChildFrameView, const ScrollRectToVisibleOptions&) = 0;
     virtual void dispatchCrossOriginBeforeUnloadCheck(const SecurityOriginData& navigatingFrameOrigin) = 0;
     virtual void stopAllLoaders(ClearProvisionalItem) = 0;
+    virtual void dispatchEnqueueHistoryTraversalDelta(int delta) = 0;
 
     virtual bool isWebRemoteFrameClient() const { return false; }
     virtual ~RemoteFrameClient() { }

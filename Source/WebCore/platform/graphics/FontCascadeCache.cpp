@@ -39,10 +39,6 @@
 #include <wtf/RefPtr.h>
 #include <wtf/TZoneMallocInlines.h>
 
-#if USE(SKIA)
-#include "FontCustomPlatformData.h"
-#endif
-
 namespace WebCore {
 
 WTF_MAKE_TZONE_ALLOCATED_IMPL(FontCascadeCache);
@@ -101,14 +97,11 @@ void FontCascadeCache::willPurgeInactiveFontData()
 void FontCascadeCache::releaseNoncriticalMemory()
 {
     clearMeasurementCaches();
-#if USE(SKIA)
-    for (auto& entry : m_entries.values()) {
-        entry->fonts->forEachRealizedFont([](const Font& font) {
-            if (const auto* customPlatformData = font.platformData().customPlatformData())
-                customPlatformData->clearVariationTypefacesCache();
+    for (auto& entry : borrow(m_entries).values()) {
+        Ref { entry->fonts }->forEachRealizedFont([](const Font& font) {
+            font.platformData().releaseNoncriticalMemory();
         });
     }
-#endif
 }
 
 void FontCascadeCache::releaseCriticalMemory()
@@ -176,7 +169,7 @@ Ref<FontCascadeFonts> FontCascadeCache::retrieveOrAddCachedFonts(const FontCasca
     newEntry = makeUnique<FontCascadeCacheEntry>(FontCascadeCacheEntry { WTF::move(key), FontCascadeFonts::create() });
     Ref<FontCascadeFonts> fonts = newEntry->fonts.get();
 
-#if !PLATFORM(IOS_FAMILY)
+#if !ENABLE(SMALL_FONT_CASCADE_CACHE)
     static constexpr unsigned unreferencedPruneInterval = 1000;
     static constexpr int maximumEntries = 5000;
 #else

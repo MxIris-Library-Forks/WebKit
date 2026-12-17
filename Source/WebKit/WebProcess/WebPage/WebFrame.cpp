@@ -738,7 +738,9 @@ void WebFrame::removeFromTree()
         client->removeStorageAccess();
 
     if (RefPtr localFrame = dynamicDowncast<LocalFrame>(*coreFrame)) {
-        localFrame->loader().closeURL();
+        Ref loader = localFrame->loader();
+        loader->closeURL();
+        loader->stopAllLoaders(ClearProvisionalItem::Yes, StopLoadingPolicy::AlwaysStopLoading);
 
         // Instrumentation is added in createSubframe()/createProvisionalFrame() and normally removed in
         // detachedFromParent2(). This removal path (a remote ancestor removing the frame ->
@@ -922,6 +924,8 @@ void WebFrame::convertMainResourceLoadToDownload(DocumentLoader* documentLoader,
         return;
     }
     RefPtr localFrame = dynamicDowncast<LocalFrame>(m_coreFrame.get());
+    if (!localFrame)
+        localFrame = m_provisionalFrame.get();
     auto topOrigin = localFrame && localFrame->document() ? std::optional { protect(localFrame->document())->topOrigin().data() } : std::nullopt;
     auto policyDownloadID = *std::exchange(m_policyDownloadID, std::nullopt);
 
@@ -1375,6 +1379,11 @@ RefPtr<WebFrame> WebFrame::contentFrameForWindowOrFrameElement(JSContextRef cont
 {
     RefPtr coreFrame = LocalFrame::contentFrameFromWindowOrFrameElement(context, value);
     return coreFrame ? WebFrame::fromCoreFrame(*coreFrame) : nullptr;
+}
+
+bool WebFrame::isWindowOrFrameElement(JSContextRef context, JSValueRef value)
+{
+    return LocalFrame::isWindowOrFrameElement(context, value);
 }
 
 JSValueRef WebFrame::jsWrapperForWorld(InjectedBundleCSSStyleDeclarationHandle* cssStyleDeclarationHandle, InjectedBundleScriptWorld* world)

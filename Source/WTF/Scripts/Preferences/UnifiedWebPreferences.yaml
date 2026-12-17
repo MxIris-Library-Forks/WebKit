@@ -753,6 +753,17 @@ AutomaticallyForceEnableScrollingIfNeededToRevealUI:
   status: embedder
   defaultValue: true
 
+AwaitDictionaryEnabled:
+  type: bool
+  status: testable
+  category: javascript
+  humanReadableName: "Await Dictionary"
+  humanReadableDescription: "Expose the Promise.allKeyed and Promise.allSettledKeyed methods."
+  jscOptionName: useAwaitDictionary
+  sharedPreferenceForWebProcess: true
+  excludeFrom: [ WebKitLegacy, WebCore ]
+  defaultValue: false
+
 AzimuthAngleEnabled:
   type: bool
   status: stable
@@ -6020,6 +6031,15 @@ SelectionHonorsOverflowScrolling:
       "ENABLE(SELECTION_HONORS_OVERFLOW_SCROLLING_BY_DEFAULT)" : true
       default: false
 
+SelectionPaintWithoutOverlapEnabled:
+  type: bool
+  webcoreOnChange: renderTreeSettingChanged
+  status: internal
+  category: dom
+  humanReadableName: "Selection Paint Without Overlap"
+  humanReadableDescription: "Paint each pixel of the selection highlight at most once"
+  defaultValue: false
+
 SerifFontFamily:
   type: String
   status: embedder
@@ -7990,6 +8010,15 @@ WebRTCPlatformCodecsInGPUProcessEnabled:
     WebKit:
       "ENABLE(GPU_PROCESS_BY_DEFAULT)": true
       default: false
+
+WebRTCPostQuantumKeyAgreementEnabled:
+  type: bool
+  status: stable
+  category: media
+  condition: ENABLE(WEB_RTC)
+  humanReadableName: "WebRTC post-quantum DTLS key agreement"
+  humanReadableDescription: "Enable X25519MLKEM768 for WebRTC DTLS key agreement"
+  defaultValue: true
 
 WebRTCRelayBypassDisabled:
   type: bool

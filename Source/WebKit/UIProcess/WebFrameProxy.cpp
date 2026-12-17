@@ -345,6 +345,9 @@ void WebFrameProxy::loadData(std::span<const uint8_t> data, const String& type, 
         protect(process())->addPreviouslyApprovedFileURL(baseURL);
     // This load skips both policy decisions, which otherwise assign the agent cluster.
     auto agentClusterAssignment = protect(page->browsingContextGroup())->assignAgentCluster(AgentClusterRequest::forNavigationAction(baseURL, page->topLevelCreationURL(baseURL, isMainFrame()), IsSubstituteData::Yes), AgentClusterKeyingRecording::Now).first;
+    // FIXME: Skipping the policy decisions also means this load is not placed in a process for baseURL's site
+    // (https://bugs.webkit.org/show_bug.cgi?id=334938). Until it is, the process may adopt baseURL as the frame's URL.
+    m_frameLoadState.setLoadDataURLExemptUntilCommit(baseURL, process().coreProcessIdentifier());
     page->sendToProcessContainingFrame(m_frameID, Messages::WebPage::LoadDataInFrame(data, type, encodingName, baseURL, m_frameID, agentClusterAssignment));
 }
     
@@ -375,9 +378,9 @@ bool WebFrameProxy::isDisplayingPDFDocument() const
     return MIMETypeRegistry::isPDFMIMEType(m_MIMEType);
 }
 
-void WebFrameProxy::didStartProvisionalLoad(URL&& url)
+void WebFrameProxy::didStartProvisionalLoad(URL&& url, ProvisionalURLIsRejected isRejected)
 {
-    m_frameLoadState.didStartProvisionalLoad(WTF::move(url));
+    m_frameLoadState.didStartProvisionalLoad(WTF::move(url), isRejected);
 }
 
 void WebFrameProxy::didExplicitOpen(URL&& url, String&& mimeType, ShouldClearProvisionalURL shouldClearProvisionalURL)
@@ -775,7 +778,7 @@ void WebFrameProxy::commitProvisionalFrame(IPC::Connection& connection, FrameIde
         }
 
         if (RefPtr page = m_page.get())
-            page->inspectorController().didCommitProvisionalFrame(*this, oldProcessID, oldPageID, newProcessID);
+            page->inspectorController().didCommitProvisionalFrame(*this, oldProcessID, newProcessID);
 
 #if PLATFORM(COCOA)
         protect(page())->resendFixedContainerEdgeSamplingSides(frameID);
@@ -908,6 +911,11 @@ Vector<Ref<WebFrameProxy>> WebFrameProxy::takeChildFrames()
     Vector<Ref<WebFrameProxy>> frames(ReserveCapacityTag { }, m_childFrames.size());
     for (auto& child : m_childFrames)
         frames.append(child.copyRef());
+
+    // The back/forward cache is the only caller. The frames leave the page's frame tree without being destroyed.
+    if (RefPtr page = m_page)
+        page->inspectorController().framesWillDetachForBackForwardCache(frames);
+
     m_childFrames.clear();
     for (auto& frame : frames)
         frame->m_parentFrame = nullptr;
@@ -918,8 +926,11 @@ void WebFrameProxy::adoptChildFrames(Vector<Ref<WebFrameProxy>>&& frames)
 {
     for (auto& frame : borrow(frames)) {
         frame->m_parentFrame = *this;
-        m_childFrames.add(WTF::move(frame));
+        m_childFrames.add(frame.copyRef());
     }
+
+    if (RefPtr page = m_page)
+        page->inspectorController().framesDidAttachFromBackForwardCache(frames);
 }
 
 bool WebFrameProxy::isFocused() const
@@ -962,7 +973,7 @@ Ref<FrameTreeSyncData> WebFrameProxy::calculateFrameTreeSyncData() const
     bool isSecureForPaymentSession = false;
 #endif
 
-    return FrameTreeSyncData::create(isSecureForPaymentSession, securityOrigin(), m_documentSecurityPolicy, m_cspOriginsThatUpgradeInsecureNavigations, url().protocol().toString(), IntRect { }, m_subresourceCachePolicy, FrameGeometrySyncData { m_frameGeometry }, FrameViewportInfo { m_frameViewportInfo });
+    return FrameTreeSyncData::create(isSecureForPaymentSession, securityOrigin(), m_documentSecurityPolicy, m_cspOriginsThatUpgradeInsecureNavigations, url().protocol().toString(), FrameRectAndZoom { { }, frameOwnerZoom() }, m_subresourceCachePolicy, FrameGeometrySyncData { m_frameGeometry }, FrameViewportInfo { m_frameViewportInfo });
 }
 
 Ref<SecurityOrigin> WebFrameProxy::securityOrigin() const

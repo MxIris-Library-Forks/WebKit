@@ -161,7 +161,6 @@ void FrameTree::replaceChild(Frame& oldChild, Frame& newChild)
     ASSERT(!newTree.previousSibling());
     ASSERT(!newTree.firstChild());
     ASSERT(!newTree.lastChild());
-    ASSERT(newTree.m_scopedChildCount == invalidCount);
     ASSERT(!newTree.m_remoteFrameDescendantCount);
     ASSERT(newTree.m_thisFrame.ptr() == &newChild);
     ASSERT(is<LocalFrame>(oldChild) != is<LocalFrame>(newChild));
@@ -178,6 +177,7 @@ void FrameTree::replaceChild(Frame& oldChild, Frame& newChild)
         removeChild(oldChild);
 
     newTree.m_parent = m_thisFrame.ptr();
+    newTree.m_scopedChildCount = invalidCount;
     newTree.m_nextSibling = oldNextSibling.get();
     newTree.m_previousSibling = oldPreviousSibling.get();
 
@@ -522,24 +522,6 @@ RefPtr<Frame> FrameTree::nextRenderedSibling() const
             return sibling;
     }
     
-    return nullptr;
-}
-
-LocalFrame* FrameTree::firstLocalDescendant() const
-{
-    for (auto* child = firstChild(); child; child = child->tree().traverseNext()) {
-        if (auto* localChild = dynamicDowncast<LocalFrame>(child))
-            return localChild;
-    }
-    return nullptr;
-}
-
-LocalFrame* FrameTree::nextLocalSibling() const
-{
-    for (auto* sibling = nextSibling(); sibling; sibling = sibling->tree().nextSibling()) {
-        if (auto* localSibling = dynamicDowncast<LocalFrame>(sibling))
-            return localSibling;
-    }
     return nullptr;
 }
 

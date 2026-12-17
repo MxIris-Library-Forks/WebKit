@@ -505,7 +505,7 @@ platform/graphics/cocoa/TextTrackRepresentationCocoa.mm @nonARC
 platform/graphics/cocoa/TransformationMatrixCocoa.cpp
 platform/graphics/cocoa/UnrealizedCoreTextFont.cpp
 platform/graphics/cocoa/VP9UtilitiesCocoa.mm @nonARC @no-unify // Includes libwebrtc headers with macro pollution.
-platform/graphics/cocoa/VideoTargetCocoa.mm @nonARC @no-unify-when(bundle<=8)
+platform/graphics/cocoa/VideoTargetCocoa.mm @nonARC @no-unify // Includes WebCore-Swift.h.
 platform/graphics/cocoa/WebActionDisablingCALayerDelegate.mm @nonARC
 platform/graphics/cocoa/WebCoreCALayerExtras.mm @nonARC
 platform/graphics/cocoa/WebCoreDecompressionSession.mm @nonARC
@@ -515,7 +515,6 @@ platform/graphics/cocoa/VideoTrackPrivateWebM.cpp
 platform/graphics/cocoa/WebLayer.mm @nonARC
 platform/graphics/cocoa/controls/ApplePayButtonCocoa.mm @nonARC
 platform/graphics/cocoa/controls/ControlFactoryCocoa.mm @nonARC
-platform/graphics/coretext/ComplexTextControllerCoreText.mm @nonARC
 platform/graphics/coretext/DrawGlyphsRecorder.cpp
 platform/graphics/coretext/FontCascadeCoreText.cpp
 platform/graphics/coretext/FontCoreText.cpp
@@ -524,6 +523,7 @@ platform/graphics/coretext/FontPlatformDataCoreText.cpp
 platform/graphics/coretext/GlyphPageCoreText.cpp
 platform/graphics/coretext/SimpleFontDataCoreText.cpp
 platform/graphics/coretext/TextMatrixCoreText.cpp
+platform/graphics/coretext/TextShaperCoreText.mm @nonARC
 platform/graphics/cv/CVUtilities.mm @nonARC
 platform/graphics/cv/ImageTransferSessionVT.mm @nonARC
 platform/graphics/cv/PixelBufferConformerCV.cpp

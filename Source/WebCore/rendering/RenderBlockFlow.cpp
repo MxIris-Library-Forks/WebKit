@@ -51,6 +51,7 @@
 #include "Logging.h"
 #include "LogicalSelectionOffsetCachesInlines.h"
 #include "NodeName.h"
+#include "PaintSelectionFillTracker.h"
 #include "PlacedFloats.h"
 #include "PositionedLayoutConstraints.h"
 #include "RenderAncestorIterator.h"
@@ -760,8 +761,9 @@ void RenderBlockFlow::layoutBlock(RelayoutChildren relayoutChildren, LayoutUnit 
             // Adjust repaint rect for scroll offset
             repaintRect.moveBy(-scrollPosition());
 
-            // Don't allow this rect to spill out of our overflow box.
-            repaintRect.intersect(LayoutRect(LayoutPoint(), borderBoxSize()));
+            // Don't allow this rect to spill out of our overflow box, unless a composited scroller paints the content outside it.
+            if (!usesCompositedScrolling())
+                repaintRect.intersect(LayoutRect(LayoutPoint(), borderBoxSize()));
         }
 
         // Make sure the rect is still non-empty after intersecting for overflow above
@@ -888,6 +890,18 @@ void RenderBlockFlow::dirtyForLayoutFromPercentageHeightDescendantsIfBasisChange
 
 LayoutUnit RenderBlockFlow::shiftForAlignContent(LayoutUnit intrinsicLogicalHeight, LayoutUnit& repaintLogicalTop, LayoutUnit& repaintLogicalBottom)
 {
+    if (CheckedPtr inlineLayout = this->inlineLayout()) {
+        auto contentTopAndBottomBeforeAlignment = inlineContentTopAndBottomIncludingInkOverflow();
+        auto borderPaddingAndScrollbarLogicalHeight = borderAndPaddingLogicalHeight() + scrollbarLogicalHeight();
+        auto space = inlineLayout->applyAlignContent(logicalHeight() - borderPaddingAndScrollbarLogicalHeight, intrinsicLogicalHeight - borderPaddingAndScrollbarLogicalHeight);
+        auto contentTopAndBottomAfterAlignment = inlineContentTopAndBottomIncludingInkOverflow();
+        if (contentTopAndBottomAfterAlignment != contentTopAndBottomBeforeAlignment) {
+            repaintLogicalTop = std::min(repaintLogicalTop, LayoutUnit::fromFloatFloor(std::min(contentTopAndBottomBeforeAlignment.first, contentTopAndBottomAfterAlignment.first)));
+            repaintLogicalBottom = std::max(repaintLogicalBottom, LayoutUnit::fromFloatCeil(std::max(contentTopAndBottomBeforeAlignment.second, contentTopAndBottomAfterAlignment.second)));
+        }
+        return space;
+    }
+
     auto alignment = style().alignContent().resolve();
 
     // Exit if no alignment necessary.
@@ -908,26 +922,22 @@ LayoutUnit RenderBlockFlow::shiftForAlignContent(LayoutUnit intrinsicLogicalHeig
         space = space / 2;
 
     // Now shift all our content.
-    if (CheckedPtr inlineLayout = this->inlineLayout())
-        inlineLayout->shiftLinesByInBlockDirection(space);
-    else {
-        for (CheckedPtr child = firstChildBox(); child; child = child->nextSiblingBox()) {
-            // A float is in our float list too and moves with it below, so leave it alone here.
-            if (child->isFloating())
-                continue;
-            setLogicalTopForChild(*child, logicalTopForChild(*child) + space);
-            if (child->isOutOfFlowPositioned() && child->style().hasStaticBlockPosition(isHorizontalWritingMode())) {
-                ASSERT(child->layer());
-                child->layer()->setStaticBlockPosition(child->layer()->staticBlockPosition() + space);
-                child->setChildNeedsLayout(MarkingBehavior::OnlyThis);
-            }
+    for (CheckedPtr child = firstChildBox(); child; child = child->nextSiblingBox()) {
+        // A float is in our float list too and moves with it below, so leave it alone here.
+        if (child->isFloating())
+            continue;
+        setLogicalTopForChild(*child, logicalTopForChild(*child) + space);
+        if (child->isOutOfFlowPositioned() && child->style().hasStaticBlockPosition(isHorizontalWritingMode())) {
+            ASSERT(child->layer());
+            child->layer()->setStaticBlockPosition(child->layer()->staticBlockPosition() + space);
+            child->setChildNeedsLayout(MarkingBehavior::OnlyThis);
         }
     }
     if (m_placedFloats) {
-        auto shiftX = isHorizontalWritingMode() ? 0_lu : -space;
+        auto shiftX = isHorizontalWritingMode() ? 0_lu : space;
         auto shiftY = isHorizontalWritingMode() ? space : 0_lu;
         for (size_t index = 0; index < m_placedFloats->list().size(); ++index) {
-            m_placedFloats->moveOnBlockAxis(index, isHorizontalWritingMode() ? shiftY : shiftX);
+            m_placedFloats->moveOnBlockAxis(index, space);
             // Only a float this container lays out moves with this container's content. Anything else in the list is a copy of an entry in another box's list.
             CheckedRef floatBox = downcast<RenderBox>(*protect(m_placedFloats->list()[index].layoutBox())->rendererForIntegration());
             if (floatBox->containingBlock() == this)
@@ -935,12 +945,10 @@ LayoutUnit RenderBlockFlow::shiftForAlignContent(LayoutUnit intrinsicLogicalHeig
         }
     }
 
-    // Update repaint region.
     if (space < 0_lu)
         repaintLogicalTop += space;
     else
         repaintLogicalBottom += space;
-
     return space;
 }
 
@@ -3772,7 +3780,7 @@ GapRects RenderBlockFlow::inlineSelectionGaps(const RenderBlock& rootBlock, cons
                     LayoutRect gapRect = rootBlock.logicalRectToPhysicalRect(rootBlockPhysicalPosition, logicalRect);
                     if (isPreviousBoxSelected && gapRect.width() > 0 && gapRect.height() > 0) {
                         if (paintInfo && box->renderer().parent()->usedStyle().visibility() == UsedVisibility::Visible)
-                            paintInfo->context().fillRect(snapRectToDevicePixels(gapRect, documentState().deviceScaleFactor), protect(box->renderer().parent())->selectionBackgroundColor());
+                            Paint::fillSelectionRect(*paintInfo, snapRectToDevicePixels(gapRect, documentState().deviceScaleFactor), protect(box->renderer().parent())->selectionBackgroundColor());
                         // VisibleSelection may be non-contiguous, see comment above.
                         result.uniteCenter(gapRect);
                     }
@@ -4528,9 +4536,9 @@ void RenderBlockFlow::layoutInlineContent(RelayoutChildren relayoutChildren, Lay
     auto mayRunSimpleBlockContentInInlineLayout = [&] {
         if (!inlineContentStatus.onlyBlockContentNeedsLayout || !*inlineContentStatus.onlyBlockContentNeedsLayout)
             return false;
-        // layoutSimpleBlockContentInInline() keeps the previous used height, which layoutBlock() would take for the content height under min-height or max-height.
+        // layoutSimpleBlockContentInInline() keeps the previous used height, which layoutBlock() would take for the content height under min-height, max-height or align-content.
         auto& logicalMinHeight = style().logicalMinHeight();
-        return style().logicalMaxHeight().isNone() && (logicalMinHeight.isAuto() || logicalMinHeight.isKnownZero());
+        return style().logicalMaxHeight().isNone() && (logicalMinHeight.isAuto() || logicalMinHeight.isKnownZero()) && style().alignContent().isNormal();
     };
     if (mayRunSimpleBlockContentInInlineLayout()) {
         auto marginInfo = MarginInfo { *this, MarginInfo::IgnoreScrollbarForAfterMargin::No };

@@ -1399,6 +1399,7 @@ public:
     // Fenced components.
     virtual String mathFencedOpenString() const = 0;
     virtual String mathFencedCloseString() const = 0;
+    virtual String mathEncloseNotation() const = 0;
     virtual int mathLineThickness() const = 0;
 
     // Multiscripts components.
@@ -1501,7 +1502,7 @@ private:
     virtual void detachRemoteParts(AccessibilityDetachmentType) = 0;
     virtual void detachPlatformWrapper(AccessibilityDetachmentType) = 0;
 
-    void ariaTreeRows(AXCoreObject::AccessibilityChildrenVector& rows, AXCoreObject::AccessibilityChildrenVector& ancestors);
+    void ariaTreeRows(OrderedHashSet<Ref<AXCoreObject>>& rows, HashSet<Ref<AXCoreObject>>& ancestors);
 
     size_t indexInSiblings(const AccessibilityChildrenVector&) const;
 

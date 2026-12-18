@@ -36,6 +36,7 @@
 #include "HTMLIFrameElement.h"
 #include "InspectorInstrumentation.h"
 #include "LocalDOMWindow.h"
+#include "LocalFrameInlines.h"
 #include "LocalFrameView.h"
 #include "NavigationScheduler.h"
 #include "NodeDocument.h"
@@ -50,6 +51,7 @@
 #include "WindowProxy.h"
 #include <ranges>
 #include <wtf/Assertions.h>
+#include <wtf/Borrow.h>
 #include <wtf/NeverDestroyed.h>
 
 namespace WebCore {
@@ -439,6 +441,44 @@ void Frame::setPrinting(bool printing, FloatSize pageSize, FloatSize originalPag
     m_isPrinting = printing;
     if (notifyUIProcess == NotifyUIProcess::Yes && m_settings->siteIsolationEnabled())
         loaderClient().setPrinting(printing, pageSize, originalPageSize, maximumShrinkRatio, shouldAdjustViewSize);
+}
+
+void Frame::forEachDocument(NOESCAPE const Function<void(Document&)>& functor) const
+{
+    RefPtr stayWithin = tree().parent() ? this : nullptr;
+
+    Vector<Ref<Document>, 8> documents;
+    for (RefPtr frame = this; frame; frame = frame->tree().traverseNext(stayWithin.get())) {
+        RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);
+        if (!localFrame)
+            continue;
+        if (RefPtr document = localFrame->document())
+            documents.append(document.releaseNonNull());
+    }
+
+    for (auto& document : borrow(documents))
+        functor(document);
+}
+
+void Frame::dispatchBeforePrintEvent()
+{
+    Vector<Ref<Document>> documents;
+    forEachDocument([&](Document& document) {
+        document.setIsDispatchingBeforePrintEvent(true);
+        documents.append(document);
+    });
+
+    for (auto& document : borrow(documents))
+        document->dispatchBeforePrintEvent();
+    for (auto& document : borrow(documents))
+        document->setIsDispatchingBeforePrintEvent(false);
+}
+
+void Frame::dispatchAfterPrintEvent()
+{
+    forEachDocument([](Document& document) {
+        document.dispatchAfterPrintEvent();
+    });
 }
 
 SecurityOrigin& Frame::topOrigin() const

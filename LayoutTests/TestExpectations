@@ -1139,8 +1139,6 @@ imported/w3c/web-platform-tests/html/rendering/non-replaced-elements/the-page/bo
 imported/w3c/web-platform-tests/html/rendering/non-replaced-elements/the-page/body-margin-2l.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/rendering/replaced-elements/embedded-content/change-src-while-not-displayed.html [ ImageOnlyFailure Pass ]
 imported/w3c/web-platform-tests/html/rendering/replaced-elements/images/input-image-content.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/rendering/widgets/button-layout/anonymous-button-content-box.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/rendering/widgets/button-layout/display-none-or-contents.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/rendering/widgets/button-layout/input-type-button-clip.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/rendering/widgets/the-select-element/option-checked-styling.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/rendering/widgets/input-checkbox-zero-size.html [ ImageOnlyFailure ]
@@ -1179,6 +1177,9 @@ webkit.org/b/325516 http/tests/document-isolation-policy [ Skip ]
 
 # Times out.
 webkit.org/b/214155 imported/w3c/web-platform-tests/html/cross-origin-embedder-policy/blob.https.html [ Skip ]
+
+# Times out: the CORP check of the embedder policy blocks a blob: navigation.
+imported/w3c/web-platform-tests/html/cross-origin-embedder-policy/cross-origin-iframe-navigates-to-own-blob.https.html [ Skip ]
 
 # Newly imported WPT tests that are flaky.
 webkit.org/b/227649 imported/w3c/web-platform-tests/beacon/beacon-basic.https.window.html [ Failure Pass ]
@@ -3196,7 +3197,6 @@ imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-3.html [ Im
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-4.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-5.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-6.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-7.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-composite-2d.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-image-cors-001.sub.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-image-svg-gradient-zoomed.html [ ImageOnlyFailure ]
@@ -3227,7 +3227,6 @@ webkit.org/b/229370 imported/w3c/web-platform-tests/css/css-masking/clip/clip-fi
 webkit.org/b/233543 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-image-ib-split.html [ ImageOnlyFailure ]
 webkit.org/b/233543 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-image-ib-split-2.html [ ImageOnlyFailure ]
 
-imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-1.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-2.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-composite-2c.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/mask-image/mask-clip-8.html [ ImageOnlyFailure ]
@@ -4628,6 +4627,7 @@ imported/w3c/web-platform-tests/css/css-sizing/fit-content-max-inline-size.tenta
 imported/w3c/web-platform-tests/css/css-sizing/fit-content-min-inline-size.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/intrinsic-percent-replaced-023.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/intrinsic-percent-replaced-030.tentative.html [ ImageOnlyFailure ]
+webkit.org/b/335788 imported/w3c/web-platform-tests/css/css-sizing/intrinsic-percent-replaced-037.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/replaced-max-height-min-content.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/replaced-min-height-min-content.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/aspect-ratio/replaced-element-047.tentative.html [ ImageOnlyFailure ]
@@ -4637,7 +4637,6 @@ imported/w3c/web-platform-tests/css/css-sizing/stretch/cache-miss-001.html [ Ima
 imported/w3c/web-platform-tests/css/css-sizing/replaced-max-width-with-height-fit-content.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/replaced-max-width-with-height-max-content.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/replaced-max-width-with-height-min-content.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-cross-origin.sub.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-meta-after-head.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-meta-dynamic-append-to-doc.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-meta-dynamic-append.html [ ImageOnlyFailure ]
@@ -4646,7 +4645,23 @@ imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-ifra
 imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-meta-dynamic-write.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-request-resize.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-navigation.html [ Skip ]
+# Responsive iframes are not implemented. These wait for a resize that never happens and time out.
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-cross-origin.sub.html [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?container=subdomain,origin=cross,allow=wildcard,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?container=subdomain,origin=same,allow=wildcard,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=cross,allow=parent,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=cross,allow=star,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=same,allow=http,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=same,allow=multiple,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=same,allow=parent,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=same,allow=self,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=same,allow=star,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=subdomain,allow=parent,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-allow-origins.html?origin=subdomain,allow=star,expect=400 [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-navigation.html?origin=cross [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-navigation.html?origin=same [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-navigation-unsized.html?origin=cross [ Skip ]
+imported/w3c/web-platform-tests/css/css-sizing/responsive-iframe/responsive-iframe-navigation-unsized.html?origin=same [ Skip ]
 
 # wpt css-text-decor failures
 webkit.org/b/230041 imported/w3c/web-platform-tests/css/css-text-decor/text-decoration-color-selection-pseudo-01.html [ ImageOnlyFailure ]
@@ -5707,6 +5722,7 @@ imported/w3c/web-platform-tests/css/css-contain/content-visibility/content-visib
 imported/w3c/web-platform-tests/css/css-contain/counter-scoping-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-contain/counter-scoping-002.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-contain/counter-scoping-004.html [ ImageOnlyFailure ]
+imported/w3c/web-platform-tests/css/css-contain/counter-scoping-005.html [ ImageOnlyFailure ]
 
 # Flaky css-contain test
 imported/w3c/web-platform-tests/css/css-contain/content-visibility/animation-display-lock.html [ Failure Pass ]
@@ -8815,6 +8831,10 @@ webkit.org/b/329242 fast/webcodecs/videoframe-copyto-video-decoder-hevc-12bit.ht
 # Debug assertion in RenderLayer::recursiveUpdateLayerPositions (repaintRects mismatch on the RenderSVGRoot).
 webkit.org/b/328364 imported/w3c/web-platform-tests/svg/as-image/external-resource-data-url-import.sub.html [ Pass Crash ]
 webkit.org/b/328364 imported/w3c/web-platform-tests/svg/as-image/external-resource-data-url-sheet.sub.html [ Pass Crash ]
+
+[ Debug ] svg/as-image/svg-image-leak-loader.html [ Pass Crash ] # rdar://178675467
+
+webkit.org/b/335732 [ Debug ] webaudio/audioworklet-exception-handling.html [ Pass Crash Timeout ]
 
 imported/w3c/web-platform-tests/css/CSS2/floats-clear/floats-143.xht [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/CSS2/floats-clear/margin-collapse-134.xht [ ImageOnlyFailure ]

@@ -40,6 +40,7 @@ class RenderMathMLFraction;
 class RenderMathMLMenclose;
 class RenderMathMLPadded;
 class RenderMathMLScripts;
+class RenderMathMLOperator;
 class RenderMathMLSpace;
 class RenderMathMLUnderOver;
 class RenderMeter;
@@ -68,6 +69,7 @@ private:
     static void updateListBox(const Element&, RenderListBox&);
     static void updateMenuList(const Element&, RenderMenuList&);
 #if ENABLE(MATHML)
+    static void updateMathMLOperator(RenderMathMLOperator&);
     static void updateMathMLSpace(const Element&, RenderMathMLSpace&);
     static void updateMathMLPadded(const Element&, RenderMathMLPadded&);
     static void updateMathMLFraction(const Element&, RenderMathMLFraction&);

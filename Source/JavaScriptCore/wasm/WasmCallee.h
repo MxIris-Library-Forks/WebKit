@@ -84,8 +84,8 @@ public:
 
     const HandlerInfo* handlerForIndex(JSWebAssemblyInstance&, unsigned, const Tag*);
 
-    const FixedVector<HandlerInfo>& exceptionHandlers() const LIFETIME_BOUND;
-    bool hasExceptionHandlers() const { return !exceptionHandlers().isEmpty(); }
+    NODELETE const FixedVector<HandlerInfo>& exceptionHandlers() const LIFETIME_BOUND;
+    NODELETE bool hasExceptionHandlers() const { return !exceptionHandlers().isEmpty(); }
 
     void dump(PrintStream&) const;
     void dumpSimpleName(PrintStream&) const;
@@ -108,7 +108,7 @@ protected:
     JS_EXPORT_PRIVATE Callee(Wasm::CompilationMode);
     JS_EXPORT_PRIVATE Callee(Wasm::CompilationMode, FunctionSpaceIndex, std::pair<const String*, RefPtr<NameSection>>&&);
 
-    static const FixedVector<HandlerInfo>& emptyExceptionHandlers();
+    NODELETE static const FixedVector<HandlerInfo>& emptyExceptionHandlers();
     const FixedVector<HandlerInfo>& exceptionHandlersImpl() const LIFETIME_BOUND { return emptyExceptionHandlers(); }
 
     template<typename Func>
@@ -509,11 +509,13 @@ public:
         // can bootstrap on m_data's address dependency.
         const uint8_t* m_argumINTBytecode { nullptr };
         const uint8_t* m_uINTBytecode { nullptr };
-        unsigned m_maxFrameSizeInV128 { 0 };
+        unsigned m_stackCheckSizeInV128 { 0 }; // Only for IPInt's own stack overflow check.
         unsigned m_localSizeToAlloc { 0 };
         unsigned m_numRethrowSlotsToAlloc { 0 };
         unsigned m_numLocals { 0 };
         unsigned m_maxCalleeStackSize { 0 };
+        unsigned m_maxStackSize { 0 };
+        unsigned m_maxTryDepth { 0 };
         float m_expectedFunctionCost { 0 };
         int32_t m_tierUpPrologueIncrement { 0 };
         int32_t m_tierUpEpilogueIncrement { 0 };
@@ -575,8 +577,11 @@ public:
     const HotLocals& hotLocals() const LIFETIME_BOUND { return parsedData().m_hotLocals; }
 
     unsigned rethrowSlots() const { return parsedData().m_numRethrowSlotsToAlloc; }
-    unsigned maxFrameSizeInV128() const { return parsedData().m_maxFrameSizeInV128; }
+
+    // Counts that other tiers use to size their own frames.
     unsigned maxCalleeStackSize() const { return parsedData().m_maxCalleeStackSize; }
+    unsigned maxStackSize() const { return parsedData().m_maxStackSize; }
+    unsigned maxTryDepth() const { return parsedData().m_maxTryDepth; }
 
     const Vector<FunctionSpaceIndex>& callTargets() const LIFETIME_BOUND { return parsedData().m_callTargets; }
     unsigned numCallProfiles() const { return parsedData().m_callTargets.size(); }
@@ -606,7 +611,7 @@ private:
     CodePtr<WasmEntryPtrTag> entrypointImpl() const { return m_entrypoint; }
     std::tuple<void*, void*> rangeImpl() const { return { nullptr, nullptr }; };
     JS_EXPORT_PRIVATE const RegisterAtOffsetList* calleeSaveRegistersImpl();
-    const FixedVector<HandlerInfo>& exceptionHandlersImpl() const LIFETIME_BOUND;
+    NODELETE const FixedVector<HandlerInfo>& exceptionHandlersImpl() const LIFETIME_BOUND;
 
     FunctionCodeIndex m_functionIndex;
     mutable unsigned m_codeHash { 0 };

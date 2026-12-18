@@ -674,9 +674,6 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	GPUProcess/GPUProcessCreationParameters.serialization.in \
 	GPUProcess/GPUProcessPreferences.serialization.in \
 	GPUProcess/GPUProcessSessionParameters.serialization.in \
-	GPUProcess/graphics/PathSegment.serialization.in \
-	GPUProcess/graphics/RemoteGraphicsContextGLInitializationState.serialization.in \
-	GPUProcess/graphics/WebGPU/RemoteGPURequestAdapterResponse.serialization.in \
 	GPUProcess/media/AudioTrackPrivateRemoteConfiguration.serialization.in \
 	GPUProcess/media/InitializationSegmentInfo.serialization.in \
 	GPUProcess/media/MediaDescriptionInfo.serialization.in \
@@ -826,6 +823,7 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/FrameTreeNodeData.serialization.in \
 	Shared/FullScreenMediaDetails.serialization.in \
 	Shared/Gamepad/GamepadData.serialization.in \
+	Shared/GPUProcessConnectionInfo.serialization.in \
 	Shared/GPUProcessConnectionParameters.serialization.in \
 	Shared/GPUProcessMediaCodecCapabilities.serialization.in \
 	Shared/GoToBackForwardItemParameters.serialization.in \
@@ -845,7 +843,9 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/LayerTreeContext.serialization.in \
 	Shared/LoadParameters.serialization.in \
 	Shared/LoginDetectionMethod.serialization.in \
+	Shared/MediaOverridesForTesting.serialization.in \
 	Shared/MediaPlaybackState.serialization.in \
+	Shared/MediaTimeUpdateData.serialization.in \
 	Shared/Model.serialization.in \
 	Shared/ModelProcessConnectionParameters.serialization.in \
 	Shared/MonotonicObjectIdentifier.serialization.in \
@@ -865,6 +865,13 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/PushMessageForTesting.serialization.in \
 	Shared/RTCNetwork.serialization.in \
 	Shared/RTCPacketOptions.serialization.in \
+	Shared/RemoteAudioSessionConfiguration.serialization.in \
+	Shared/RemoteAudioVideoRendererState.serialization.in \
+	Shared/RemoteCDMConfiguration.serialization.in \
+	Shared/RemoteCDMInstanceConfiguration.serialization.in \
+	Shared/RemoteMediaPlayerConfiguration.serialization.in \
+	Shared/RemoteMediaPlayerState.serialization.in \
+	Shared/RemoteVideoFrameProxyProperties.serialization.in \
 	Shared/RemoteWebTouchEvent.serialization.in \
 	Shared/RemoteWorkerInitializationData.serialization.in \
 	Shared/RemoteWorkerType.serialization.in \
@@ -945,7 +952,11 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/cf/CoreIPCSecCertificate.serialization.in \
 	Shared/cf/CoreIPCSecKeychainItem.serialization.in \
 	Shared/cf/CoreIPCSecTrust.serialization.in \
+	Shared/graphics/BufferIdentifierSet.serialization.in \
 	Shared/graphics/DisplayListData.serialization.in \
+	Shared/graphics/PathSegment.serialization.in \
+	Shared/graphics/PrepareBackingStoreBuffersData.serialization.in \
+	Shared/graphics/RemoteGraphicsContextGLInitializationState.serialization.in \
 	Shared/graphics/RemoteImageBufferSetConfiguration.serialization.in \
 	Shared/mac/PDFContextMenuItem.serialization.in \
 	Shared/mac/WebHitTestResultPlatformData.serialization.in \
@@ -955,6 +966,7 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/WebsiteData/WebsiteData.serialization.in \
 	Shared/WebsiteData/WebsiteDataFetchOption.serialization.in \
 	Shared/WebsiteData/WebsiteDataType.serialization.in \
+	Shared/WebGPU/RemoteGPURequestAdapterResponse.serialization.in \
 	Shared/WebGPU/WebGPUBindGroupDescriptor.serialization.in \
 	Shared/WebGPU/WebGPUBindGroupLayoutDescriptor.serialization.in \
 	Shared/WebGPU/WebGPUBindGroupLayoutEntry.serialization.in \
@@ -1021,18 +1033,6 @@ SERIALIZATION_DESCRIPTION_FILES = \
 	Shared/XR/XRSystem.serialization.in \
 	Shared/WebUserContentControllerDataTypes.serialization.in \
 	UIProcess/Extensions/WebExtension.serialization.in \
-	WebProcess/GPU/GPUProcessConnectionInfo.serialization.in \
-	WebProcess/GPU/graphics/BufferIdentifierSet.serialization.in \
-	WebProcess/GPU/graphics/PrepareBackingStoreBuffersData.serialization.in \
-	WebProcess/GPU/media/MediaOverridesForTesting.serialization.in \
-	WebProcess/GPU/media/MediaTimeUpdateData.serialization.in \
-	WebProcess/GPU/media/RemoteCDMConfiguration.serialization.in \
-	WebProcess/GPU/media/RemoteCDMInstanceConfiguration.serialization.in \
-	WebProcess/GPU/media/RemoteAudioSessionConfiguration.serialization.in \
-	WebProcess/GPU/media/RemoteMediaPlayerConfiguration.serialization.in \
-	WebProcess/GPU/media/RemoteAudioVideoRendererState.serialization.in \
-	WebProcess/GPU/media/RemoteMediaPlayerState.serialization.in \
-	WebProcess/GPU/media/RemoteVideoFrameProxyProperties.serialization.in \
 	WebProcess/GPU/webrtc/SharedVideoFrame.serialization.in \
 	WebProcess/Media/RemoteMediaSessionState.serialization.in \
 	WebProcess/MediaStream/MediaDeviceSandboxExtensions.serialization.in \

@@ -3549,9 +3549,9 @@ void Element::removingSteps(RemovalType removalType, ContainerNode& oldParentOfR
     }
 }
 
-void Element::movingSteps(MovingType movingType, ContainerNode& oldParent)
+void Element::movingSteps(MovingType movingType, ContainerNode& oldParent, Node& subtreeRoot)
 {
-    ContainerNode::movingSteps(movingType, oldParent);
+    ContainerNode::movingSteps(movingType, oldParent, subtreeRoot);
 
     RefPtr htmlDocument = dynamicDowncast<HTMLDocument>(document());
     if (movingType.didRemoveFromOldTreeScope) {
@@ -5524,12 +5524,19 @@ void Element::requestFullscreen(FullscreenOptions&& options, RefPtr<DeferredProm
         }
     }
 
-    protect(protect(document())->fullscreen())->requestFullscreen(*this, DocumentFullscreen::FullscreenCheckType::EnforceIFrameAllowFullscreenRequirement, [promise = WTF::move(promise)](auto result) {
-        if (!promise)
+    protect(protect(document())->fullscreen())->requestFullscreen(*this, DocumentFullscreen::FullscreenCheckType::EnforceIFrameAllowFullscreenRequirement, [weakDocument = WeakPtr { document() }, promise = WTF::move(promise)](auto result) {
+        if (result.hasException()) {
+            // A rejected request never starts a session, so its keyboard lock mode must not outlive it.
+            if (RefPtr document = weakDocument.get())
+                protect(document->fullscreen())->setKeyboardLockMode(FullscreenOptions::KeyboardLock::None);
+
+            if (promise)
+                promise->reject(result.releaseException());
             return;
-        if (result.hasException())
-            return promise->reject(result.releaseException());
-        return promise->resolve();
+        }
+
+        if (promise)
+            promise->resolve();
     });
 }
 

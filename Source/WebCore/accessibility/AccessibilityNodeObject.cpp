@@ -366,7 +366,8 @@ LayoutRect AccessibilityNodeObject::boundingBoxRect() const
 {
     if (hasDisplayContents()) {
         LayoutRect contentsRect;
-        for (const auto& child : const_cast<AccessibilityNodeObject*>(this)->unignoredChildren())
+        auto childrenCopy = const_cast<AccessibilityNodeObject*>(this)->unignoredChildren();
+        for (const auto& child : childrenCopy)
             contentsRect.unite(child->elementRect());
 
         if (!contentsRect.isEmpty())
@@ -561,7 +562,7 @@ AccessibilityRole AccessibilityNodeObject::determineAccessibilityRoleFromNode(Tr
 
     auto elementName = element->elementName();
     if (elementName == ElementName::HTML_li)
-        return AccessibilityRole::ListItem;
+        return isListItemInNonListContainer(*element) ? AccessibilityRole::Generic : AccessibilityRole::ListItem;
     if (elementName == ElementName::HTML_button)
         return buttonRoleType();
     if (elementName == ElementName::HTML_legend)
@@ -931,6 +932,10 @@ bool AccessibilityNodeObject::canHaveChildren() const
     if (CheckedPtr renderer = this->renderer(); renderer && renderer->isListMarkerBox())
         return false;
 
+    // Content of <defs>, <clipPath>, <mask>, gradients and other SVG resources is never rendered on its own.
+    if (CheckedPtr renderer = this->renderer(); renderer && renderer->isRenderOrLegacyRenderSVGHiddenContainer())
+        return false;
+
     if (optGroupForLabel())
         return false;
 
@@ -1239,6 +1244,33 @@ bool AccessibilityNodeObject::isPressed() const
     return element && element->active();
 }
 
+bool AccessibilityNodeObject::isListItemInNonListContainer(const Element& element)
+{
+    if (element.elementName() != ElementName::HTML_li)
+        return false;
+
+    RefPtr parent = element.parentElement();
+    if (!parent)
+        return false;
+
+    auto parentName = parent->elementName();
+    if (parentName != ElementName::HTML_ul && parentName != ElementName::HTML_ol && parentName != ElementName::HTML_menu)
+        return false;
+
+    switch (ariaRoleToWebCoreRole(parent->attributeWithDefaultARIA(roleAttr))) {
+    case AccessibilityRole::Unknown:
+    case AccessibilityRole::List:
+    case AccessibilityRole::Directory:
+    case AccessibilityRole::Presentational:
+    // A listbox without options and a tree without tree items fall back to a list or group of list items.
+    case AccessibilityRole::ListBox:
+    case AccessibilityRole::Tree:
+        return false;
+    default:
+        return true;
+    }
+}
+
 bool AccessibilityNodeObject::isChecked() const
 {
     RefPtr node = this->node();
@@ -1499,8 +1531,13 @@ bool AccessibilityNodeObject::isFieldset() const
 
 AccessibilityButtonState AccessibilityNodeObject::checkboxOrRadioValue() const
 {
-    if (RefPtr input = dynamicDowncast<HTMLInputElement>(node()); input && (input->isCheckbox() || input->isRadioButton()))
-        return input->indeterminate() && !input->isSwitch() ? AccessibilityButtonState::Mixed : isChecked() ? AccessibilityButtonState::On : AccessibilityButtonState::Off;
+    if (RefPtr input = dynamicDowncast<HTMLInputElement>(node()); input && (input->isCheckbox() || input->isRadioButton())) {
+        if (input->indeterminate() && !input->isSwitch())
+            return AccessibilityButtonState::Mixed;
+        if (input->isCheckbox() && !input->isSwitch() && equalLettersIgnoringASCIICase(getAttribute(aria_checkedAttr), "mixed"_s))
+            return AccessibilityButtonState::Mixed;
+        return isChecked() ? AccessibilityButtonState::On : AccessibilityButtonState::Off;
+    }
 
     return AccessibilityObject::checkboxOrRadioValue();
 }
@@ -3339,7 +3376,8 @@ String AccessibilityNodeObject::textAsLabelFor(const AccessibilityObject& labele
 
     if (isNativeLabel()) {
         StringBuilder builder;
-        for (const auto& child : const_cast<AccessibilityNodeObject*>(this)->unignoredChildren()) {
+        auto childrenCopy = const_cast<AccessibilityNodeObject*>(this)->unignoredChildren();
+        for (const auto& child : childrenCopy) {
             if (child.ptr() == &labeledObject)
                 continue;
 
@@ -3622,6 +3660,12 @@ void AccessibilityNodeObject::visibleText(Vector<AccessibilityText>& textOrder) 
         if (RefPtr optionElement = dynamicDowncast<HTMLOptionElement>(node.get()); optionElement && optionElement->isRenderedWithBaseAppearance())
             mode.includeFocusableContent = true;
 
+#if PLATFORM(IOS_FAMILY)
+        // A button that exposes its interactive descendants still takes its name from all of its content.
+        if ((role() == AccessibilityRole::Button || role() == AccessibilityRole::ToggleButton) && exposesInteractiveDescendants())
+            mode.includeFocusableContent = true;
+#endif
+
         // Track nodes referenced via aria-labelledby to avoid double-counting them
         // when they're encountered again in the tree.
         HashSet<const Node*> nodesReferencedViaLabeledby;
@@ -3871,6 +3915,11 @@ URL AccessibilityNodeObject::url() const
     if (RefPtr areaElement = dynamicDowncast<HTMLAreaElement>(node))
         return areaElement->href();
 
+#if ENABLE(MATHML)
+    if (RefPtr mathElement = dynamicDowncast<MathMLElement>(node); mathElement && isLink())
+        return mathElement->getURLAttribute(MathMLNames::hrefAttr);
+#endif
+
 #if ENABLE(VIDEO)
     if (RefPtr video = dynamicDowncast<HTMLVideoElement>(node); video && isVideo())
         return video->currentSrc();
@@ -3928,8 +3977,8 @@ static bool shouldUseAccessibilityObjectInnerText(AccessibilityObject& object, T
     if (object.isDescendantOfBarrenParent())
         return true;
 
-    // Skip focusable children, so we don't include the text of links and controls.
-    if (object.canSetFocusAttribute() && !mode.includeFocusableContent)
+    // Skip focusable children, so we don't include the text of links and controls. Focusable images only contribute their text alternative, so keep them.
+    if (object.canSetFocusAttribute() && !mode.includeFocusableContent && !object.isImage())
         return false;
 
     if (mode.descendIntoContainers == DescendIntoContainers::No) {
@@ -3996,6 +4045,23 @@ static bool shouldPrependSpace(AccessibilityObject& object, AccessibilityObject*
         || (previousObject && needsSpaceFromDisplay(*previousObject))
         || object.isControl()
         || (previousObject && previousObject->isControl());
+}
+
+// Whitespace at the edge of a text node is not rendered where a line wraps, but it still separates words.
+static std::pair<bool, bool> whitespaceDroppedFromTextEdges(const AccessibilityObject& object, const String& renderedText)
+{
+    RefPtr text = dynamicDowncast<Text>(object.node());
+    if (!text || renderedText.isEmpty())
+        return { false, false };
+
+    const auto& data = text->data();
+    if (data.isEmpty())
+        return { false, false };
+
+    return {
+        isASCIIWhitespace(data[0]) && !isASCIIWhitespace(renderedText[0]),
+        isASCIIWhitespace(data[data.length() - 1]) && !isASCIIWhitespace(renderedText[renderedText.length() - 1])
+    };
 }
 
 static bool shouldPrependNewline(AccessibilityObject* previousObject)
@@ -4092,8 +4158,11 @@ String AccessibilityNodeObject::textUnderElement(TextUnderElementMode mode) cons
 
         auto childText = object.textUnderElement(mode);
         if (childText.length()) {
-            appendNameToStringBuilder(builder, WTF::move(childText), previousRequiresSpace || shouldPrependSpace(object, previous.get()), shouldPrependNewline(previous.get()));
+            auto [droppedLeadingSpace, droppedTrailingSpace] = whitespaceDroppedFromTextEdges(object, childText);
+            appendNameToStringBuilder(builder, WTF::move(childText), previousRequiresSpace || droppedLeadingSpace || shouldPrependSpace(object, previous.get()), shouldPrependNewline(previous.get()));
             previousRequiresSpace = false;
+            if (droppedTrailingSpace)
+                builder.append(' ');
         }
     };
 
@@ -4510,7 +4579,8 @@ String AccessibilityNodeObject::stringValue() const
     }
 
     if (isComboBox()) {
-        for (const auto& child : const_cast<AccessibilityNodeObject*>(this)->unignoredChildren()) {
+        auto childrenCopy = const_cast<AccessibilityNodeObject*>(this)->unignoredChildren();
+        for (const auto& child : childrenCopy) {
             if (!child->isListBox())
                 continue;
 
@@ -4610,7 +4680,8 @@ static String accessibleNameForNode(Node& node, Node* labelledbyNode, DescendInt
         if (axObject->isListBox())
             selectedChildren = axObject->selectedChildren();
         else if (axObject->isComboBox()) {
-            for (const auto& child : axObject->unignoredChildren()) {
+            auto childrenCopy = axObject->unignoredChildren();
+            for (const auto& child : childrenCopy) {
                 if (child->isListBox()) {
                     selectedChildren = child->selectedChildren();
                     break;
@@ -4814,20 +4885,15 @@ bool AccessibilityNodeObject::isFocused() const
         return false;
 
     Ref document = node()->document();
+
+    // The Document node behind a web area is never the focused element, so a web area is focused when its frame is.
+    if (role() == AccessibilityRole::WebArea) {
+        RefPtr frame = document->frame();
+        return frame && frame->selection().isFocusedAndActive();
+    }
+
     RefPtr focusedElement = document->focusedElement();
-    if (!focusedElement)
-        return false;
-
-    if (focusedElement.get() == node())
-        return true;
-
-    // A web area is represented by the Document node in the DOM tree which isn't focusable.
-    // Instead, check if the frame's selection is focused.
-    if (role() != AccessibilityRole::WebArea)
-        return false;
-
-    RefPtr frame = document->frame();
-    return frame ? frame->selection().isFocusedAndActive() : false;
+    return focusedElement && focusedElement.get() == node();
 }
 
 void AccessibilityNodeObject::setFocused(bool on)
@@ -4945,9 +5011,22 @@ AccessibilityRole AccessibilityNodeObject::determineAriaRoleAttribute() const
 
     AccessibilityRole role = ariaRoleToWebCoreRole(ariaRole);
 
+    // An invalidated presentational role falls back to the implicit role, which for a custom element includes its ElementInternals role.
+    auto implicitRoleForInvalidatedPresentationalRole = [&] {
+        RefPtr element = this->element();
+        CheckedPtr defaultARIA = element ? element->customElementDefaultARIAIfExists() : nullptr;
+        if (!defaultARIA)
+            return AccessibilityRole::Unknown;
+
+        auto defaultRole = ariaRoleToWebCoreRole(defaultARIA->valueForAttribute(*element, roleAttr));
+        if (defaultRole == AccessibilityRole::Presentational)
+            return AccessibilityRole::Unknown;
+        return defaultRole == AccessibilityRole::Button ? buttonRoleType() : defaultRole;
+    };
+
     // ARIA states if an item can get focus, it should not be presentational.
     if (role == AccessibilityRole::Presentational && canSetFocusAttribute())
-        return AccessibilityRole::Unknown;
+        return implicitRoleForInvalidatedPresentationalRole();
 
     if (role == AccessibilityRole::Button)
         role = buttonRoleType();
@@ -4964,7 +5043,7 @@ AccessibilityRole AccessibilityNodeObject::determineAriaRoleAttribute() const
 
     // Presentational roles are invalidated by the presence of ARIA attributes.
     if (role == AccessibilityRole::Presentational && supportsARIAAttributes())
-        role = AccessibilityRole::Unknown;
+        role = implicitRoleForInvalidatedPresentationalRole();
 
     // https://w3c.github.io/aria/#document-handling_author-errors_roles
     // In situations where an author has not specified names for the form and

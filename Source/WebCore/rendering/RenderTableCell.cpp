@@ -235,16 +235,15 @@ bool RenderTableCell::computeIntrinsicPadding(LayoutUnit heightConstraint)
 
     auto intrinsicPaddingBefore = oldIntrinsicPaddingBefore;
     auto alignment = style().verticalAlign();
-    if (auto alignContent = style().alignContent(); !alignContent.isNormal()) {
-        auto resolveAlignedContent = alignContent.resolve();
+    if (auto alignContent = usedStyle().alignContent(); !alignContent.isNormal()) {
         // align-content overrides vertical-align
-        if (resolveAlignedContent.position() == ContentPosition::Baseline)
+        if (alignContent.position() == ContentPosition::Baseline)
             alignment = CSS::Keyword::Baseline { };
-        else if (resolveAlignedContent.isCentered())
+        else if (alignContent.isCentered())
             alignment = CSS::Keyword::Middle { };
-        else if (resolveAlignedContent.isStartward())
+        else if (alignContent.isStartward())
             alignment = CSS::Keyword::Top { };
-        else if (resolveAlignedContent.isEndward())
+        else if (alignContent.isEndward())
             alignment = CSS::Keyword::Bottom { };
     }
 
@@ -1045,7 +1044,7 @@ CollapsedBorderValue RenderTableCell::computeCollapsedAfterBorder(IncludeBorderC
     // For a cell spanning multiple rows, the after border should match with the border
     // of the last row in the span, not the first row.
     size_t lastRowIndex = rowIndex() + rowSpan() - 1;
-    if (CheckedPtr lastRowInSpan = section()->rowRendererAt(lastRowIndex)) {
+    if (CheckedPtr lastRowInSpan = protect(section())->rowRendererAt(lastRowIndex)) {
         result = chooseBorder(result, CollapsedBorderValue(lastRowInSpan->style().borderAfter(tableWritingMode()), includeColor ? resolvedBorderColor(protect(lastRowInSpan->style()), afterColorProperty) : Color(), BorderPrecedence::Row, lastRowInSpan->style().usedZoomForLength(), deviceScaleFactor));
         if (!result.exists())
             return result;
@@ -1318,8 +1317,9 @@ void RenderTableCell::scrollbarsChanged(bool horizontalScrollbarChanged, bool ve
         return;
 
     // Shrink our intrinsic padding as much as possible to accommodate the scrollbar.
-    if ((WTF::holdsAlternative<CSS::Keyword::Middle>(style().verticalAlign()) && style().alignContent().isNormal())
-        || style().alignContent().resolve().isCentered()) {
+    auto alignContent = usedStyle().alignContent();
+    if ((WTF::holdsAlternative<CSS::Keyword::Middle>(style().verticalAlign()) && alignContent.isNormal())
+        || alignContent.isCentered()) {
         LayoutUnit totalHeight = logicalHeight();
         LayoutUnit heightWithoutIntrinsicPadding = totalHeight - intrinsicPaddingBefore() - intrinsicPaddingAfter();
         totalHeight -= scrollbarHeight;

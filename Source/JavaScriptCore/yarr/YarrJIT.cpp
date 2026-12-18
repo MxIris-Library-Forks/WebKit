@@ -5001,7 +5001,7 @@ class YarrGenerator final : public YarrJITInfo {
             }
 
             ++opIndex;
-        } while (opIndex < m_ops.size() && !hasExceededCodeSizeLimit());
+        } while (opIndex < m_ops.size());
 
         termMatchTargets.takeLast();
     }
@@ -5809,18 +5809,7 @@ class YarrGenerator final : public YarrJITInfo {
             case YarrOpCode::MatchFailed:
                 break;
             }
-        } while (opIndex && !hasExceededCodeSizeLimit());
-    }
-
-    bool hasExceededCodeSizeLimit()
-    {
-        if (m_failureReason)
-            return true;
-        if (m_jit.m_assembler.buffer().codeSize() > Options::maximumRegExpJITCodeSize()) [[unlikely]] {
-            m_failureReason = JITFailureReason::GeneratedCodeSizeTooLarge;
-            return true;
-        }
-        return false;
+        } while (opIndex);
     }
 
     bool isEOLStringListAlternative(const YarrOp& op)
@@ -5898,6 +5887,7 @@ class YarrGenerator final : public YarrJITInfo {
                         return l->m_minimumSize > r->m_minimumSize;
                     });
                     nestedDisjunction->m_alternatives.last()->m_isLastAlternative = true;
+                    RELEASE_ASSERT(nestedDisjunction->m_alternatives.last()->m_minimumSize == nestedDisjunction->m_minimumSize);
                 }
 
                 alternativeBeginOpCode = YarrOpCode::StringListAlternativeBegin;
@@ -7606,17 +7596,9 @@ public:
         generate();
         if (m_disassembler)
             m_disassembler->setEndOfGenerate(m_jit.label());
-        if (m_failureReason) {
-            codeBlock.setFallBackWithFailureReason(*m_failureReason);
-            return;
-        }
         backtrack();
         if (m_disassembler)
             m_disassembler->setEndOfBacktrack(m_jit.label());
-        if (m_failureReason) {
-            codeBlock.setFallBackWithFailureReason(*m_failureReason);
-            return;
-        }
 
         ptrdiff_t codeSize = MacroAssembler::differenceBetween(startOfMainCode, m_jit.label());
         bool canInline = ([&] -> bool {
@@ -8250,9 +8232,6 @@ static void dumpCompileFailure(JITFailureReason failure)
     case JITFailureReason::OffsetTooLarge:
         dataLog("Can't JIT because pattern exceeds string length limits\n");
         break;
-    case JITFailureReason::GeneratedCodeSizeTooLarge:
-        dataLog("Can't JIT because generated code size exceeds limit\n");
-        break;
     }
 }
 
@@ -8290,6 +8269,22 @@ void jitCompileInlinedTest(StackCheck* m_compilationThreadStackChecker, StringVi
     YarrGenerator<YarrJITRegisters> yarrGenerator(jit, vm, &boyerMooreData, jitRegisters, pattern, patternString, charSize, ExecutionMode::InlineTest);
     yarrGenerator.setStackChecker(m_compilationThreadStackChecker);
     yarrGenerator.compileInline(boyerMooreData, reservedFrameSizeInBytes);
+}
+
+void emitCallMatchOnly8BitCode(CCallHelpers& jit, VM& vm)
+{
+    GPRReg regExpGPR = GPRInfo::nonPreservedNonArgumentGPR0;
+    GPRReg codeGPR = GPRInfo::nonPreservedNonArgumentGPR1;
+    GPRReg stackLimitGPR = regExpGPR;
+
+    jit.storePtr(GPRInfo::callFrameRegister, &vm.topCallFrame);
+    jit.storePtr(regExpGPR, &vm.m_executingRegExp);
+    jit.loadPtr(vm.addressOfSoftStackLimit(), stackLimitGPR);
+    jit.storePtr(stackLimitGPR, CCallHelpers::Address(CCallHelpers::stackPointerRegister, MatchingContextHolder::offsetOfStackLimit()));
+    jit.move(CCallHelpers::stackPointerRegister, GPRInfo::argumentGPR4);
+    jit.move(CCallHelpers::TrustedImmPtr(nullptr), GPRInfo::argumentGPR3);
+    jit.call(codeGPR, YarrMatchOnly8BitPtrTag);
+    jit.store64(CCallHelpers::TrustedImm64(0), &vm.m_executingRegExp);
 }
 
 void YarrCodeBlock::dumpSimpleName(PrintStream& out) const

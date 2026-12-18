@@ -191,6 +191,7 @@ class PlatformSpeechSynthesisUtterance;
 class PlatformSpeechSynthesizer;
 class PrivateClickMeasurement;
 class PublicSuffix;
+class QuirksData;
 class Region;
 class RegistrableDomain;
 class ResourceError;
@@ -2526,7 +2527,7 @@ public:
 
     void callAfterNextPresentationUpdate(CompletionHandler<void()>&&);
 #if PLATFORM(IOS_FAMILY)
-    void callAfterRemoteFrameProcessesPresentForAnimatedResize(CompletionHandler<void()>&&);
+    void callAfterRemoteFrameProcessesPresentForAnimatedResize(Function<bool()>&& shouldContinue, CompletionHandler<void()>&&);
 #endif
     Awaitable<void> nextPresentationUpdate();
 
@@ -3374,12 +3375,6 @@ public:
     bool hasProvisionalPage() const { return m_provisionalPage; }
     bool isRemoteFrameNavigation(Ref<WebProcessProxy>);
 
-#if ENABLE(WEB_ARCHIVE)
-    NODELETE bool didLoadWebArchive() const;
-#else
-    bool didLoadWebArchive() const { return false; }
-#endif
-
 #if ENABLE(POINTER_LOCK)
     NODELETE RefPtr<WebProcessProxy> webContentPointerLockProcess();
     void clearWebContentPointerLockProcess();
@@ -3865,8 +3860,8 @@ private:
     void updateStringForFind(const String&);
 
     bool isValidPerformActionOnElementAuthorizationToken(const String& authorizationToken) const;
-    bool isDesktopClassBrowsingRecommended(const WebCore::ResourceRequest&) const;
-    bool useDesktopClassBrowsing(const API::WebsitePolicies&, const WebCore::ResourceRequest&) const;
+    bool isDesktopClassBrowsingRecommended(const WebCore::ResourceRequest&, const WebCore::QuirksData* resolvedQuirks = nullptr) const;
+    bool useDesktopClassBrowsing(const API::WebsitePolicies&, const WebCore::ResourceRequest&, const WebCore::QuirksData* resolvedQuirks = nullptr) const;
     static WebCore::ScreenOrientationType toScreenOrientationType(WebCore::IntDegrees);
 #endif
 
@@ -4240,6 +4235,10 @@ private:
 
 #if PLATFORM(COCOA)
     String presentingApplicationBundleIdentifier() const;
+    void callAfterNextPresentationUpdateForProcesses(const HashSet<Ref<WebProcessProxy>>&, CompletionHandler<void()>&&);
+#endif
+#if PLATFORM(IOS_FAMILY)
+    void callAfterRemoteFrameProcessesPresentAtDepth(size_t depth, Function<bool()>&& shouldContinue, CompletionHandler<void()>&&);
 #endif
 
     void setCustomUserAgentInternal();
@@ -4268,7 +4267,7 @@ private:
     bool isAlternateHTMLNavigationForFailingProvisionalLoad(std::optional<WebCore::NavigationIdentifier>, const WebProcessProxy&) const;
 
     Ref<WebProcessProxy> processForTheFrameItem(WebBackForwardListFrameItem&) const;
-    Ref<FrameState> copyFrameStateForBackForwardNavigation(WebBackForwardListFrameItem&) const;
+    Ref<FrameState> copyFrameStateForBackForwardNavigation(WebBackForwardListFrameItem&, WebProcessProxy&) const;
     RefPtr<WebProcessProxy> frameProcessForNonCachedBackForwardNavigation(WebBackForwardListFrameItem&) const;
 
     void setClientNavigationActivity(API::Navigation&);

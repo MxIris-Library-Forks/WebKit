@@ -441,17 +441,23 @@ TEST(SiteIsolation, MediaPlaybackAssertionStaysWithProcessThatPlaysAudio)
     }));
     EXPECT_FALSE([webView _hasAudibleMediaActivityForTestingInProcess:mainFrameProcess]);
 
+    callMethodOnFirstVideoElementInFrame(webView.get(), @"pause", [webView firstChildFrame]);
+    expectPlayingAudio(webView.get(), false, "Should not be playing audio after pausing remote frame"_s);
+
     callMethodOnFirstVideoElementInFrame(webView.get(), @"play", nil);
+    expectPlayingAudio(webView.get(), true, "Should be playing audio in main frame"_s);
     EXPECT_TRUE(Util::waitFor([&] {
         return [webView _hasAudibleMediaActivityForTestingInProcess:mainFrameProcess];
     }));
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![webView _hasAudibleMediaActivityForTestingInProcess:iframeProcess];
+    }));
 
     callMethodOnFirstVideoElementInFrame(webView.get(), @"pause", nil);
+    expectPlayingAudio(webView.get(), false, "Should not be playing audio after pausing main frame"_s);
     EXPECT_TRUE(Util::waitFor([&] {
         return ![webView _hasAudibleMediaActivityForTestingInProcess:mainFrameProcess];
     }));
-    EXPECT_TRUE([webView _isPlayingAudio]);
-    EXPECT_TRUE([webView _hasAudibleMediaActivityForTestingInProcess:iframeProcess]);
 }
 
 TEST(SiteIsolation, CrashedAudibleIFrameProcessStopsPagePlayingAudio)
@@ -2091,6 +2097,51 @@ TEST(SiteIsolation, EndPrintingIsRoutedToTheFrameThatStartedPrinting)
     EXPECT_TRUE(Util::waitFor([&] {
         return [[webView objectByEvaluatingJavaScript:@"window.printEvents.join(',')" inFrame:subframe.get()] isEqualToString:@"beforeprint,afterprint"];
     }));
+}
+
+TEST(SiteIsolation, PrintingMainFrameDispatchesPrintEventsInCrossSiteFrame)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<iframe src='https://b.com/subframe'></iframe>"_s } },
+        { "/subframe"_s, { "<script>"
+            "window.printEvents = [];"
+            "for (const event of ['beforeprint', 'afterprint'])"
+            "    window.addEventListener(event, () => window.printEvents.push(event + ':' + matchMedia('print').matches));"
+            "</script>"_s } },
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(server);
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://a.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigationAndLoadInSubframe];
+
+    RetainPtr<WKFrameInfo> mainFrame = [webView mainFrame].info;
+    RetainPtr<WKFrameInfo> subframe = [webView mainFrame].childFrames.firstObject.info;
+    EXPECT_NE([mainFrame _processIdentifier], [subframe _processIdentifier]);
+
+    __block bool computedPages = false;
+    [webView _computePagesForPrinting:[mainFrame _handle] completionHandler:^{
+        computedPages = true;
+    }];
+    Util::run(&computedPages);
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.matchMedia('print').matches" inFrame:subframe.get()] boolValue];
+    }));
+
+    __block bool endedPrinting = false;
+    [webView _endPrintingForTesting:^{
+        endedPrinting = true;
+    }];
+    Util::run(&endedPrinting);
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return ![[webView objectByEvaluatingJavaScript:@"window.matchMedia('print').matches" inFrame:subframe.get()] boolValue];
+    }));
+
+    EXPECT_TRUE(Util::waitFor([&] {
+        return [[webView objectByEvaluatingJavaScript:@"window.printEvents.includes('afterprint:false')" inFrame:subframe.get()] boolValue];
+    }));
+    EXPECT_WK_STREQ([webView objectByEvaluatingJavaScript:@"window.printEvents.join(',')" inFrame:subframe.get()], "beforeprint:false,afterprint:false");
 }
 
 TEST(SiteIsolation, PrintingSuspendsRenderingInCrossSiteFrame)

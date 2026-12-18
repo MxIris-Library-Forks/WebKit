@@ -1054,6 +1054,7 @@ void Document::commonTeardown()
         svgExtensions->pauseAnimations();
 
     clearScriptedAnimationController();
+    stopCanvasRecordingsForPrinting();
 
     m_documentFragmentForInnerOuterHTML = nullptr;
     m_frameMemoryMonitor = nullptr;
@@ -3515,6 +3516,12 @@ void Document::createRenderTree()
 
 void Document::didBecomeCurrentDocumentInFrame()
 {
+    // FIXME: Set these when the document is created.
+    if (!isTopDocument())
+        setCrossOriginOpenerPolicy(crossOriginOpenerPolicy());
+    if (!m_permissionsPolicy)
+        m_permissionsPolicy.emplace(*this);
+
     protect(frame()->script())->updateDocument();
 
     // Many of these functions have event handlers which can detach the frame synchronously, so we must check repeatedly in this function.
@@ -8278,6 +8285,10 @@ void Document::suspend(ReasonForSuspension reason)
     if (settings().serviceWorkersEnabled() && reason == ReasonForSuspension::BackForwardCache)
         setServiceWorkerConnection(nullptr);
 
+    // A cached document is outside the frame tree, so afterprint would never reach it.
+    if (reason == ReasonForSuspension::BackForwardCache)
+        stopCanvasRecordingsForPrinting();
+
     suspendScheduledTasks(reason);
 
     ASSERT(m_frame);
@@ -8938,7 +8949,7 @@ void Document::finishedParsing()
     RefPtr documentLoader = loader();
     bool isInMiddleOfInitializingIframe = documentLoader && documentLoader->isInFinishedLoadingOfEmptyDocument();
     if (hasBrowsingContext() && !isInMiddleOfInitializingIframe)
-        eventLoop().performMicrotaskCheckpoint(vm());
+        performMicrotaskCheckpoint();
 
     dispatchEvent(Event::create(eventNames().DOMContentLoadedEvent, Event::CanBubble::Yes, Event::IsCancelable::No));
 
@@ -9699,7 +9710,7 @@ void Document::reveal()
         inboundTransition->activateViewTransition();
 
         // FIXME: Clean up after running script given document.
-        eventLoop().performMicrotaskCheckpoint(vm());
+        performMicrotaskCheckpoint();
     }
 }
 
@@ -11787,7 +11798,7 @@ StyleOriginatedTimelinesController& Document::ensureStyleOriginatedTimelinesCont
 AnimationTriggersController& Document::ensureAnimationTriggersController()
 {
     if (!m_animationTriggersController)
-        lazyInitialize(m_animationTriggersController, makeUnique<AnimationTriggersController>());
+        lazyInitialize(m_animationTriggersController, makeUnique<AnimationTriggersController>(*this));
     return *m_animationTriggersController;
 }
 
@@ -12725,6 +12736,35 @@ void Document::removeCanvasNeedingPreparationForDisplayOrFlush(CanvasRenderingCo
     context.canvasBase().clearPendingEntireContentsUpdate();
 }
 
+void Document::addCanvasRecordingForPrinting(CanvasRenderingContext& context)
+{
+    m_canvasesRecordingForPrinting.add(context);
+}
+
+void Document::dispatchBeforePrintEvent()
+{
+    if (RefPtr window = this->window())
+        window->dispatchEvent(Event::create(eventNames().beforeprintEvent, Event::CanBubble::No, Event::IsCancelable::No), protect(window->document()).get());
+}
+
+void Document::dispatchAfterPrintEvent()
+{
+    stopCanvasRecordingsForPrinting();
+
+    RefPtr window = this->window();
+    if (!window)
+        return;
+    queueTask(TaskSource::DOMManipulation, [window = WTF::move(window)] {
+        window->dispatchEvent(Event::create(eventNames().afterprintEvent, Event::CanBubble::No, Event::IsCancelable::No), protect(window->document()).get());
+    });
+}
+
+void Document::stopCanvasRecordingsForPrinting()
+{
+    for (Ref context : std::exchange(m_canvasesRecordingForPrinting, { }))
+        context->stopRecordingForPrinting();
+}
+
 void Document::serviceCanvasPaintEvents()
 {
     auto canvases = std::exchange(m_canvasesNeedingPaintEvent, { });
@@ -13118,11 +13158,8 @@ String Document::mediaKeysStorageDirectory()
 
 PermissionsPolicy Document::permissionsPolicy() const
 {
-    // We create PermissionsPolicy on demand instead of at Document creation time,
-    // because Document may not be set on Frame yet, and it would affect the computation
-    // of PermissionsPolicy.
     if (!m_permissionsPolicy)
-        m_permissionsPolicy = makeUnique<PermissionsPolicy>(*this);
+        return PermissionsPolicy { PermissionsPolicy::InheritedPolicy { } };
 
     return *m_permissionsPolicy;
 }
@@ -13131,7 +13168,8 @@ void Document::securityOriginDidChange()
 {
     ASSERT(!m_eventLoop || !isInWebProcess()); // Frame::setOpenerForWebKitLegacy violates this condition.
     m_syncData->documentSecurityOrigin = SecurityContext::securityOrigin();
-    m_permissionsPolicy = nullptr;
+    // A top-level document's permissions policy doesn't depend on its origin.
+    ASSERT(!m_permissionsPolicy || (m_frame && m_frame->isMainFrame()));
     if (m_hasUnpartitionedStorageAccess) {
         if (RefPtr origin = SecurityContext::securityOrigin(); !origin || origin->isOpaque()) {
             m_hasUnpartitionedStorageAccess = false;

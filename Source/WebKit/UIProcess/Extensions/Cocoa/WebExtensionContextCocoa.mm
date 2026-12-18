@@ -1776,9 +1776,10 @@ void WebExtensionContext::didCommitLoadForFrame(WebPageProxyIdentifier pageID, c
         additionsDidCommitLoad(*tab);
 #endif
 
-        // Clear activeTab permissions and user gesture if the site changed.
+        // Clear activeTab permissions and user gesture if the origin changed (match patterns ignore ports).
         auto temporaryPattern = tab->temporaryPermissionMatchPattern();
-        if (temporaryPattern && !temporaryPattern->matchesURL(frameURL))
+        auto& temporaryOrigin = tab->temporaryPermissionOrigin();
+        if (temporaryPattern && (!temporaryPattern->matchesURL(frameURL) || (temporaryOrigin && *temporaryOrigin != WebCore::SecurityOriginData::fromURL(frameURL))))
             clearUserGesture(*tab);
 
         // Clear injected styles tied to this specific page.
@@ -2477,6 +2478,10 @@ void WebExtensionContext::userGesturePerformed(WebExtensionTab& tab)
     if (!isLoaded())
         return;
 
+    // A private tab is hidden from the extension while it has no private access, so nothing can be granted for it.
+    if (!tab.extensionHasAccess())
+        return;
+
     tab.setActiveUserGesture(true);
 
     // Nothing else to do if the extension does not have the activeTab permission.
@@ -2514,7 +2519,7 @@ void WebExtensionContext::userGesturePerformed(WebExtensionTab& tab)
     if (!pattern)
         return;
 
-    tab.setTemporaryPermissionMatchPattern(pattern.copyRef());
+    tab.setTemporaryPermissionMatchPattern(pattern.copyRef(), WebCore::SecurityOriginData::fromURL(currentURL));
 
     // Notify the app that a temporary grant was given for the tab.
     temporaryPermissionMatchPatternsDidChange(PermissionNotification::PermissionMatchPatternsWereGranted, MatchPatternSet { *pattern }, tab);

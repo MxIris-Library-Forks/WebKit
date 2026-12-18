@@ -82,6 +82,9 @@ static NSString * const UIAccessibilityTokenFontName = @"UIAccessibilityTokenFon
 static NSString * const UIAccessibilityTokenFontSize = @"UIAccessibilityTokenFontSize";
 static NSString * const UIAccessibilityTokenItalic = @"UIAccessibilityTokenItalic";
 static NSString * const UIAccessibilityTokenLanguage = @"UIAccessibilityTokenLanguage";
+static NSString * const UIAccessibilityTokenMisspelled = @"UIAccessibilityTokenMisspelled";
+static NSString * const UIAccessibilityTokenTextDeletion = @"UIAccessibilityTokenTextDeletion";
+static NSString * const UIAccessibilityTokenTextInsertion = @"UIAccessibilityTokenTextInsertion";
 static NSString * const UIAccessibilityTokenUnderline = @"UIAccessibilityTokenUnderline";
 #endif
 

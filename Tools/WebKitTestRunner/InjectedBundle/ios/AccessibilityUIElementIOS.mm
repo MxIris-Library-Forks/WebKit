@@ -110,6 +110,7 @@ typedef void (*AXPostedNotificationCallback)(id element, NSString* notification,
 - (UIAccessibilityTraits)_axMenuItemTrait;
 - (UIAccessibilityTraits)_axPopupButtonTrait;
 - (UIAccessibilityTraits)_axButtonTrait;
+- (UIAccessibilityTraits)_axReadOnlyTrait;
 - (id)_accessibilityFieldsetAncestor;
 - (BOOL)_accessibilityHasTouchEventListener;
 - (NSString *)accessibilityExpandedTextValue;
@@ -124,6 +125,7 @@ typedef void (*AXPostedNotificationCallback)(id element, NSString* notification,
 - (CGRect)accessibilityVisibleContentRect;
 - (BOOL)_accessibilityScrollToVisible;
 - (NSString *)accessibilityTextualContext;
+- (NSString *)accessibilityMathEncloseNotation;
 - (NSString *)accessibilityRoleDescription;
 - (BOOL)accessibilityHasPopup;
 - (NSString *)accessibilityPopupValue;
@@ -497,6 +499,9 @@ RefPtr<OpaqueJSString> AccessibilityUIElementIOS::stringAttributeValue(JSStringR
 
     if (JSStringIsEqualToUTF8CString(attribute, "AXTextualContext"))
         return [[m_element accessibilityTextualContext] createJSStringRef];
+
+    if (JSStringIsEqualToUTF8CString(attribute, "AXMathEncloseNotation"))
+        return [[m_element accessibilityMathEncloseNotation] createJSStringRef];
 
     if (JSStringIsEqualToUTF8CString(attribute, "AXRowIndexDescription"))
         return [[m_element accessibilityRowIndexDescription] createJSStringRef];
@@ -893,6 +898,15 @@ RefPtr<OpaqueJSString> AccessibilityUIElementIOS::attributedStringForRange(unsig
     return [[stringForRange description] createJSStringRef];
 }
 
+RefPtr<OpaqueJSString> AccessibilityUIElementIOS::attributedLabel()
+{
+    NSAttributedString *string = [m_element accessibilityAttributedLabel];
+    if (![string isKindOfClass:[NSAttributedString class]])
+        return nullptr;
+
+    return [[string description] createJSStringRef];
+}
+
 RefPtr<OpaqueJSString> AccessibilityUIElementIOS::attributedStringForElement()
 {
     NSAttributedString *string = [m_element attributedStringForElement];
@@ -1051,6 +1065,12 @@ bool AccessibilityUIElementIOS::hasButtonTrait()
 {
     auto traits = [m_element accessibilityTraits];
     return (traits & [m_element _axButtonTrait]) == [m_element _axButtonTrait];
+}
+
+bool AccessibilityUIElementIOS::hasReadOnlyTrait()
+{
+    auto traits = [m_element accessibilityTraits];
+    return (traits & [m_element _axReadOnlyTrait]) == [m_element _axReadOnlyTrait];
 }
 
 RefPtr<AccessibilityUIElement> AccessibilityUIElementIOS::fieldsetAncestorElement()

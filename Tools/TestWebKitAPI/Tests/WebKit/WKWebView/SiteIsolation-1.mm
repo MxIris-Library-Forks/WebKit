@@ -147,7 +147,6 @@
 #import "Helpers/mac/LocalEventMonitorSwizzler.h"
 #import "Helpers/mac/WKWebViewForTestingImmediateActions.h"
 #import <WebCore/LegacyNSPasteboardTypes.h>
-#import <WebCore/WebAVPlayerLayer.h>
 #import <WebKit/_WKHitTestResult.h>
 #import <pal/spi/mac/NSImmediateActionGestureRecognizerSPI.h>
 #import <pal/spi/mac/NSSpellCheckerSPI.h>
@@ -192,25 +191,6 @@
 - (void)changeSelectionWithGestureAt:(CGPoint)point withGesture:(UIWKGestureType)gestureType withState:(UIGestureRecognizerState)state;
 - (void)changeSelectionWithTouchesFrom:(CGPoint)from to:(CGPoint)to withGesture:(UIWKGestureType)gestureType withState:(UIGestureRecognizerState)gestureState;
 - (void)selectPositionAtBoundary:(UITextGranularity)granularity inDirection:(UITextDirection)direction fromPoint:(CGPoint)point completionHandler:(void (^)(void))completionHandler;
-@end
-
-@interface WKWebView (SiteIsolationAnimatedResizeCompletion)
-- (void)_didCompleteAnimatedResize;
-@end
-
-@interface SiteIsolationAnimatedResizeWebView : TestWKWebView
-@property (nonatomic, readonly) double animatedResizeCompletionTime;
-@end
-
-@implementation SiteIsolationAnimatedResizeWebView
-
-- (void)_didCompleteAnimatedResize
-{
-    if (!_animatedResizeCompletionTime)
-        _animatedResizeCompletionTime = NSDate.date.timeIntervalSince1970 * 1000;
-    [super _didCompleteAnimatedResize];
-}
-
 @end
 #endif
 
@@ -5489,192 +5469,7 @@ TEST(SiteIsolation, TargetedElementInfoOfCrossOriginIframeMergesRenderedTextAndS
     EXPECT_WK_STREQ([[targets firstObject] screenReaderText], "webkit iframe text apple nested in webkit text");
 }
 
-#if PLATFORM(MAC) && ENABLE(MEDIA_CONTROLS_CONTEXT_MENUS)
-
-static WebAVPlayerLayer *findWebAVPlayerLayerInLayerTree(CALayer *layer)
-{
-    if (auto *playerLayer = dynamic_objc_cast<WebAVPlayerLayer>(layer))
-        return playerLayer;
-    for (CALayer *sublayer in layer.sublayers) {
-        if (auto *playerLayer = findWebAVPlayerLayerInLayerTree(sublayer))
-            return playerLayer;
-    }
-    return nil;
-}
-
-TEST(SiteIsolation, CaptionDisplaySettingsPreviewInCrossSiteIframe)
-{
-    RetainPtr<NSData> videoData = [NSData dataWithContentsOfFile:[NSBundle.test_resourcesBundle pathForResource:@"video-with-audio" ofType:@"mp4"] options:0 error:NULL];
-    HTTPServer server({
-        { "/mainframe"_s, { "<iframe src='https://webkit.org/iframe'></iframe>"_s } },
-        { "/iframe"_s, { { { "Content-Type"_s, "text/html"_s } }, "<video id='video' controls muted autoplay src='/video-with-audio.mp4'></video>"_s } },
-        { "/video-with-audio.mp4"_s, { videoData.get() } }
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = [WKWebViewConfiguration _test_configurationWithTestPlugInClassName:@"WebProcessPlugInWithInternals" configureJSCForTesting:YES];
-    RetainPtr storeConfiguration = adoptNS([[_WKWebsiteDataStoreConfiguration alloc] initNonPersistentConfiguration]);
-    [storeConfiguration setHTTPSProxy:[NSURL URLWithString:[NSString stringWithFormat:@"https://127.0.0.1:%d/", server.port()]]];
-    [configuration setWebsiteDataStore:adoptNS([[WKWebsiteDataStore alloc] _initWithConfiguration:storeConfiguration.get()]).get()];
-
-    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-
-    // The UI process hosts the iframe's video in a WebAVPlayerLayer, which AVKit asks to preview caption styles.
-    RetainPtr<WebAVPlayerLayer> playerLayer;
-    EXPECT_TRUE(Util::waitFor([&] {
-        playerLayer = findWebAVPlayerLayerInLayerTree([webView layer]);
-        return !!playerLayer;
-    }));
-
-    RetainPtr childFrame = [webView firstChildFrame];
-    NSString *previewCueCountScript = @"String(internals.shadowRoot(document.getElementById('video')).querySelectorAll('[useragentpart=\"-internal-cue-background\"]').length)";
-    EXPECT_WK_STREQ("0", [webView stringByEvaluatingJavaScript:previewCueCountScript inFrame:childFrame.get()]);
-
-    [playerLayer setCaptionPreviewProfileID:@"TestProfile" position:CGPointZero text:nil];
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [[webView stringByEvaluatingJavaScript:previewCueCountScript inFrame:childFrame.get()] isEqualToString:@"1"];
-    }));
-
-    [playerLayer stopShowingCaptionPreview];
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [[webView stringByEvaluatingJavaScript:previewCueCountScript inFrame:childFrame.get()] isEqualToString:@"0"];
-    }));
-}
-
-#endif // PLATFORM(MAC) && ENABLE(MEDIA_CONTROLS_CONTEXT_MENUS)
-
 #if PLATFORM(MAC)
-
-static bool didShowCaptionDisplaySettingsMenu = false;
-static NSPoint capturedCaptionDisplaySettingsMenuLocation = NSZeroPoint;
-
-using CaptionDisplaySettingsTestBlock = void (^)(TestWKWebView *, WKFrameInfo *);
-
-static NSPoint loadAndCaptureCaptionDisplaySettingsMenuLocation(TestWKWebView *webView, TestNavigationDelegate *navigationDelegate, NSString *url, CaptionDisplaySettingsTestBlock prepare, CaptionDisplaySettingsTestBlock showCaptionDisplaySettings)
-{
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]];
-    [navigationDelegate waitForDidFinishNavigation];
-    RetainPtr childFrame = [webView firstChildFrame];
-
-    if (prepare)
-        prepare(webView, childFrame.get());
-
-    didShowCaptionDisplaySettingsMenu = false;
-    capturedCaptionDisplaySettingsMenuLocation = NSZeroPoint;
-    showCaptionDisplaySettings(webView, childFrame.get());
-    EXPECT_TRUE(Util::runFor(&didShowCaptionDisplaySettingsMenu, 5_s));
-    return capturedCaptionDisplaySettingsMenuLocation;
-}
-
-static void checkCaptionDisplaySettingsMenuLocationInCrossOriginIframe(const String& mainframeHTML, const String& subframeHTML, NSPoint expectedLocation, CaptionDisplaySettingsTestBlock showCaptionDisplaySettings, CaptionDisplaySettingsTestBlock prepare = nil)
-{
-    HTTPServer server({
-        { "/control"_s, { makeStringByReplacingAll(mainframeHTML, "domain2.com"_s, "domain1.com"_s) } },
-        { "/mainframe"_s, { mainframeHTML } },
-        { "/subframe"_s, { subframeHTML } },
-    }, HTTPServer::Protocol::HttpsProxy);
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    setFeatureEnabled(configuration.get(), @"CaptionDisplaySettingsEnabled", true);
-    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
-
-    InstanceMethodSwizzler popUpSwizzler {
-        [NSMenu class],
-        @selector(popUpMenuPositioningItem:atLocation:inView:),
-        imp_implementationWithBlock(^(NSMenu *, NSMenuItem *, NSPoint location, NSView *) {
-            capturedCaptionDisplaySettingsMenuLocation = location;
-            didShowCaptionDisplaySettingsMenu = true;
-            return NO;
-        })
-    };
-
-    // The control page uses a same-origin iframe, which is in the main frame's process.
-    NSPoint controlLocation = loadAndCaptureCaptionDisplaySettingsMenuLocation(webView.get(), navigationDelegate.get(), @"https://domain1.com/control", prepare, showCaptionDisplaySettings);
-    EXPECT_NEAR(controlLocation.x, expectedLocation.x, 1);
-    EXPECT_NEAR(controlLocation.y, expectedLocation.y, 1);
-
-    NSPoint location = loadAndCaptureCaptionDisplaySettingsMenuLocation(webView.get(), navigationDelegate.get(), @"https://domain1.com/mainframe", prepare, showCaptionDisplaySettings);
-
-    // If the anchor bounds were left in the iframe's local root-view coordinates instead of being
-    // converted to main-frame view coordinates, the menu would be offset by the iframe's position.
-    EXPECT_NEAR(location.x, expectedLocation.x, 1);
-    EXPECT_NEAR(location.y, expectedLocation.y, 1);
-}
-
-static ASCIILiteral captionDisplaySettingsMainFrameHTML = "<body style='margin: 0'><iframe style='margin: 100px; width: 500px; height: 300px; border: none;' src='https://domain2.com/subframe'></iframe></body>"_s;
-static ASCIILiteral captionDisplaySettingsSubframeHTML = "<body style='margin: 0'><div id='target' style='position: absolute; left: 10px; top: 20px; width: 30px; height: 40px;'></div><video id='video'></video></body>"_s;
-
-// "bottom right" places the menu at the bottom-right corner of the anchor bounds regardless of the menu's size.
-static NSString * const showCaptionDisplaySettingsScript = @"video.showCaptionDisplaySettings({ positionArea: 'bottom right' }); true";
-
-// The bottom-right corner of #target: the iframe's offset (100, 100) plus the target's (10, 20) and size (30, 40).
-static constexpr NSPoint captionDisplaySettingsTargetBottomRightInWebView { 140, 160 };
-
-// A point inside the iframe, in window coordinates, and the same point in the (flipped) web view's coordinates.
-static constexpr NSPoint captionDisplaySettingsMousePointInWindow { 300, 350 };
-static constexpr NSPoint captionDisplaySettingsMousePointInWebView { 300, 250 };
-
-TEST(SiteIsolation, CaptionDisplaySettingsAnchorNodeInCrossOriginIframe)
-{
-    checkCaptionDisplaySettingsMenuLocationInCrossOriginIframe(captionDisplaySettingsMainFrameHTML, captionDisplaySettingsSubframeHTML, captionDisplaySettingsTargetBottomRightInWebView, ^(TestWKWebView *webView, WKFrameInfo *childFrame) {
-        [webView objectByEvaluatingJavaScript:@"video.showCaptionDisplaySettings({ anchorNode: target, positionArea: 'bottom right' }); true" inFrame:childFrame];
-    });
-}
-
-TEST(SiteIsolation, CaptionDisplaySettingsAnchorNodeInScrolledCrossOriginIframeWithScrolledMainFrame)
-{
-    checkCaptionDisplaySettingsMenuLocationInCrossOriginIframe(
-        "<body style='margin: 0; height: 2000px'><iframe style='display: block; margin-left: 100px; margin-top: 500px; width: 500px; height: 300px; border: none;' src='https://domain2.com/subframe'></iframe></body>"_s,
-        "<body style='margin: 0; height: 2000px'><div id='target' style='position: absolute; left: 10px; top: 520px; width: 30px; height: 40px;'></div><video id='video'></video></body>"_s,
-        captionDisplaySettingsTargetBottomRightInWebView,
-        ^(TestWKWebView *webView, WKFrameInfo *childFrame) {
-            [webView objectByEvaluatingJavaScript:@"video.showCaptionDisplaySettings({ anchorNode: target, positionArea: 'bottom right' }); true" inFrame:childFrame];
-        },
-        ^(TestWKWebView *webView, WKFrameInfo *childFrame) {
-            [webView objectByEvaluatingJavaScript:@"window.scrollTo(0, 400)"];
-            EXPECT_TRUE(Util::waitFor([&] {
-                return [[webView objectByEvaluatingJavaScript:@"window.scrollY"] intValue] == 400;
-            }));
-            [webView objectByEvaluatingJavaScript:@"window.scrollTo(0, 500)" inFrame:childFrame];
-            EXPECT_TRUE(Util::waitFor([&] {
-                return [[webView objectByEvaluatingJavaScript:@"window.scrollY" inFrame:childFrame] intValue] == 500;
-            }));
-            [webView waitForNextPresentationUpdate];
-        }
-    );
-}
-
-TEST(SiteIsolation, CaptionDisplaySettingsEventTargetInCrossOriginIframe)
-{
-    // Without an anchor node, the target of the current non-mouse event is used as the anchor.
-    checkCaptionDisplaySettingsMenuLocationInCrossOriginIframe(captionDisplaySettingsMainFrameHTML, captionDisplaySettingsSubframeHTML, captionDisplaySettingsTargetBottomRightInWebView, ^(TestWKWebView *webView, WKFrameInfo *childFrame) {
-        [webView objectByEvaluatingJavaScript:[NSString stringWithFormat:@"target.addEventListener('custom', () => { %@ }); target.dispatchEvent(new Event('custom')); true", showCaptionDisplaySettingsScript] inFrame:childFrame];
-    });
-}
-
-TEST(SiteIsolation, CaptionDisplaySettingsMouseEventLocationInCrossOriginIframe)
-{
-    // Without an anchor node, the location of the current mouse event is used as the anchor.
-    checkCaptionDisplaySettingsMenuLocationInCrossOriginIframe(captionDisplaySettingsMainFrameHTML, captionDisplaySettingsSubframeHTML, captionDisplaySettingsMousePointInWebView, ^(TestWKWebView *webView, WKFrameInfo *childFrame) {
-        [webView objectByEvaluatingJavaScript:[NSString stringWithFormat:@"addEventListener('mousedown', () => { %@ }); true", showCaptionDisplaySettingsScript] inFrame:childFrame];
-        [webView mouseDownAtPoint:captionDisplaySettingsMousePointInWindow simulatePressure:NO];
-        [webView mouseUpAtPoint:captionDisplaySettingsMousePointInWindow];
-    });
-}
-
-TEST(SiteIsolation, CaptionDisplaySettingsLastKnownMousePositionInCrossOriginIframe)
-{
-    // Without an anchor node or a current event, the last known mouse position is used as the anchor.
-    checkCaptionDisplaySettingsMenuLocationInCrossOriginIframe(captionDisplaySettingsMainFrameHTML, captionDisplaySettingsSubframeHTML, captionDisplaySettingsMousePointInWebView, ^(TestWKWebView *webView, WKFrameInfo *childFrame) {
-        [webView objectByEvaluatingJavaScript:@"window.didReceiveMouseMove = false; addEventListener('mousemove', () => { didReceiveMouseMove = true; }); true" inFrame:childFrame];
-        [webView mouseMoveToPoint:NSMakePoint(10, 10) withFlags:0];
-        [webView mouseMoveToPoint:captionDisplaySettingsMousePointInWindow withFlags:0];
-        EXPECT_TRUE(Util::waitFor([&] {
-            return [[webView objectByEvaluatingJavaScript:@"didReceiveMouseMove" inFrame:childFrame] boolValue];
-        }));
-        [webView objectByEvaluatingJavaScript:showCaptionDisplaySettingsScript inFrame:childFrame];
-    });
-}
 
 TEST(SiteIsolation, TranslatePopoverInCrossOriginIframe)
 {
@@ -6789,220 +6584,6 @@ TEST(SiteIsolation, PageScaleReachesCrossOriginIframesAfterZooming)
     }));
 }
 
-static UIView *findSiteIsolationContentView(WKWebView *webView)
-{
-    for (UIView *subview in webView.scrollView.subviews) {
-        if ([subview isKindOfClass:NSClassFromString(@"WKContentView")])
-            return subview;
-    }
-    return nil;
-}
-
-TEST(SiteIsolation, AnimatedResizeWaitsForCrossSiteIframeToPresent)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<body style='margin: 0'><iframe style='width: 50vw; height: 50vh; border: none' src='https://webkit.org/iframe'></iframe></body>"_s } },
-        { "/iframe"_s, { "<script>addEventListener('resize', () => { if (!window.resizeTime) window.resizeTime = Date.now(); })</script><body>iframe</body>"_s } },
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    enableSiteIsolation(configuration.get());
-    RetainPtr webView = adoptNS([[SiteIsolationAnimatedResizeWebView alloc] initWithFrame:CGRectMake(0, 0, 800, 600) configuration:configuration.get()]);
-    RetainPtr navigationDelegate = adoptNS([TestNavigationDelegate new]);
-    [navigationDelegate allowAnyTLSCertificate];
-    [webView setNavigationDelegate:navigationDelegate.get()];
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-    [webView waitForNextPresentationUpdate];
-    RetainPtr childFrame = [webView firstChildFrame];
-    EXPECT_NE(childFrame.get()._processIdentifier, [webView _webProcessIdentifier]);
-
-    // Keep the iframe's process busy long enough to finish well after the main frame's commit,
-    // but within the remote frame presentation timeout.
-    [webView evaluateJavaScript:@"let end = Date.now() + 200; while (Date.now() < end) { }" inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
-
-    [webView _beginAnimatedResizeWithUpdates:^{
-        [webView setFrame:CGRectMake(0, 0, 600, 800)];
-    }];
-    dispatch_async(mainDispatchQueueSingleton(), ^{
-        [webView _endAnimatedResize];
-    });
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [webView animatedResizeCompletionTime];
-    }));
-
-    double iframeResizeTime = 0;
-    EXPECT_TRUE(Util::waitFor([&] {
-        iframeResizeTime = [[webView objectByEvaluatingJavaScript:@"window.resizeTime ?? 0" inFrame:childFrame.get()] doubleValue];
-        return iframeResizeTime;
-    }));
-
-    EXPECT_LE(iframeResizeTime, [webView animatedResizeCompletionTime]);
-}
-
-TEST(SiteIsolation, ResizeWhileHidingContentWaitsForCrossSiteIframeToPresent)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<body style='margin: 0'><iframe style='width: 50vw; height: 50vh; border: none' src='https://webkit.org/iframe'></iframe></body>"_s } },
-        { "/iframe"_s, { "<script>addEventListener('resize', () => { if (!window.resizeTime) window.resizeTime = Date.now(); })</script><body>iframe</body>"_s } },
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    enableSiteIsolation(configuration.get());
-    RetainPtr webView = adoptNS([[SiteIsolationAnimatedResizeWebView alloc] initWithFrame:CGRectMake(0, 0, 800, 600) configuration:configuration.get()]);
-    RetainPtr navigationDelegate = adoptNS([TestNavigationDelegate new]);
-    [navigationDelegate allowAnyTLSCertificate];
-    [webView setNavigationDelegate:navigationDelegate.get()];
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-    [webView waitForNextPresentationUpdate];
-    RetainPtr childFrame = [webView firstChildFrame];
-    EXPECT_NE(childFrame.get()._processIdentifier, [webView _webProcessIdentifier]);
-
-    [webView evaluateJavaScript:@"let end = Date.now() + 200; while (Date.now() < end) { }" inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
-
-    [webView _resizeWhileHidingContentWithUpdates:^{
-        [webView setFrame:CGRectMake(0, 0, 600, 800)];
-    }];
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [webView animatedResizeCompletionTime];
-    }));
-
-    double iframeResizeTime = 0;
-    EXPECT_TRUE(Util::waitFor([&] {
-        iframeResizeTime = [[webView objectByEvaluatingJavaScript:@"window.resizeTime ?? 0" inFrame:childFrame.get()] doubleValue];
-        return iframeResizeTime;
-    }));
-
-    EXPECT_LE(iframeResizeTime, [webView animatedResizeCompletionTime]);
-    UIView *contentView = findSiteIsolationContentView(webView.get());
-    EXPECT_NOT_NULL(contentView);
-    EXPECT_FALSE(contentView.hidden);
-}
-
-TEST(SiteIsolation, AnimatedResizeCompletesWhenCrossSiteIframeProcessTerminates)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<body style='margin: 0'><iframe style='width: 50vw; height: 50vh; border: none' src='https://webkit.org/iframe'></iframe></body>"_s } },
-        { "/iframe"_s, { "<body>iframe</body>"_s } },
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    enableSiteIsolation(configuration.get());
-    RetainPtr webView = adoptNS([[SiteIsolationAnimatedResizeWebView alloc] initWithFrame:CGRectMake(0, 0, 800, 600) configuration:configuration.get()]);
-    RetainPtr navigationDelegate = adoptNS([TestNavigationDelegate new]);
-    [navigationDelegate allowAnyTLSCertificate];
-    [webView setNavigationDelegate:navigationDelegate.get()];
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-    [webView waitForNextPresentationUpdate];
-    RetainPtr childFrame = [webView firstChildFrame];
-    pid_t childFramePID = childFrame.get()._processIdentifier;
-    EXPECT_NE(childFramePID, [webView _webProcessIdentifier]);
-
-    [webView evaluateJavaScript:@"let end = Date.now() + 2000; while (Date.now() < end) { }" inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
-
-    [webView _beginAnimatedResizeWithUpdates:^{
-        [webView setFrame:CGRectMake(0, 0, 600, 800)];
-    }];
-    kill(childFramePID, SIGKILL);
-    dispatch_async(mainDispatchQueueSingleton(), ^{
-        [webView _endAnimatedResize];
-    });
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [webView animatedResizeCompletionTime];
-    }));
-}
-
-TEST(SiteIsolation, AnimatedResizeCompletesWhenCrossSiteIframeNavigatesCrossSite)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<meta name='viewport' content='width=device-width, initial-scale=1'><body style='margin: 0'><iframe style='width: 50vw; height: 50vh; border: none' src='https://webkit.org/iframe'></iframe></body>"_s } },
-        { "/iframe"_s, { "<body>iframe</body>"_s } },
-        { "/iframe2"_s, { "<body>iframe2</body>"_s } },
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    enableSiteIsolation(configuration.get());
-    setFeatureEnabled(configuration.get(), @"SiteIsolationSharedProcessEnabled", false);
-    RetainPtr webView = adoptNS([[SiteIsolationAnimatedResizeWebView alloc] initWithFrame:CGRectMake(0, 0, 800, 600) configuration:configuration.get()]);
-    RetainPtr navigationDelegate = adoptNS([TestNavigationDelegate new]);
-    [navigationDelegate allowAnyTLSCertificate];
-    [webView setNavigationDelegate:navigationDelegate.get()];
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-    [webView waitForNextPresentationUpdate];
-    RetainPtr childFrame = [webView firstChildFrame];
-    EXPECT_NE(childFrame.get()._processIdentifier, [webView _webProcessIdentifier]);
-
-    [webView _beginAnimatedResizeWithUpdates:^{
-        [webView setFrame:CGRectMake(0, 0, 600, 800)];
-    }];
-    [webView evaluateJavaScript:@"document.querySelector('iframe').src = 'https://apple.com/iframe2'" completionHandler:nil];
-    dispatch_async(mainDispatchQueueSingleton(), ^{
-        [webView _endAnimatedResize];
-    });
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [webView animatedResizeCompletionTime];
-    }));
-
-    RetainPtr<WKFrameInfo> newChildFrame;
-    EXPECT_TRUE(Util::waitFor([&] {
-        newChildFrame = [webView firstChildFrame];
-        return [newChildFrame.get().request.URL.host isEqualToString:@"apple.com"]
-            && newChildFrame.get()._processIdentifier != childFrame.get()._processIdentifier
-            && newChildFrame.get()._processIdentifier != [webView _webProcessIdentifier];
-    }));
-
-    EXPECT_TRUE(Util::waitFor([&] {
-        NSArray<NSNumber *> *dimensions = [webView objectByEvaluatingJavaScript:@"[innerWidth, innerHeight]" inFrame:newChildFrame.get()];
-        return dimensions.count == 2 && dimensions[0].intValue == 300 && dimensions[1].intValue == 400;
-    }));
-}
-
-TEST(SiteIsolation, AnimatedResizeTimesOutWaitingForHungCrossSiteIframe)
-{
-    HTTPServer server({
-        { "/mainframe"_s, { "<body style='margin: 0'><iframe style='width: 50vw; height: 50vh; border: none' src='https://webkit.org/iframe'></iframe></body>"_s } },
-        { "/iframe"_s, { "<script>addEventListener('resize', () => { if (!window.resizeTime) window.resizeTime = Date.now(); })</script><body>iframe</body>"_s } },
-    }, HTTPServer::Protocol::HttpsProxy);
-
-    RetainPtr configuration = server.httpsProxyConfiguration();
-    enableSiteIsolation(configuration.get());
-    RetainPtr webView = adoptNS([[SiteIsolationAnimatedResizeWebView alloc] initWithFrame:CGRectMake(0, 0, 800, 600) configuration:configuration.get()]);
-    RetainPtr navigationDelegate = adoptNS([TestNavigationDelegate new]);
-    [navigationDelegate allowAnyTLSCertificate];
-    [webView setNavigationDelegate:navigationDelegate.get()];
-    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
-    [navigationDelegate waitForDidFinishNavigation];
-    [webView waitForNextPresentationUpdate];
-    RetainPtr childFrame = [webView firstChildFrame];
-    EXPECT_NE(childFrame.get()._processIdentifier, [webView _webProcessIdentifier]);
-
-    // Keep the iframe's process busy longer than the remote frame presentation timeout so the
-    // resize reveals the view rather than staying hidden indefinitely.
-    [webView evaluateJavaScript:@"let end = Date.now() + 1500; while (Date.now() < end) { }" inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
-
-    [webView _resizeWhileHidingContentWithUpdates:^{
-        [webView setFrame:CGRectMake(0, 0, 600, 800)];
-    }];
-    EXPECT_TRUE(Util::waitFor([&] {
-        return [webView animatedResizeCompletionTime];
-    }));
-
-    UIView *contentView = findSiteIsolationContentView(webView.get());
-    EXPECT_NOT_NULL(contentView);
-    EXPECT_FALSE(contentView.hidden);
-
-    double iframeResizeTime = 0;
-    EXPECT_TRUE(Util::waitFor([&] {
-        iframeResizeTime = [[webView objectByEvaluatingJavaScript:@"window.resizeTime ?? 0" inFrame:childFrame.get()] doubleValue];
-        return iframeResizeTime;
-    }));
-
-    EXPECT_LT([webView animatedResizeCompletionTime], iframeResizeTime);
-}
-
 #endif // PLATFORM(IOS_FAMILY)
 
 #if ENABLE(GPU_PROCESS_MODEL)
@@ -7052,6 +6633,26 @@ TEST(SiteIsolation, ModelElementLoadsInCrossOriginIframe)
 }
 
 #endif // ENABLE(GPU_PROCESS_MODEL)
+
+TEST(SiteIsolation, LoginStatusSetStatusRejectedInCrossOriginIframe)
+{
+    HTTPServer server({
+        { "/mainframe"_s, { "<!DOCTYPE html><iframe src='https://webkit.org/iframe'></iframe>"_s } },
+        { "/iframe"_s, { "<!DOCTYPE html><body>iframe</body>"_s } }
+    }, HTTPServer::Protocol::HttpsProxy);
+
+    RetainPtr configuration = server.httpsProxyConfiguration();
+    setFeatureEnabled(configuration.get(), @"LoginStatusAPIEnabled", true);
+    auto [webView, navigationDelegate] = siteIsolatedViewAndDelegate(configuration, CGRectMake(0, 0, 800, 600));
+    [webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.com/mainframe"]]];
+    [navigationDelegate waitForDidFinishNavigation];
+
+    RetainPtr childFrame = [webView firstChildFrame];
+    EXPECT_WK_STREQ([webView objectByEvaluatingJavaScript:@"typeof navigator.setStatus" inFrame:childFrame.get()], "function");
+
+    NSString *setStatus = @"try { await navigator.setStatus('logged-in'); return 'resolved'; } catch (e) { return 'rejected'; }";
+    EXPECT_WK_STREQ([webView objectByCallingAsyncFunction:setStatus withArguments:nil inFrame:childFrame.get() inContentWorld:WKContentWorld.pageWorld], "rejected");
+}
 
 #if PLATFORM(IOS_FAMILY) && ENABLE(IPC_TESTING_API) && ENABLE(DRAG_SUPPORT) && !PLATFORM(MACCATALYST)
 

@@ -246,7 +246,7 @@ const FixedVector<HandlerInfo>& Callee::emptyExceptionHandlers()
     return empty.get();
 }
 
-const FixedVector<HandlerInfo>& Callee::exceptionHandlers() const
+SUPPRESS_NODELETE const FixedVector<HandlerInfo>& Callee::exceptionHandlers() const
 {
     const FixedVector<HandlerInfo>* result = &emptyExceptionHandlers();
     runWithDowncast([&](auto* derived) {
@@ -351,8 +351,10 @@ void IPIntCallee::initializeMetadata(FunctionIPIntMetadataGenerator& generator)
         data->m_localSizeToAlloc = roundUpToMultipleOf<2>(generator.m_numLocals);
         data->m_numRethrowSlotsToAlloc = generator.m_numAlignedRethrowSlots;
         data->m_numLocals = generator.m_numLocals;
-        data->m_maxFrameSizeInV128 = generator.m_maxFrameSizeInV128;
+        data->m_stackCheckSizeInV128 = generator.m_stackCheckSizeInV128;
         data->m_maxCalleeStackSize = generator.m_maxCalleeStackSize;
+        data->m_maxStackSize = generator.m_maxStackSize;
+        data->m_maxTryDepth = generator.m_maxTryDepth;
         data->m_expectedFunctionCost = generator.m_expectedFunctionCost;
         data->m_loopCosts = FixedVector<float>(WTF::move(generator.m_loopCosts));
         data->m_tierUpPrologueIncrement = IPIntTierUpCounter::prologueIncrement();

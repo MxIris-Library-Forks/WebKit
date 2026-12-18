@@ -550,7 +550,7 @@ public:
         bool didInsertIntoNewTreeScope { false };
     };
     // https://dom.spec.whatwg.org/#concept-node-move-ext
-    virtual void movingSteps(MovingType, ContainerNode& oldParent);
+    virtual void movingSteps(MovingType, ContainerNode& oldParent, Node& subtreeRoot);
 
     NODELETE void updateShadowIncludingRootForSubtree();
 
@@ -832,7 +832,6 @@ protected:
 
     // FIXME: Replace all uses of convertNodesOrStringsIntoNode by convertNodesOrStringsIntoNodeVector.
     ExceptionOr<RefPtr<Node>> convertNodesOrStringsIntoNode(FixedVector<NodeOrString>&&);
-    ExceptionOr<NodeVector> convertNodesOrStringsIntoNodeVector(FixedVector<NodeOrString>&&);
 
 private:
     NODELETE Node(ClangVTableWorkaroundTag, Document&);

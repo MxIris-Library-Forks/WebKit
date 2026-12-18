@@ -145,6 +145,10 @@
 #include "SpatialPortalController.h"
 #endif
 
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+#include <WebKitAdditions/SpatialSceneSelector.h>
+#endif
+
 namespace WebCore {
 
 StyleChangeInvalidation::StyleChangeInvalidation(RenderElement& renderer, Style::Difference diff)
@@ -909,6 +913,11 @@ void StyleChangeInvalidation::updateMenuListOptionsWidth(const Style::ComputedSt
     CheckedPtr menuList = dynamicDowncast<RenderMenuList>(m_renderer);
     if (!menuList)
         return;
+#if PLATFORM(IOS_FAMILY)
+    // FIXME: a9b1fae381c2 kept this layout when it removed the iOS button text update, without saying why.
+    if (menuList->parent())
+        menuList->setNeedsLayout();
+#endif
     if (oldStyle && oldStyle->fontCascadeEqual(protect(menuList->style())) && oldStyle->textTransform() == menuList->style().textTransform())
         return;
     menuList->updateOptionsWidth();
@@ -1042,8 +1051,6 @@ void StyleChangeInvalidation::restyleAnonymousChildrenAfterChange(const Style::C
                 if (elementChild->style().columnSpan() == ColumnSpan::All)
                     newStyle->setColumnSpan(ColumnSpan::All);
             }
-
-            m_renderer->updateAnonymousChildStyle(newStyle);
 
             elementChild->setStyle(WTF::move(newStyle));
         }
@@ -1378,6 +1385,13 @@ void StyleChangeInvalidation::invalidateReplacedContentAfterChange(const Style::
         replaced->setNeedsLayout();
 
     updateWidget(oldStyle);
+
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+    if (is<RenderImage>(replaced) && (oldStyle.opacity() != newStyle->opacity() || oldStyle.visibility() != newStyle->visibility())) {
+        if (RefPtr element = replaced->element())
+            protect(replaced->page())->spatialSceneSelector().scheduleReconsideration(*element);
+    }
+#endif
 }
 
 #if ENABLE(MATHML)

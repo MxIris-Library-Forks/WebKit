@@ -231,6 +231,8 @@ static bool usesLegacyScrollContainerBaseline(const RenderBlockFlow& blockFlow)
     // "However, for legacy reasons if its baseline-source is auto (the initial value) a block-level or inline-level block container
     // that is a block-axis scroll container always has a last baseline set, whose baselines all correspond to its block-end margin edge."
     // https://drafts.csswg.org/css-align-3/#baseline-export
+    if (!isScrollableOverflow(blockFlow.effectiveOverflowBlockDirection()))
+        return false;
     return blockFlow.style().baselineSource() == BaselineSource::Auto;
 }
 
@@ -376,10 +378,15 @@ static std::optional<LayoutUnit> baselineForBox(const RenderBox& renderBox)
     }
 #endif
 
-    if (is<RenderButton>(renderBox)) {
-        // We cannot rely on RenderFlexibleBox::baselinePosition() because of flexboxes have some special behavior
-        // regarding baselines that shouldn't apply to buttons.
-        return renderBox.lastLineBaseline();
+    if (CheckedPtr button = dynamicDowncast<RenderButton>(renderBox)) {
+        // The empty line of an empty <input type=button> doesn't give it a baseline.
+        if (!button->firstChild())
+            return { };
+        // Unlike other scroll containers, a scrollable button keeps the baseline of its content (clamped like below).
+        auto baseline = button->lastLineBaseline();
+        if (baseline && (button->isScrollContainerX() || button->isScrollContainerY()))
+            baseline = std::clamp(*baseline, LayoutUnit { }, button->logicalHeight());
+        return baseline;
     }
 
     if (CheckedPtr textControl = dynamicDowncast<RenderTextControlSingleLine>(renderBox)) {

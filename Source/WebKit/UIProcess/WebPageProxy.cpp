@@ -2006,13 +2006,14 @@ RefPtr<API::Navigation> WebPageProxy::launchProcessForReload()
     RefPtr currentItem = backForwardList().currentItem();
     auto site = currentItem ? Site { URL { currentItem->url().impl() } } : Site(aboutBlankURL());
     launchProcess(site, ProcessLaunchReason::Crash);
+    Ref legacyMainFrameProcess = m_legacyMainFrameProcess;
 
     if (!currentItem) {
         WEBPAGEPROXY_RELEASE_LOG(Loading, "launchProcessForReload: no current item to reload");
         return nullptr;
     }
 
-    Ref navigation = m_navigationState->createReloadNavigation(legacyMainFrameProcess().coreProcessIdentifier(), backForwardList().currentItem());
+    Ref navigation = m_navigationState->createReloadNavigation(legacyMainFrameProcess->coreProcessIdentifier(), backForwardList().currentItem());
 
     String url = currentURL();
     if (!url.isEmpty()) {
@@ -2024,16 +2025,15 @@ RefPtr<API::Navigation> WebPageProxy::launchProcessForReload()
     auto publicSuffix = WebCore::PublicSuffixStore::singleton().publicSuffix(URL(currentItem->url().impl()));
 
     // We allow stale content when reloading a WebProcess that's been killed or crashed.
-    GoToBackForwardItemParameters parameters { navigation->navigationID(), copyFrameStateForBackForwardNavigation(protect(currentItem->mainFrameItem())), FrameLoadType::IndexedBackForward, ShouldTreatAsContinuingLoad::No, std::nullopt, m_lastNavigationWasAppInitiated, ShouldRestoreFromBackForwardCache::Unspecified, std::nullopt, publicSuffix, { }, std::nullopt, std::nullopt };
+    GoToBackForwardItemParameters parameters { navigation->navigationID(), copyFrameStateForBackForwardNavigation(protect(currentItem->mainFrameItem()), legacyMainFrameProcess), FrameLoadType::IndexedBackForward, ShouldTreatAsContinuingLoad::No, std::nullopt, m_lastNavigationWasAppInitiated, ShouldRestoreFromBackForwardCache::Unspecified, std::nullopt, publicSuffix, { }, std::nullopt, std::nullopt };
 
     // The relaunched process is still launching; for a file:// item defer the load so the sandbox
     // extension is re-issued after launch, as the other load paths do.
-    if (protect(m_legacyMainFrameProcess)->isLaunching() && URL { currentItem->url().impl() }.protocolIsFile())
+    if (legacyMainFrameProcess->isLaunching() && URL { currentItem->url().impl() }.protocolIsFile())
         send(Messages::WebPage::GoToBackForwardItemWaitingForProcessLaunch(WTF::move(parameters), identifier()));
     else
         sendWithAsyncReply(Messages::WebPage::GoToBackForwardItem(WTF::move(parameters)), [](FrameTraversalResult) { });
 
-    Ref legacyMainFrameProcess = m_legacyMainFrameProcess;
     legacyMainFrameProcess->startResponsivenessTimer();
 
     if (shouldForceForegroundPriorityForClientNavigation())
@@ -3066,7 +3066,7 @@ void WebPageProxy::loadAlternateHTMLWithNavigationShared(Ref<WebProcessProxy>&& 
     loadParameters.unreachableURLString = unreachableURL.string();
     loadParameters.provisionalLoadErrorURLString = navigation.provisionalLoadErrorURL();
     if (RefPtr failedBackForwardItem = navigation.failedBackForwardItem()) {
-        loadParameters.provisionalLoadErrorHistoryItem = copyFrameStateForBackForwardNavigation(protect(failedBackForwardItem->mainFrameItem()));
+        loadParameters.provisionalLoadErrorHistoryItem = copyFrameStateForBackForwardNavigation(protect(failedBackForwardItem->mainFrameItem()), process);
         loadParameters.provisionalLoadErrorLoadType = navigation.failedBackForwardLoadType();
     }
     // FIXME: This is an unnecessary copy.
@@ -3331,7 +3331,7 @@ RefPtr<API::Navigation> WebPageProxy::goToBackForwardItem(WebBackForwardListFram
         }
         navigation->setBackForwardTraversalWasDispatched(true);
     } else {
-        process->sendWithAsyncReply(Messages::WebPage::GoToBackForwardItem({ navigation->navigationID(), copyFrameStateForBackForwardNavigation(frameItem), frameLoadType, ShouldTreatAsContinuingLoad::No, std::nullopt, m_lastNavigationWasAppInitiated, shouldRestoreFromBackForwardCache, std::nullopt, WTF::move(publicSuffix), { }, std::nullopt, std::nullopt }), [weakThis = WeakPtr { *this }, navigationID = navigation->navigationID(), isMainFrame = !frameItem.parent(), framesDidHandleTraversal = WTF::move(framesDidHandleTraversal)](FrameTraversalResult result) mutable {
+        process->sendWithAsyncReply(Messages::WebPage::GoToBackForwardItem({ navigation->navigationID(), copyFrameStateForBackForwardNavigation(frameItem, process), frameLoadType, ShouldTreatAsContinuingLoad::No, std::nullopt, m_lastNavigationWasAppInitiated, shouldRestoreFromBackForwardCache, std::nullopt, WTF::move(publicSuffix), { }, std::nullopt, std::nullopt }), [weakThis = WeakPtr { *this }, navigationID = navigation->navigationID(), isMainFrame = !frameItem.parent(), framesDidHandleTraversal = WTF::move(framesDidHandleTraversal)](FrameTraversalResult result) mutable {
             if (RefPtr protectedThis = weakThis)
                 protectedThis->m_sessionHistoryTraversalQueue->frameDidHandleTraversal(navigationID, result, isMainFrame);
             framesDidHandleTraversal();
@@ -3524,7 +3524,7 @@ Ref<WebProcessProxy> WebPageProxy::processForTheFrameItem(WebBackForwardListFram
     return m_legacyMainFrameProcess;
 }
 
-Ref<FrameState> WebPageProxy::copyFrameStateForBackForwardNavigation(WebBackForwardListFrameItem& frameItem) const
+Ref<FrameState> WebPageProxy::copyFrameStateForBackForwardNavigation(WebBackForwardListFrameItem& frameItem, WebProcessProxy& process) const
 {
     auto frameItemForNavigation = [&]() -> Ref<WebBackForwardListFrameItem> {
         if (frameProcessForNonCachedBackForwardNavigation(frameItem))
@@ -3533,7 +3533,10 @@ Ref<FrameState> WebPageProxy::copyFrameStateForBackForwardNavigation(WebBackForw
     };
 
     Ref targetFrameItem = frameItemForNavigation();
-    return protect(preferences())->shouldUseUIProcessForBackForwardItemLoading() ? targetFrameItem->copyFrameState() : targetFrameItem->copyFrameStateWithChildren();
+    Ref frameState = protect(preferences())->shouldUseUIProcessForBackForwardItemLoading() ? targetFrameItem->copyFrameState() : targetFrameItem->copyFrameStateWithChildren();
+
+    process.addPreviouslyApprovedFileURLsFromFrameStateTree(frameState);
+    return frameState;
 }
 
 RefPtr<WebProcessProxy> WebPageProxy::frameProcessForNonCachedBackForwardNavigation(WebBackForwardListFrameItem& frameItem) const
@@ -6779,7 +6782,7 @@ std::expected<WebPageProxy::DataStoreUpdateResult, WebCore::ResourceError> WebPa
     }
 #endif
 
-    if (RefPtr targetItem = navigation.targetItem(); targetItem && targetItem->browsingContextGroup() && targetItem->browsingContextGroup()->replacedDataStoreForWebArchiveLoad()) {
+    if (RefPtr targetItem = navigation.targetItem(); targetItem && targetItem->browsingContextGroup() && targetItem->browsingContextGroup()->isForWebArchive()) {
         updatedWebsiteDataStore = &targetItem->browsingContextGroup()->websiteDataStore();
         return DataStoreUpdateResult { updatedWebsiteDataStore, loadedWebArchive };
     }
@@ -6788,11 +6791,6 @@ std::expected<WebPageProxy::DataStoreUpdateResult, WebCore::ResourceError> WebPa
     newWebsiteDataStore->setStorageSiteValidationEnabled(websiteDataStore().storageSiteValidationEnabled());
     updatedWebsiteDataStore = newWebsiteDataStore.ptr();
     return DataStoreUpdateResult { updatedWebsiteDataStore, loadedWebArchive };
-}
-
-bool WebPageProxy::didLoadWebArchive() const
-{
-    return !!m_browsingContextGroup->replacedDataStoreForWebArchiveLoad();
 }
 #endif
 
@@ -7062,7 +7060,7 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
         loadedWebArchive = updatedLoadedWebArchive;
         if (updatedWebsiteDataStore && updatedWebsiteDataStore.get() != websiteDataStore.ptr()) {
             if (loadedWebArchive == LoadedWebArchive::Yes)
-                replacedDataStoreForWebArchiveLoad = didLoadWebArchive() ? m_browsingContextGroup->replacedDataStoreForWebArchiveLoad() : websiteDataStore.ptr();
+                replacedDataStoreForWebArchiveLoad = m_browsingContextGroup->isForWebArchive() ? m_browsingContextGroup->replacedDataStoreForWebArchiveLoad() : websiteDataStore.ptr();
             websiteDataStore = *updatedWebsiteDataStore;
         }
     }
@@ -7384,7 +7382,7 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
 
     // Every frame of a page displaying a web archive must stay in the archive's process so its subresources
     // remain reachable.
-    if (preferences->siteIsolationEnabled() && !frame.isMainFrame() && didLoadWebArchive()) {
+    if (preferences->siteIsolationEnabled() && !frame.isMainFrame() && m_browsingContextGroup->isForWebArchive()) {
         ASSERT(&frame.process() == &protect(mainFrame())->process());
         return continueWithProcessForNavigation(Ref { frame.process() }, nullptr, "Navigation is treated as same-site (archive load)"_s);
     }
@@ -19392,7 +19390,7 @@ void WebPageProxy::setGeolocationUsageState(GeolocationUsageState state)
 #if ENABLE(WEB_ARCHIVE)
 bool WebPageProxy::shouldAlwaysPromptForPermission(PermissionName permissionName) const
 {
-    if (!didLoadWebArchive())
+    if (!m_browsingContextGroup->isForWebArchive())
         return false;
 
     switch (permissionName) {
@@ -22017,6 +22015,23 @@ Awaitable<void> WebPageProxy::nextPresentationUpdate()
     } };
 }
 
+#if PLATFORM(COCOA)
+void WebPageProxy::callAfterNextPresentationUpdateForProcesses(const HashSet<Ref<WebProcessProxy>>& processes, CompletionHandler<void()>&& callback)
+{
+    RefPtr drawingArea = m_drawingArea;
+    if (!hasRunningProcess() || !drawingArea || processes.isEmpty())
+        return callback();
+
+    Ref aggregator = CallbackAggregator::create(WTF::move(callback));
+    auto drawingAreaIdentifier = drawingArea->identifier();
+    for (Ref process : processes) {
+        auto callbackID = process->sendWithAsyncReply(Messages::DrawingArea::DispatchAfterEnsuringDrawing(), [aggregator] { }, drawingAreaIdentifier);
+        if (callbackID && process->hasConnection())
+            drawingArea->addOutstandingPresentationUpdateCallback(protect(process->connection()), *callbackID);
+    }
+}
+#endif
+
 #if !PLATFORM(GTK) && !PLATFORM(WPE)
 void WebPageProxy::callAfterNextPresentationUpdate(CompletionHandler<void()>&& callback)
 {
@@ -22024,13 +22039,7 @@ void WebPageProxy::callAfterNextPresentationUpdate(CompletionHandler<void()>&& c
         return callback();
 
 #if PLATFORM(COCOA)
-    Ref aggregator = CallbackAggregator::create(WTF::move(callback));
-    auto drawingAreaIdentifier = m_drawingArea->identifier();
-    for (Ref process : webContentProcessesWithFrame()) {
-        auto callbackID = process->sendWithAsyncReply(Messages::DrawingArea::DispatchAfterEnsuringDrawing(), [aggregator] { }, drawingAreaIdentifier);
-        if (callbackID && process->hasConnection())
-            protect(drawingArea())->addOutstandingPresentationUpdateCallback(protect(process->connection()), *callbackID);
-    }
+    callAfterNextPresentationUpdateForProcesses(webContentProcessesWithFrame(), WTF::move(callback));
 #elif USE(COORDINATED_GRAPHICS)
     downcast<DrawingAreaProxyCoordinatedGraphics>(*m_drawingArea).dispatchAfterEnsuringDrawing(WTF::move(callback));
 #else
@@ -22040,22 +22049,50 @@ void WebPageProxy::callAfterNextPresentationUpdate(CompletionHandler<void()>&& c
 #endif
 
 #if PLATFORM(IOS_FAMILY)
-void WebPageProxy::callAfterRemoteFrameProcessesPresentForAnimatedResize(CompletionHandler<void()>&& callback)
+static HashSet<Ref<WebProcessProxy>> webContentProcessesAtCrossProcessDepth(WebFrameProxy& mainFrame, size_t targetDepth)
 {
-    RefPtr drawingArea = m_drawingArea;
-    if (!hasRunningProcess() || !drawingArea)
+    HashSet<Ref<WebProcessProxy>> processes;
+    Vector<std::pair<Ref<WebFrameProxy>, size_t>> stack;
+    stack.append({ mainFrame, 0 });
+    while (!stack.isEmpty()) {
+        auto [frame, depth] = stack.takeLast();
+        Ref frameProcess = frame->process();
+        for (Ref child : frame->childFrames()) {
+            Ref childProcess = child->process();
+            size_t childDepth = depth + (childProcess.ptr() != frameProcess.ptr() ? 1 : 0);
+            if (childDepth == targetDepth)
+                processes.add(WTF::move(childProcess));
+            if (childDepth < targetDepth)
+                stack.append({ WTF::move(child), childDepth });
+        }
+    }
+    return processes;
+}
+
+void WebPageProxy::callAfterRemoteFrameProcessesPresentForAnimatedResize(Function<bool()>&& shouldContinue, CompletionHandler<void()>&& callback)
+{
+    callAfterRemoteFrameProcessesPresentAtDepth(1, WTF::move(shouldContinue), WTF::move(callback));
+}
+
+void WebPageProxy::callAfterRemoteFrameProcessesPresentAtDepth(size_t depth, Function<bool()>&& shouldContinue, CompletionHandler<void()>&& callback)
+{
+    if (shouldContinue && !shouldContinue())
         return callback();
 
-    Ref aggregator = CallbackAggregator::create(WTF::move(callback));
-    auto drawingAreaIdentifier = drawingArea->identifier();
-    Ref mainFrameProcess = legacyMainFrameProcess();
-    for (Ref process : webContentProcessesWithFrame()) {
-        if (process.ptr() == mainFrameProcess.ptr())
-            continue;
-        auto callbackID = process->sendWithAsyncReply(Messages::DrawingArea::DispatchAfterEnsuringDrawing(), [aggregator] { }, drawingAreaIdentifier);
-        if (callbackID && process->hasConnection())
-            drawingArea->addOutstandingPresentationUpdateCallback(protect(process->connection()), *callbackID);
-    }
+    RefPtr mainFrame = m_mainFrame;
+    if (!hasRunningProcess() || !m_drawingArea || !mainFrame)
+        return callback();
+
+    auto processes = webContentProcessesAtCrossProcessDepth(*mainFrame, depth);
+    if (processes.isEmpty())
+        return callback();
+
+    callAfterNextPresentationUpdateForProcesses(processes, [weakThis = WeakPtr { *this }, depth, shouldContinue = WTF::move(shouldContinue), callback = WTF::move(callback)] mutable {
+        RefPtr protectedThis = weakThis;
+        if (!protectedThis)
+            return callback();
+        protectedThis->callAfterRemoteFrameProcessesPresentAtDepth(depth + 1, WTF::move(shouldContinue), WTF::move(callback));
+    });
 }
 #endif
 

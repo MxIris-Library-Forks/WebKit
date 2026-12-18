@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <WebCore/BackForwardItemIdentifier.h>
 #include <WebCore/DOMPasteAccess.h>
 #include <WebCore/Frame.h>
 #include <WebCore/HitTestRequest.h>
@@ -207,7 +208,7 @@ public:
     String debugDescription() const override;
 
     WEBCORE_EXPORT static LocalFrame* fromJSContext(JSContextRef);
-    WEBCORE_EXPORT static LocalFrame* contentFrameFromWindowOrFrameElement(JSContextRef, JSValueRef);
+    WEBCORE_EXPORT static Frame* contentFrameFromWindowOrFrameElement(JSContextRef, JSValueRef);
     WEBCORE_EXPORT static bool isWindowOrFrameElement(JSContextRef, JSValueRef);
 
 // ======== All public functions below this point are candidates to move out of Frame into another class. ========
@@ -244,6 +245,8 @@ public:
     float frameOwnerZoomFactorForChild(const Frame&) const final;
 
     void deviceOrPageScaleFactorChanged();
+
+    WEBCORE_EXPORT void disposeOfForwardNavigationEntriesInParents(FrameIdentifier navigatedFrameID, BackForwardItemIdentifier);
 
 #if ENABLE(DATA_DETECTION)
     DataDetectionResultsStorage* dataDetectionResultsIfExists() const LIFETIME_BOUND { return m_dataDetectionResults.get(); }

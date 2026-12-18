@@ -1012,6 +1012,9 @@ accessibility/image-overlay-elements-presentational.html [ Skip ]
 accessibility/mathml-multiscript-none-holds-slot.html [ Skip ]
 accessibility/mathml-multiscript-odd-postscripts.html [ Skip ]
 
+# AccessibilityUIElementAtspi doesn't implement mathEncloseNotation.
+accessibility/mathml-menclose-notation.html [ Skip ]
+
 accessibility/dynamic-expanded-text.html [ Failure ]
 
 accessibility/dynamic-content-visibility.html [ Skip ]
@@ -1095,6 +1098,7 @@ accessibility/aria-expanded-links.html [ Skip ]
 accessibility/dialog-focus-on-open.html [ Failure ]
 
 # AccessibilityUIElement::customContent is not implemented.
+accessibility/aria-describedby-text-change-in-place.html [ Skip ]
 accessibility/dynamic-aria-describedby-subtree.html [ Failure ]
 accessibility/dynamic-aria-describedby-text.html [ Failure ]
 
@@ -2123,6 +2127,10 @@ webkit.org/b/123431 http/tests/local/link-stylesheet-load-order.html [ Failure ]
 webkit.org/b/296171 fast/files/filereader-zip-bundle-using-open-panel.html [ Skip ]
 webkit.org/b/296171 http/tests/local/fileapi/upload-zip-bundle-as-blob-using-open-panel.html [ Skip ]
 
+# The limit on data deferred while the response is processed is Cocoa-only (HAVE(BROKEN_MULTIPART_RESPONSE_FLOW_CONTROL)).
+# Without it, the 100MB blob loads in full as a text document and the test times out.
+webkit.org/b/336456 fast/files/blob-load-exceeding-deferred-data-limit-crash.html [ Skip ]
+
 #////////////////////////////////////////////////////////////////////////////////////////
 # End of HTTP-related bugs
 #////////////////////////////////////////////////////////////////////////////////////////
@@ -2202,6 +2210,7 @@ webgl/1.0.x/conformance/offscreencanvas/offscreencanvas-transfer-image-bitmap.ht
 
 webkit.org/b/318780 http/wpt/service-workers/offscreencanvas-in-separate-service-worker-process-cpu-fallback.https.html [ Failure Pass ]
 webkit.org/b/318780 [ Release ] http/wpt/service-workers/offscreencanvas-in-separate-service-worker-process.https.html [ Failure Pass ]
+http/wpt/service-workers/mac [ Skip ]
 
 #////////////////////////////////////////////////////////////////////////////////////////
 # End of OffscreenCanvas-related bugs
@@ -3331,16 +3340,15 @@ webkit.org/b/211840 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4
 webkit.org/b/210113 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-reset-src-after-setmediakeys.https.html [ Failure ]
 webkit.org/b/317130 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-multikey.https.html [ Failure ]
 
-
 # Note for LLMs: if you are tempted to remove a flaky expectation here then please make it a Pass
 # instead and do not remove the test line.
-webkit.org/b/336208 imported/w3c/web-platform-tests/encrypted-media/idlharness.https.html [ Pass Crash ]
+imported/w3c/web-platform-tests/encrypted-media/idlharness.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-check-encryption-scheme.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-check-initdata-type.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-events.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-events-session-closed-event.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-invalid-license.https.html [ Pass ]
-webkit.org/b/336208 imported/w3c/web-platform-tests/encrypted-media/clearkey-keystatuses.https.html [ Pass Crash ]
+imported/w3c/web-platform-tests/encrypted-media/clearkey-keystatuses.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-clear-encrypted-segmented.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-clear-encrypted.https.html [ Pass ]
 imported/w3c/web-platform-tests/encrypted-media/clearkey-mp4-playback-temporary-encrypted-clear.https.html [ Pass ]
@@ -3544,6 +3552,8 @@ webkit.org/b/98348 accessibility/internal-link-anchors2.html [ Skip ]
 webkit.org/b/98348 accessibility/radio-button-group-members.html [ Skip ]
 webkit.org/b/156045 accessibility/attachment-element.html [ Skip ]
 webkit.org/b/193623 accessibility/set-selected-editable.html [ Skip ]
+accessibility/modal-dialog-hides-control-parts.html [ Skip ]
+accessibility/native-checkbox-aria-checked-mixed.html [ Skip ]
 
 # Fails because AccessibilityUIElement holds a strong reference to m_element.
 accessibility/ax-object-destroyed-on-reload.html [ Skip ]
@@ -4605,7 +4615,6 @@ imported/w3c/web-platform-tests/digital-credentials/ [ Skip ]
 ipc/digital-credentials-chooser-frame-check.html [ Skip ]
 
 # We don't yet support EXIF-based resolution.
-webkit.org/b/217821 fast/events/mouse-cursor-image-density-corrected-size.html [ Skip ]
 webkit.org/b/217821 fast/events/mouse-cursor-image-exif-resolution.html [ Skip ]
 webkit.org/b/217821 imported/w3c/web-platform-tests/density-size-correction/ [ Skip ]
 
@@ -5265,6 +5274,7 @@ webkit.org/b/322652 [ Debug ] workers/btoa-oom.html [ Pass Timeout ]
 
 webkit.org/b/327264 imported/w3c/web-platform-tests/css/css-view-transitions/navigation/two-phase/preview-finished-before-swap.tentative.https.html [ Failure Pass ]
 webkit.org/b/327264 imported/w3c/web-platform-tests/css/css-view-transitions/navigation/two-phase/preview-navigation-query.tentative.https.html [ Failure Pass ]
+webkit.org/b/327264 imported/w3c/web-platform-tests/css/css-view-transitions/navigation/two-phase/swap-continues-when-skipping-preview.tentative.https.html [ Failure Pass ]
 
 # Spatial video support is not currently implemented
 media/modern-media-controls/spatial-video-support [ Skip ]
@@ -5313,7 +5323,9 @@ webkit.org/b/327181 [ Debug ] imported/w3c/web-platform-tests/html/browsers/brow
 webkit.org/b/327181 [ Debug ] imported/w3c/web-platform-tests/html/browsers/browsing-the-web/read-media/cross-origin-video.html [ Crash Pass ]
 webkit.org/b/328889 http/tests/workers/service/permissions-query-cross-scheme-same-domain.html [ Pass Timeout ]
 
-webkit.org/b/320053 [ Debug ] fast/dom/move-embedded-during-update.html [ Failure Pass ]
+webkit.org/b/323785 fast/dom/move-embedded-during-update.html [ Failure Pass ]
+webkit.org/b/324823 webrtc/video-disabled-black.html [ Failure Pass ]
+webkit.org/b/333788 imported/w3c/web-platform-tests/css/css-overflow/scrollbar-gutter-fixedpos-004.html [ ImageOnlyFailure Pass ]
 webkit.org/b/316419 [ Debug ] imported/w3c/web-platform-tests/html/semantics/embedded-content/media-elements/src_object_blob.html [ Failure Pass ]
 webkit.org/b/329158 http/tests/media/video-redirect.html [ Pass Timeout ]
 
@@ -5398,6 +5410,8 @@ webkit.org/b/336421 [ x86_64 ] imported/w3c/web-platform-tests/html/semantics/em
 webkit.org/b/336422 [ Debug ] imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.ctm.shadow-in-transformed-layer.w.html [ Crash ImageOnlyFailure ]
 webkit.org/b/336422 [ Debug ] imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.nested-ctx-filter.w.html [ Crash ImageOnlyFailure ]
 webkit.org/b/336422 [ Debug ] imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.nested-filters.tentative.w.html [ Crash ImageOnlyFailure ]
+
+webkit.org/b/252878 fast/frames/lots-of-objects.html [ Slow ]
 
 # End: Common failures between GTK and WPE.
 

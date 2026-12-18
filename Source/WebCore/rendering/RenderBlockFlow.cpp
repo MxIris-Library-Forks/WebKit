@@ -452,7 +452,7 @@ void RenderBlockFlow::computeColumnCountAndWidth()
 bool RenderBlockFlow::willCreateColumns() const
 {
     // The following types are not supposed to create multicol context.
-    if (isRenderFileUploadControl() || isRenderTextControl() || isRenderListBox())
+    if (isRenderButton() || isRenderFileUploadControl() || isRenderTextControl() || isRenderListBox())
         return false;
     if (isRenderSVGBlock())
         return false;
@@ -686,7 +686,7 @@ void RenderBlockFlow::layoutBlock(RelayoutChildren relayoutChildren, LayoutUnit 
             return false;
         if (protect(layoutContext())->isSkippedContentRootForLayout(*this))
             return false;
-        return elementName() != ElementName::HTML_input;
+        return elementName() != ElementName::HTML_input || isRenderButton();
     };
     if (shouldApplyAlignContent()) {
         alignContentShift = shiftForAlignContent(oldHeight, repaintLogicalTop, repaintLogicalBottom);
@@ -902,7 +902,7 @@ LayoutUnit RenderBlockFlow::shiftForAlignContent(LayoutUnit intrinsicLogicalHeig
         return space;
     }
 
-    auto alignment = style().alignContent().resolve();
+    auto alignment = usedStyle().alignContent();
 
     // Exit if no alignment necessary.
     if (alignment.isNormal() || alignment.isStartward())
@@ -4538,7 +4538,7 @@ void RenderBlockFlow::layoutInlineContent(RelayoutChildren relayoutChildren, Lay
             return false;
         // layoutSimpleBlockContentInInline() keeps the previous used height, which layoutBlock() would take for the content height under min-height, max-height or align-content.
         auto& logicalMinHeight = style().logicalMinHeight();
-        return style().logicalMaxHeight().isNone() && (logicalMinHeight.isAuto() || logicalMinHeight.isKnownZero()) && style().alignContent().isNormal();
+        return style().logicalMaxHeight().isNone() && (logicalMinHeight.isAuto() || logicalMinHeight.isKnownZero()) && usedStyle().alignContent().isNormal();
     };
     if (mayRunSimpleBlockContentInInlineLayout()) {
         auto marginInfo = MarginInfo { *this, MarginInfo::IgnoreScrollbarForAfterMargin::No };
@@ -4895,7 +4895,7 @@ LayoutOptionalOutsets RenderBlockFlow::allowedLayoutOverflow() const
 {
     LayoutOptionalOutsets allowance = RenderBox::allowedLayoutOverflow();
 
-    if (!style().alignContent().isNormal()) {
+    if (!usedStyle().alignContent().isNormal()) {
         if (hasRareBlockFlowData()) {
             if (isHorizontalWritingMode())
                 allowance.setTop(-rareBlockFlowData()->m_alignContentShift);

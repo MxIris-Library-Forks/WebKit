@@ -36,6 +36,7 @@
 #include "RenderGrid.h"
 #include "RenderObjectInlines.h"
 #include "RenderStyleConstants.h"
+#include "StyleContentAlignmentData.h"
 #include "StyleGridPositionsResolver.h"
 #include "StylePrimitiveNumericTypes+Evaluation.h"
 #include "StylePrimitiveNumericTypes+EvaluationMinimum.h"
@@ -77,7 +78,7 @@ public:
         , m_gridItem(gridItem)
         , m_direction(direction)
     {
-        GridLayoutFunctions::setOverridingContentSizeForGridItem(m_grid, m_gridItem, size, m_direction);
+        GridLayoutFunctions::setOverridingContentSizeForGridItem(protect(m_grid), protect(m_gridItem), size, m_direction);
     }
     ~ScopedOverridingContentSizeForGridItem()
     {
@@ -1256,7 +1257,7 @@ LayoutUnit GridTrackSizingAlgorithmStrategy::minContributionForGridItem(RenderBo
             return { };
 
         auto minSize = minContentContributionForGridItem(gridItem, gridLayoutState);
-        const GridSpan& span = m_algorithm.m_renderGrid->gridSpanForGridItem(gridItem, direction());
+        const GridSpan& span = protect(m_algorithm.m_renderGrid)->gridSpanForGridItem(gridItem, direction());
 
         LayoutUnit maxBreadth;
         const auto& allTracks = m_algorithm.tracks(direction());

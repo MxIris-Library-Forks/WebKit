@@ -36,6 +36,7 @@
 #include "AXUtilities.h"
 #include "AccessibilityObjectInlines.h"
 #include "FrameDestructionObserverInlines.h"
+#include "MathMLMencloseElement.h"
 #include "MathMLNames.h"
 #include "NodeInlines.h"
 #include "Settings.h"
@@ -66,6 +67,9 @@ AccessibilityRole AccessibilityMathMLElement::determineAccessibilityRole()
 
     if (WebCore::elementName(m_renderer->node()) == ElementName::MathML_math)
         return AccessibilityRole::DocumentMath;
+
+    if (RefPtr element = dynamicDowncast<Element>(m_renderer->node()); element && element->isLink())
+        return AccessibilityRole::Link;
 
     // It's not clear which role a platform should choose for a math element.
     // Declaring a math element role should give flexibility to platforms to choose.
@@ -402,6 +406,13 @@ String AccessibilityMathMLElement::mathFencedCloseString() const
         return String();
 
     return getAttribute(MathMLNames::closeAttr);
+}
+
+String AccessibilityMathMLElement::mathEncloseNotation() const
+{
+    if (RefPtr menclose = dynamicDowncast<MathMLMencloseElement>(node()))
+        return menclose->supportedNotations();
+    return String();
 }
 
 void AccessibilityMathMLElement::mathPrescripts(AccessibilityMathMultiscriptPairs& prescripts)

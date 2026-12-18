@@ -47,6 +47,7 @@
 #include <WebCore/MutationObserverOptions.h>
 #include <WebCore/OriginKeyed.h>
 #include <WebCore/PageIdentifier.h>
+#include <WebCore/PermissionsPolicy.h>
 #include <WebCore/PlaybackTargetClientContextIdentifier.h>
 #include <WebCore/PseudoElementIdentifier.h>
 #include <WebCore/QualifiedName.h>
@@ -227,7 +228,6 @@ class OrientationNotifier;
 class Page;
 class PaintWorklet;
 class PaintWorkletGlobalScope;
-class PermissionsPolicy;
 class PlatformMouseEvent;
 class PointerEvent;
 class ProcessingInstruction;
@@ -2194,6 +2194,13 @@ public:
     void addCanvasNeedingPreparationForDisplayOrFlush(CanvasRenderingContext&);
     void removeCanvasNeedingPreparationForDisplayOrFlush(CanvasRenderingContext&);
 
+    void addCanvasRecordingForPrinting(CanvasRenderingContext&);
+    void stopCanvasRecordingsForPrinting();
+    bool isDispatchingBeforePrintEvent() const { return m_isDispatchingBeforePrintEvent; }
+    void setIsDispatchingBeforePrintEvent(bool isDispatching) { m_isDispatchingBeforePrintEvent = isDispatching; }
+    void dispatchBeforePrintEvent();
+    void dispatchAfterPrintEvent();
+
     void serviceCanvasPaintEvents();
     void requestCanvasPaintEvent(HTMLCanvasElement&);
     void cancelCanvasPaintEvent(HTMLCanvasElement&);
@@ -2630,6 +2637,8 @@ private:
     // would be managed.
     WeakHashSet<CanvasRenderingContext> m_canvasContextsToPrepare;
 
+    WeakHashSet<CanvasRenderingContext> m_canvasesRecordingForPrinting;
+
     WeakHashSet<HTMLCanvasElement, WeakPtrImplWithEventTargetData> m_canvasesNeedingPaintEvent;
 
     HashMap<String, Ref<HTMLCanvasElement>> m_cssCanvasElements;
@@ -2989,6 +2998,7 @@ private:
     bool m_hasElementUsingStyleBasedEditability : 1 { false };
     bool m_focusNavigationStartingNodeIsRemoved : 1 { false };
     bool m_printing : 1 { false };
+    bool m_isDispatchingBeforePrintEvent : 1 { false };
     bool m_paginatedForScreen : 1 { false };
     bool m_compatibilityModeLocked : 1 { false }; // This is cheaper than making setCompatibilityMode virtual.
 
@@ -3070,7 +3080,7 @@ private:
     std::optional<bool> m_cachedCookiesEnabled;
 
     mutable std::unique_ptr<CSSParserContext> m_cachedCSSParserContext;
-    mutable std::unique_ptr<PermissionsPolicy> m_permissionsPolicy;
+    std::optional<PermissionsPolicy> m_permissionsPolicy;
 
     mutable std::unique_ptr<AXObjectCache> m_axObjectCache;
 #if !ENABLE_ACCESSIBILITY_LOCAL_FRAME

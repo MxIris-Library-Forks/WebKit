@@ -2009,6 +2009,7 @@ fast/events/show-modal-dialog-onblur-onfocus.html [ Failure ]
 fast/events/tabindex-focus-blur-all.html [ Failure ]
 
 webkit.org/b/271781 fast/harness/show-modal-dialog.html [ Pass ]
+fast/harness/uiscriptcontroller [ Pass ]
 
 # Ref-test imported from W3C that is failing because type=image input elements have rounded corners on iOS.
 imported/w3c/web-platform-tests/html/semantics/forms/the-input-element/image01.html [ ImageOnlyFailure ]
@@ -2763,6 +2764,7 @@ accessibility/listitem-title.html [ Pass ]
 accessibility/listmarker-suffix.html [ Pass ]
 accessibility/live-region-attributes-update-after-dynamic-change.html [ Pass ]
 accessibility/math-has-non-presentational-children.html [ Pass ]
+accessibility/mathml-menclose-notation.html [ Pass ]
 accessibility/mathml-multiscript-none-holds-slot.html [ Pass ]
 accessibility/mathml-multiscript-odd-postscripts.html [ Pass ]
 accessibility/menu-item-crash.html [ Pass ]
@@ -2773,6 +2775,7 @@ accessibility/mixed-contenteditable-visible-character-range-hang.html [ Pass ]
 accessibility/mixed-contenteditable-double-br-visible-character-range-hang.html [ Pass ]
 accessibility/multiple-attribute-change-crash.html [ Pass ]
 accessibility/native-label-geometry-with-aria-labelledby.html [ Pass ]
+accessibility/native-checkbox-aria-checked-mixed.html [ Pass ]
 accessibility/native-vs-nonnative-checkboxes.html [ Pass ]
 accessibility/nested-custom-element-accname.html [ Pass ]
 accessibility/nested-layout-crash.html [ Pass ]
@@ -2839,6 +2842,7 @@ accessibility/svg-anchor-with-click-handler-is-link.html [ Pass ]
 accessibility/svg-duplicated.html [ Pass ]
 accessibility/svg-element-press.html [ Pass ]
 accessibility/svg-labelledby.html [ Pass ]
+accessibility/svg-name-from-content.html [ Pass ]
 accessibility/svg-use-cycle-no-crash.html [ Pass ]
 accessibility/tabindex-removed.html [ Pass ]
 accessibility/table-ancestry.html [ Pass ]
@@ -2895,6 +2899,7 @@ webkit.org/b/150366 accessibility/aria-table-attributes.html [ Pass ]
 
 accessibility/aria-modal-with-text-crash.html [ Pass ]
 accessibility/aria-labelledby-targeting-slot.html [ Pass ]
+accessibility/blockquote-with-block-children.html [ Pass ]
 accessibility/display-contents/search-traversal.html [ Pass ]
 accessibility/search-traversal-after-role-change.html [ Pass ]
 accessibility/table-search-traversal.html [ Pass ]
@@ -2904,6 +2909,8 @@ accessibility/ignore-modals-without-any-content.html [ Pass ]
 
 accessibility/selected-state-changed-notifications.html [ Pass ]
 accessibility/element-line-rects-and-text.html [ Pass ]
+accessibility/modal-dialog-hides-control-parts.html [ Pass ]
+accessibility/focusable-image-in-link-name.html [ Pass ]
 accessibility/svg-font-face.html [ Pass ]
 accessibility/announcement-notification.html [ Pass Timeout ]
 
@@ -3783,6 +3790,7 @@ imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-circle
 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-circle-hit-test-siblings.html [ Failure ]
 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-circle-hit-test.html [ Failure ]
 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-hit-test-overflow.html [ Failure ]
+imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-hover-overflow-clip-children.html [ Failure ]
 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-stacking-context-hit-test.html [ Failure ]
 
 webkit.org/b/255101 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-text-scaled.html [ ImageOnlyFailure ]
@@ -9002,8 +9010,6 @@ webkit.org/b/332651 imported/w3c/web-platform-tests/digital-credentials/get-open
 webkit.org/b/332651 imported/w3c/web-platform-tests/digital-credentials/initial-about-blank-navigation.https.html [ Failure ]
 webkit.org/b/332651 imported/w3c/web-platform-tests/digital-credentials/user-agent-allows-protocol.https.html [ Failure ]
 
-webkit.org/b/318375 imported/w3c/web-platform-tests/css/css-anchor-position/scroll-to-anchored-fixed-001.html [ Pass ImageOnlyFailure ]
-
 # rdar://179251021
 imported/w3c/web-platform-tests/xhr/send-entity-body-document.htm [ Pass Failure ]
 
@@ -10297,8 +10303,6 @@ webkit.org/b/325024 [ Debug ] platform/ios/media/media-element-does-not-eagerly-
 webkit.org/b/325029 [ Release ] http/wpt/user-activation/bless.html [ Pass Failure ]
 webkit.org/b/325029 [ Release ] http/wpt/user-activation/bless-edge-cases.sub.html [ Pass Failure ]
 webkit.org/b/325029 [ Release ] http/wpt/user-activation/bless-nested.sub.html [ Pass Failure ]
-
-webkit.org/b/325810 editing/async-clipboard/clipboard-change-data-while-getting-type.html [ Pass Timeout ]
 
 # webkit.org/b/325812 NEW TEST(318573@main): [iOS] 2x tests in fast/visual-viewport/ios/interactive-widget are flaky
 fast/visual-viewport/ios/interactive-widget/resizes-content-hardware-keyboard.html [ Pass Failure ]

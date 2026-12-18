@@ -94,10 +94,11 @@ private:
     static void adjustMaskLayers(Style::ComputedStyle&);
     static void adjustScrollTimelines(Style::ComputedStyle&);
     static void adjustViewTimelines(Style::ComputedStyle&);
+    static void adjustTimelineTriggers(Style::ComputedStyle&);
 
     static OptionSet<EventListenerRegionType> computeEventListenerRegionTypes(const Document&, const Style::ComputedStyle&, const EventTarget&, OptionSet<EventListenerRegionType>);
 
-    CheckedRef<const Document> m_document;
+    const CheckedRef<const Document> m_document;
     const CheckedRef<const Style::ComputedStyle> m_parentStyle;
     const CheckedRef<const Style::ComputedStyle> m_parentBoxStyle;
     const RefPtr<Element> m_element;

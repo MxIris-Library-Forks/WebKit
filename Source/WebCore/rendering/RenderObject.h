@@ -396,9 +396,9 @@ public:
 
     NODELETE WEBCORE_EXPORT RenderBox& enclosingBox() const;
     NODELETE RenderBoxModelObject& enclosingBoxModelObject() const;
-    RenderBox* enclosingScrollableContainer() const;
+    CheckedPtr<RenderBox> enclosingScrollableContainer() const;
     // The nearest scroll container that can scroll in the given axis, skipping single-axis scroll containers that clip it.
-    RenderBox* enclosingScrollableContainer(BoxAxis) const;
+    CheckedPtr<RenderBox> enclosingScrollableContainer(BoxAxis) const;
 
     // Return our enclosing flow thread if we are contained inside one. Follows the containing block chain.
     RenderFragmentedFlow* enclosingFragmentedFlow() const;
@@ -413,7 +413,6 @@ public:
     //////////////////////////////////////////
     virtual bool canHaveChildren() const = 0;
     virtual bool canHaveGeneratedChildren() const;
-    virtual bool createsAnonymousWrapper() const { return false; }
     //////////////////////////////////////////
 
 #if ENABLE(TREE_DEBUGGING)
@@ -803,10 +802,6 @@ public:
     void setHasOutlineAutoAncestor(bool = true);
     void setPaintContainmentApplies(bool value = true) { m_stateBitfields.setFlag(StateFlag::PaintContainmentApplies, value); }
     void setHasSVGTransform(bool value = true) { m_stateBitfields.setFlag(StateFlag::HasSVGTransform, value); }
-
-    // used for element state updates that cannot be fixed with a
-    // repaint and do not need a relayout
-    virtual void updateFromElement() { }
 
     NODELETE bool isComposited() const;
 

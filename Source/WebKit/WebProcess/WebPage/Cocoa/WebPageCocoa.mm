@@ -1334,6 +1334,23 @@ void WebPage::insertMultiRepresentationHEIC(std::span<const uint8_t> data, const
 }
 #endif
 
+#if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
+static bool isLowEntropyQueryParameter(StringView key, StringView value, StringView rawParameter)
+{
+    if (value.length() != 3 || !value.containsOnly<isASCIIDigit>())
+        return false;
+
+    if (rawParameter.length() != key.length() + 1 + value.length()
+        || !rawParameter.startsWith(key)
+        || rawParameter[key.length()] != '='
+        || !rawParameter.endsWith(value))
+        return false;
+
+    constexpr auto base = 10;
+    return !!WTF::parseInteger<uint8_t>(value, base, WTF::ParseIntegerWhitespacePolicy::Disallow);
+}
+#endif
+
 std::pair<URL, DidFilterLinkDecoration> WebPage::applyLinkDecorationFilteringWithResult(const URL& url, LinkDecorationFilteringTrigger trigger)
 {
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
@@ -1381,7 +1398,7 @@ std::pair<URL, DidFilterLinkDecoration> WebPage::applyLinkDecorationFilteringWit
         bool isCrossSiteNavigation = !sourceDomain.isEmpty() && !sourceDomain.matches(url);
         auto consistencyLevel = document->quirks().consistentQueryParameterFilteringLevel(document->url(), url);
         if (isCrossSiteNavigation && consistencyLevel == ConsistentQueryParameterFilteringLevel::High) {
-            const Vector removedParameters = WTF::removeQueryParameters(sanitizedURL, [](StringImpl*, StringImpl*) {
+            const Vector removedParameters = WTF::removeQueryParameters(sanitizedURL, [](StringImpl*, StringImpl*, StringView) {
                 return true;
             });
             if (!removedParameters.isEmpty()) {
@@ -1396,14 +1413,14 @@ std::pair<URL, DidFilterLinkDecoration> WebPage::applyLinkDecorationFilteringWit
     }
 
     bool allowLowEntropyException = !(hasOptedInToLinkDecorationFiltering || needsConsistentQueryParameterFiltering);
-    const Vector removedParameters = WTF::removeQueryParameters(sanitizedURL, [&](StringImpl* key, StringImpl* value) {
+    HashSet<String> keysWithLowEntropyException;
+    const Vector removedParameters = WTF::removeQueryParameters(sanitizedURL, [&](StringImpl* key, StringImpl* value, StringView rawParameter) {
         Borrow linkDecorationFilteringData { m_internals->linkDecorationFilteringData };
         auto it = linkDecorationFilteringData->find(key);
         if (it == linkDecorationFilteringData->end())
             return false;
 
-        constexpr auto base = 10;
-        if (length(value) == 3 && allowLowEntropyException && WTF::parseInteger<uint8_t>(value, base, WTF::ParseIntegerWhitespacePolicy::Disallow))
+        if (allowLowEntropyException && isLowEntropyQueryParameter(key, value, rawParameter) && keysWithLowEntropyException.add(key).isNewEntry)
             return false;
 
         const auto& conditionals = it->value;
@@ -1583,7 +1600,7 @@ URL WebPage::adjustedLinkComponentsParametersForAdvancedPrivacyProtections(const
 
     if (url.hasQuery()) {
         // A parameter is hidden if it isn't allowed, or if a query rule names it.
-        WTF::removeQueryParameters(sanitizedURL, [&](StringImpl* key, StringImpl* value) {
+        WTF::removeQueryParameters(sanitizedURL, [&](StringImpl* key, StringImpl* value, StringView) {
             if (hasAllowedQueryParameters && !allowedParameters.contains(key))
                 return true;
 

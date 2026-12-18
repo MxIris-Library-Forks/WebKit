@@ -227,7 +227,7 @@ public:
     void removeChild(RenderLayer&);
 
     void insertOnlyThisLayer();
-    void removeOnlyThisLayer();
+    [[nodiscard]] bool removeOnlyThisLayer();
 
     bool isNormalFlowOnly() const { return m_isNormalFlowOnly; }
 
@@ -808,8 +808,9 @@ public:
         ExcludeViewTransitionCapturedDescendants       = 1 << 12,
         ExcludeFilterOutsetsFromSelfBounds             = 1 << 13,
         IncludeDescendantTransforms                    = 1 << 14,
+        ClampToSingleAxisClip                          = 1 << 15,
     };
-    static constexpr OptionSet<CalculateLayerBoundsFlag> defaultCalculateLayerBoundsFlags() { return { IncludeSelfTransform, UseLocalClipRectIfPossible, IncludePaintedFilterOutsets, UseFragmentBoxesExcludingCompositing }; }
+    static constexpr OptionSet<CalculateLayerBoundsFlag> defaultCalculateLayerBoundsFlags() { return { IncludeSelfTransform, UseLocalClipRectIfPossible, IncludePaintedFilterOutsets, UseFragmentBoxesExcludingCompositing, ClampToSingleAxisClip }; }
 
     // Bounding box relative to some ancestor layer. Pass offsetFromRoot if known.
     LayoutRect boundingBox(const RenderLayer* rootLayer, const LayoutSize& offsetFromRoot = LayoutSize(), OptionSet<CalculateLayerBoundsFlag> = { }) const;

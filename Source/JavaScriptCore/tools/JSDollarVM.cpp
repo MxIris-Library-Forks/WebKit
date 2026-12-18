@@ -2273,6 +2273,7 @@ static JSC_DECLARE_HOST_FUNCTION(functionUseOMGJIT);
 static JSC_DECLARE_HOST_FUNCTION(functionIsGigacageEnabled);
 static JSC_DECLARE_HOST_FUNCTION(functionToCacheableDictionary);
 static JSC_DECLARE_HOST_FUNCTION(functionToUncacheableDictionary);
+static JSC_DECLARE_HOST_FUNCTION(functionMakeGetterSetterSummaryBitStale);
 static JSC_DECLARE_HOST_FUNCTION(functionIsPrivateSymbol);
 static JSC_DECLARE_HOST_FUNCTION(functionIsDefinitelyAtomString);
 static JSC_DECLARE_HOST_FUNCTION(functionIsAtomString);
@@ -4444,12 +4445,12 @@ JSC_DEFINE_HOST_FUNCTION(functionSetUserPreferredLanguages, (JSGlobalObject* glo
     if (!array)
         return throwVMTypeError(globalObject, scope, "Expected first argument to be an array"_s);
 
-    Vector<String> languages;
+    Vector<RefPtr<StringImpl>> languages;
     unsigned length = array->length();
     for (unsigned i = 0; i < length; i++) {
         String language = array->get(globalObject, i).toWTFString(globalObject);
         RETURN_IF_EXCEPTION(scope, encodedJSValue());
-        languages.append(language);
+        languages.append(language.releaseImpl());
     }
 
     overrideUserPreferredLanguages(languages);
@@ -4607,6 +4608,24 @@ JSC_DEFINE_HOST_FUNCTION(functionToUncacheableDictionary, (JSGlobalObject* globa
         return throwVMTypeError(globalObject, scope, "Expected first argument to be an object"_s);
     if (auto* objectWithButterfly = dynamicDowncast<JSObjectWithButterfly>(object))
         objectWithButterfly->convertToUncacheableDictionary(vm);
+    return JSValue::encode(object);
+}
+
+JSC_DEFINE_HOST_FUNCTION(functionMakeGetterSetterSummaryBitStale, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    DollarVMAssertScope assertScope;
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSObject* object = dynamicDowncast<JSObject>(callFrame->argument(0));
+    if (!object)
+        return throwVMTypeError(globalObject, scope, "Expected first argument to be an object"_s);
+
+    // Clears the getter/setter summary bit while leaving the property-table entries alone, which is the
+    // state a compiler thread can observe for a structure published before the bit was stored.
+    Structure* structure = object->structure();
+    structure->setHasAnyKindOfGetterSetterProperties(false);
+    structure->setHasReadOnlyOrGetterSetterPropertiesExcludingProto(false);
     return JSValue::encode(object);
 }
 
@@ -5094,6 +5113,7 @@ void JSDollarVM::finishCreation(VM& vm)
 
     addFunction(vm, allowIfNotFuzz, "toCacheableDictionary"_s, functionToCacheableDictionary, 1);
     addFunction(vm, allowIfNotFuzz, "toUncacheableDictionary"_s, functionToUncacheableDictionary, 1);
+    addFunction(vm, allowIfNotFuzz, "makeGetterSetterSummaryBitStale"_s, functionMakeGetterSetterSummaryBitStale, 1);
 
     addFunction(vm, allowIfNotFuzz, "isPrivateSymbol"_s, functionIsPrivateSymbol, 1);
     addFunction(vm, allowIfNotFuzz, "isDefinitelyAtomString"_s, functionIsDefinitelyAtomString, 1);

@@ -1943,6 +1943,11 @@ void Page::setPageScaleFactor(float scale, const IntPoint& origin, bool inStable
     UNUSED_PARAM(inStableState);
 #endif
 
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+    if (inStableState)
+        spatialSceneSelector().pageScaleFactorDidSettle();
+#endif
+
 #if ENABLE(ACCESSIBILITY_LOCAL_FRAME)
     // The UI process derives the content-to-screen scale it hands to VoiceOver by round-tripping a unit rect
     // through contentsToRootView(). Element rects stay in unzoomed contents coordinates when scaling is
@@ -5063,24 +5068,9 @@ RenderingUpdateScheduler* Page::existingRenderingUpdateScheduler()
     return m_renderingUpdateScheduler.get();
 }
 
-void Page::forEachDocumentFromMainFrame(const Frame& mainFrame, NOESCAPE const Function<void(Document&)>& functor)
-{
-    Vector<Ref<Document>, 8> documents;
-    for (RefPtr frame = mainFrame; frame; frame = frame->tree().traverseNext()) {
-        RefPtr localFrame = dynamicDowncast<LocalFrame>(*frame);
-        if (!localFrame)
-            continue;
-        if (RefPtr document = localFrame->document())
-            documents.append(document.releaseNonNull());
-    }
-
-    for (auto& document : borrow(documents))
-        functor(document);
-}
-
 void Page::forEachDocument(NOESCAPE const Function<void(Document&)>& functor) const
 {
-    forEachDocumentFromMainFrame(protect(mainFrame()), functor);
+    protect(mainFrame())->forEachDocument(functor);
 }
 
 #if ENABLE(DEVICE_ORIENTATION)
@@ -5256,48 +5246,6 @@ ScrollLatchingController& Page::scrollLatchingController()
 
 #endif // ENABLE(WHEEL_EVENT_LATCHING)
 
-enum class DispatchedOnDocumentEventLoop : bool { No, Yes };
-static void dispatchPrintEvent(Frame& mainFrame, const AtomString& eventType, DispatchedOnDocumentEventLoop dispatchedOnDocumentEventLoop)
-{
-    Vector<Ref<LocalFrame>> frames;
-    for (RefPtr frame = mainFrame; frame; frame = frame->tree().traverseNext()) {
-        RefPtr localFrame = dynamicDowncast<LocalFrame>(frame);
-        if (!localFrame)
-            continue;
-        frames.append(localFrame.releaseNonNull());
-    }
-
-    for (auto& frame : borrow(frames)) {
-        if (RefPtr window = frame->window()) {
-            auto dispatchEvent = [window = WTF::move(window), eventType] {
-                window->dispatchEvent(Event::create(eventType, Event::CanBubble::No, Event::IsCancelable::No), protect(window->document()).get());
-            };
-            if (dispatchedOnDocumentEventLoop == DispatchedOnDocumentEventLoop::No)
-                return dispatchEvent();
-            if (RefPtr document = frame->document())
-                document->queueTask(TaskSource::DOMManipulation, WTF::move(dispatchEvent));
-        }
-    }
-}
-
-void Page::dispatchBeforePrintEvent()
-{
-    SetForScope isDispatchingBeforePrintEvent { m_isDispatchingBeforePrintEvent, true };
-    dispatchPrintEvent(m_mainFrame, eventNames().beforeprintEvent, DispatchedOnDocumentEventLoop::No);
-}
-
-void Page::dispatchAfterPrintEvent()
-{
-    for (Ref canvas : std::exchange(m_canvasesRecordingForPrinting, { }))
-        canvas->stopRecordingForPrinting();
-    dispatchPrintEvent(m_mainFrame, eventNames().afterprintEvent, DispatchedOnDocumentEventLoop::Yes);
-}
-
-void Page::addCanvasRecordingForPrinting(CanvasRenderingContext& canvas)
-{
-    m_canvasesRecordingForPrinting.add(canvas);
-}
-
 #if ENABLE(APPLE_PAY)
 void Page::setPaymentCoordinator(Ref<PaymentCoordinator>&& paymentCoordinator)
 {
@@ -5413,6 +5361,9 @@ void Page::didFinishLoadingImageForElement(HTMLImageElement& element)
 #if ENABLE(IMAGE_ANALYSIS)
             if (RefPtr queue = page->imageAnalysisQueueIfExists())
                 queue->enqueueIfNeeded(element);
+#endif
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+            page->spatialSceneSelector().didFinishLoadingImage(element);
 #endif
             page->chrome().client().didFinishLoadingImageForElement(element);
         }

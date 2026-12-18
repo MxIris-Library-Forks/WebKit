@@ -584,10 +584,10 @@ void RenderLayer::insertOnlyThisLayer()
     clearClipRectsIncludingDescendants();
 }
 
-void RenderLayer::removeOnlyThisLayer()
+bool RenderLayer::removeOnlyThisLayer()
 {
     if (!m_parent)
-        return;
+        return false;
 
     CheckedPtr parentLayer = parent();
     protect(compositor())->layerWillBeRemoved(*parentLayer, *this);
@@ -616,7 +616,7 @@ void RenderLayer::removeOnlyThisLayer()
 
     // Remove us from the parent.
     parentLayer->removeChild(*this);
-    renderer().destroyLayer();
+    return true;
 }
 
 static bool hasTransformRelatedPropertyForStackingContext(const RenderLayerModelObject& renderer)
@@ -664,6 +664,9 @@ bool RenderLayer::shouldBeNormalFlowOnly() const
         || renderer().isRenderEmbeddedObject()
         || renderer().isRenderIFrame()
         || renderer().isRenderSVGRoot()
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+        || renderer().style().prefersSpatialSceneLayer()
+#endif
         || (renderer().style().specifiesColumns() && !isRenderViewLayer())
         || renderer().isRenderFragmentedFlow();
 }
@@ -2917,8 +2920,8 @@ static void expandClipRectForDescendantsAndReflection(LayoutRect& clipRect, cons
     TransparencyClipBoxBehavior transparencyBehavior, OptionSet<PaintBehavior> paintBehavior, const LayoutRect* paintDirtyRect)
 {
     // If we have a mask, then the clip is limited to the border box area (and there is
-    // no need to examine child layers).
-    if (!layer.renderer().hasMask()) {
+    // no need to examine child layers), unless a mask layer is not clipped.
+    if (!layer.renderer().hasMask() || layer.renderer().maskHasNoClipLayer()) {
         // Note: we don't have to walk z-order lists since transparent elements always establish
         // a stacking container. This means we can just walk the layer tree directly.
         for (CheckedPtr curr = layer.firstChild(); curr; curr = curr->nextSibling()) {
@@ -4790,8 +4793,15 @@ void RenderLayer::paintMaskForFragments(const LayerFragments& layerFragments, Gr
 
         clipToRect(context, stateSaver, regionContextStateSaver, localPaintingInfo, paintBehavior, fragment.dirtyBackgroundRect(), DoNotIncludeSelfForBorderRadius); // Mask painting will handle clipping to self.
 
+        // A no-clip mask layer is painted over the whole dirty rect, so replace an infinite dirty rect with this layer's bounds.
+        auto dirtyRect = fragment.dirtyBackgroundRect().rect();
+        if (dirtyRect.isInfinite() && renderer().maskHasNoClipLayer()) {
+            CheckedPtr rootLayer = localPaintingInfo.rootLayer;
+            dirtyRect = calculateLayerBounds(rootLayer.get(), offsetFromAncestor(rootLayer.get()), defaultCalculateLayerBoundsFlags() | IncludeCompositedDescendants);
+        }
+
         // Paint the mask.
-        PaintInfo paintInfo(context, fragment.dirtyBackgroundRect().rect(), PaintPhase::Mask, paintBehavior, subtreePaintRootForRenderer, nullptr, nullptr, &localPaintingInfo.rootLayer->renderer(), this);
+        PaintInfo paintInfo(context, dirtyRect, PaintPhase::Mask, paintBehavior, subtreePaintRootForRenderer, nullptr, nullptr, &localPaintingInfo.rootLayer->renderer(), this);
         paintContentForRenderer(paintInfo, fragment, localPaintingInfo);
     }
 }
@@ -6146,7 +6156,7 @@ LayoutRect RenderLayer::localBoundingBox(OptionSet<CalculateLayerBoundsFlag> fla
         // An SVG renderer (<text>, <foreignObject>) is masked by an SVG mask resource, and its visual
         // overflow rect already covers that resource. The CSS mask clip rect comes from the border box
         // and leaves out the SVG content that spills outside it, so it would cut that content off.
-        if (!(flags & DontConstrainForMask) && box->hasMask() && !box->isSVGLayerAwareRenderer()) {
+        if (!(flags & DontConstrainForMask) && box->hasMask() && !box->maskHasNoClipLayer() && !box->isSVGLayerAwareRenderer()) {
             result = box->maskClipRect(LayoutPoint());
             box->physicalToBlockStartRelative(result); // The mask clip rect is in physical coordinates, so we have to convert it, since localBoundingBox is not.
         } else if (flags.contains(ExcludeFilterOutsetsFromSelfBounds) && !box->hasLayoutOverflow()) {
@@ -6294,15 +6304,22 @@ LayoutRect RenderLayer::calculateLayerBounds(const RenderLayer* ancestorLayer, c
             return infiniteRect;
 
         auto renderableInfiniteRect = LayoutRect::renderableInfiniteRect();
-        if (clipRect.width() > renderableInfiniteRect.width() || clipRect.height() > renderableInfiniteRect.height()) {
-            // Similar to the CSS clip check below, fall back to the descendant union if ancestor clipped
-            // only one axis, leaving the other one unbounded. The clipRect.isInfinte() check doesn't
-            // work here because it checks both axis. Checking either width or height matches
+        bool isUnboundedInX = clipRect.width() > renderableInfiniteRect.width();
+        bool isUnboundedInY = clipRect.height() > renderableInfiniteRect.height();
+        if (isUnboundedInX || isUnboundedInY) {
+            // An ancestor clipped only one axis, leaving the other one unbounded. The caller falls back to
+            // the descendant union and clamps the layer's own box in the clipped axis. The clipRect.isInfinite() check doesn't
+            // work here because it checks both axes. Checking either width or height matches
             // LayoutRect::infiniteRect doesn't work either because clipRectRelativeToAncestor() returns
             // a rectangle that has been moved and intersected, so it's close to infinite but not exactly
             // infinite. Comparing to LayoutRect::renderableInfiniteRect() we make sure that we don't return
             // a rectangle that can't be handled as layer bounds.
-            return infiniteRect;
+            clipRect.move(-offsetFromRoot);
+            if (isUnboundedInX)
+                clipRect.expandToInfiniteX();
+            if (isUnboundedInY)
+                clipRect.expandToInfiniteY();
+            return clipRect;
         }
 
         if (renderer().hasClip()) {
@@ -6320,11 +6337,17 @@ LayoutRect RenderLayer::calculateLayerBounds(const RenderLayer* ancestorLayer, c
 
     auto localClipRect = computeLocalClipBounds();
     if (!localClipRect.isInfinite()) {
-        if ((flags & IncludeSelfTransform) && paintsWithTransform(PaintBehavior::Normal))
-            localClipRect = transform()->mapRect(localClipRect);
+        auto infiniteRect = LayoutRect::infiniteRect();
+        if (localClipRect.width() != infiniteRect.width() && localClipRect.height() != infiniteRect.height()) {
+            if ((flags & IncludeSelfTransform) && paintsWithTransform(PaintBehavior::Normal))
+                localClipRect = transform()->mapRect(localClipRect);
 
-        localClipRect.move(offsetFromAncestor(ancestorLayer));
-        return localClipRect;
+            localClipRect.move(offsetFromAncestor(ancestorLayer));
+            return localClipRect;
+        }
+
+        if (flags.contains(ClampToSingleAxisClip) && !paintsWithTransform(PaintBehavior::Normal))
+            unionBounds.intersect(localClipRect);
     }
 
     // FIXME: should probably just pass 'flags' down to descendants.
@@ -6613,6 +6636,9 @@ bool RenderLayer::shouldBeSelfPaintingLayer() const
         || renderer().isRenderEmbeddedObject()
         || renderer().isRenderIFrame()
         || renderer().isRenderSVGRoot()
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+        || renderer().style().prefersSpatialSceneLayer()
+#endif
         || renderer().isRenderFragmentedFlow()
         || isScreenCaptureProtectionLayer();
 }

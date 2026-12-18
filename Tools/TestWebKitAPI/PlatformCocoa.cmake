@@ -844,6 +844,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/IDBDeleteRecovery.swift
     Tests/WebKit/WKWebView/ImageServicesMenuTests.swift
     Tests/WebKit/WKWebView/IndexedDBFileName.swift
+    Tests/WebKit/WKWebView/IndexedDBPersistenceTests.swift
     Tests/WebKit/WKWebView/IndexedDBTempFileSize.swift
     Tests/WebKit/WKWebView/LayoutModeTests.swift
     Tests/WebKit/WKWebView/NavigationResponseProcessSwapTests.swift
@@ -860,10 +861,12 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/SiteIsolationAutocorrectionTests.swift
     Tests/WebKit/WKWebView/SiteIsolationBackForwardTests.swift
     Tests/WebKit/WKWebView/SiteIsolationBrowsingContextGroupTests.swift
+    Tests/WebKit/WKWebView/SiteIsolationCaptionDisplaySettingsTests.swift
     Tests/WebKit/WKWebView/SiteIsolationContentsOfAllFramesTests.swift
     Tests/WebKit/WKWebView/SiteIsolationContextMenuInteractionTests.swift
     Tests/WebKit/WKWebView/SiteIsolationContextMenuTests.swift
     Tests/WebKit/WKWebView/SiteIsolationCookieTests.swift
+    Tests/WebKit/WKWebView/SiteIsolationCorrectionPanelTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDataDetectionTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDialogTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDragAndDropTests.swift

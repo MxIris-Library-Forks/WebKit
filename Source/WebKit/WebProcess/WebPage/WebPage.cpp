@@ -5584,8 +5584,8 @@ void WebPage::runJavaScript(WebFrame* frame, RunJavaScriptParameters&& parameter
 #if ENABLE(APP_BOUND_DOMAINS)
     if (frame->shouldEnableInAppBrowserPrivacyProtections()) {
         completionHandler(makeUnexpected(ExceptionDetails { "Unable to execute JavaScript in a frame that is not in an app-bound domain"_s, 0, 0, ExceptionDetails::Type::AppBoundDomain }));
-        if (RefPtr localTopDocument = protect(corePage())->localTopDocument())
-            localTopDocument->addConsoleMessage(MessageSource::Security, MessageLevel::Warning, "Ignoring user script injection for non-app bound domain."_s);
+        if (RefPtr document = frame->coreLocalFrame()->document())
+            document->addConsoleMessage(MessageSource::Security, MessageLevel::Warning, "Ignoring user script injection for non-app bound domain."_s);
         WEBPAGE_RELEASE_LOG_ERROR(Loading, "runJavaScript: Ignoring user script injection for non app-bound domain");
         return;
     }
@@ -7791,7 +7791,7 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
 
     if (!m_printContext) {
         m_printContext = PrintContext::create(coreFrame.get());
-        protect(corePage())->dispatchBeforePrintEvent();
+        protect(protect(corePage())->mainFrame())->dispatchBeforePrintEvent();
     }
     RefPtr printContext = m_printContext;
 
@@ -7849,7 +7849,7 @@ void WebPage::endPrintingImmediately()
 
     if (m_printContext) {
         m_printContext = nullptr;
-        protect(corePage())->dispatchAfterPrintEvent();
+        protect(protect(corePage())->mainFrame())->dispatchAfterPrintEvent();
     }
 
     updatePrintingLayerTreeFreezeState();
@@ -12335,20 +12335,28 @@ void WebPage::updateOpener(WebCore::FrameIdentifier frameID, std::optional<WebCo
 
 void WebPage::setFramePrinting(WebCore::FrameIdentifier frameID, bool printing, FloatSize pageSize, FloatSize originalPageSize, float maximumShrinkRatio, AdjustViewSize shouldAdjustViewSize)
 {
-    if (!printing && m_printingFramesFromOtherProcesses.remove(frameID))
-        updatePrintingLayerTreeFreezeState();
-
     RefPtr frame = WebProcess::singleton().webFrame(frameID);
-    if (!frame)
-        return;
-    RefPtr coreFrame = frame->coreFrame();
-    if (!coreFrame)
-        return;
+    RefPtr coreFrame = frame ? frame->coreFrame() : nullptr;
+    RefPtr localFrame = dynamicDowncast<LocalFrame>(coreFrame);
 
-    if (printing && is<LocalFrame>(*coreFrame) && m_printingFramesFromOtherProcesses.add(frameID).isNewEntry)
-        updatePrintingLayerTreeFreezeState();
-
-    coreFrame->setPrinting(printing, pageSize, originalPageSize, maximumShrinkRatio, shouldAdjustViewSize, WebCore::Frame::NotifyUIProcess::No);
+    if (printing) {
+        if (!coreFrame)
+            return;
+        if (localFrame && m_printingFramesFromOtherProcesses.add(frameID).isNewEntry) {
+            updatePrintingLayerTreeFreezeState();
+            localFrame->dispatchBeforePrintEvent();
+        }
+        coreFrame->setPrinting(true, pageSize, originalPageSize, maximumShrinkRatio, shouldAdjustViewSize, WebCore::Frame::NotifyUIProcess::No);
+    } else {
+        bool wasPrinting = m_printingFramesFromOtherProcesses.remove(frameID);
+        if (wasPrinting)
+            updatePrintingLayerTreeFreezeState();
+        if (!coreFrame)
+            return;
+        coreFrame->setPrinting(false, pageSize, originalPageSize, maximumShrinkRatio, shouldAdjustViewSize, WebCore::Frame::NotifyUIProcess::No);
+        if (wasPrinting && localFrame)
+            localFrame->dispatchAfterPrintEvent();
+    }
 }
 
 bool WebPage::isAlwaysOnLoggingAllowed() const

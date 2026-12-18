@@ -42,6 +42,7 @@
 #include "ShouldGrandfatherStatistics.h"
 #include "StorageAccessStatus.h"
 #include "TimeBasedEvictionMode.h"
+#include "UIProcessInitialization.h"
 #include "UnifiedOriginStorageLevel.h"
 #include "WebBackForwardCache.h"
 #include "WebCookieManagerMessages.h"
@@ -177,6 +178,8 @@ WebsiteDataStore::WebsiteDataStore(Ref<WebsiteDataStoreConfiguration>&& configur
     , m_client(makeUniqueRef<WebsiteDataStoreClient>())
     , m_webLockRegistry(WebCore::LocalWebLockRegistry::create())
 {
+    UIProcess::initialize();
+
     RELEASE_LOG(Storage, "%p - WebsiteDataStore::WebsiteDataStore sessionID=%" PRIu64 " identifier=%" PUBLIC_LOG_STRING, this, m_sessionID.toUInt64(), m_configuration->identifier() ? m_configuration->identifier()->toString() : "null"_si);
 
 #if PLATFORM(COCOA)
@@ -515,7 +518,7 @@ void WebsiteDataStore::resolveDirectoriesAsynchronously()
 
     Ref resolveDirectoriesQueue = WorkQueue::create("com.apple.WebKit.WebsiteDataStore.resolveDirectories"_s, WorkQueue::QOS::UserInteractive);
     resolveDirectoriesQueue->dispatch([this, protectedThis = Ref { *this }, directories = crossThreadCopy(m_configuration->directories()), shouldExcludeCacheDirectories = !!m_configuration->identifier()]() mutable {
-        FileSystem::Salt mediaKeysStorageSalt;
+        FileSystem::Salt mediaKeysStorageSalt { };
         resolveDirectories(directories, mediaKeysStorageSalt);
         // Default paths of WebsiteDataStore created with identifier are not under caches or tmp directory,
         // so we need to explicitly exclude them from backup.
@@ -3095,9 +3098,10 @@ void WebsiteDataStore::resumeDownload(const DownloadProxy& downloadProxy, const 
             sandboxExtensionHandle = WTF::move(*handle);
     }
 
-    Vector<uint8_t> downloadProgressAccessToken;
 #if HAVE(MODERN_DOWNLOADPROGRESS)
-    downloadProgressAccessToken = downloadProxy.activityAccessToken();
+    const Vector<uint8_t> downloadProgressAccessToken = downloadProxy.activityAccessToken();
+#else
+    const Vector<uint8_t> downloadProgressAccessToken;
 #endif
 
     protect(networkProcess())->send(Messages::NetworkProcess::ResumeDownload(m_sessionID, downloadProxy.downloadID(), resumeData.span(), path, WTF::move(sandboxExtensionHandle), callDownloadDidStart, downloadProgressAccessToken.span()), 0);

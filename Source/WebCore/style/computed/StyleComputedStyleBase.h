@@ -328,6 +328,9 @@ struct PaddingEdge;
 struct PageName;
 struct PageSize;
 struct Perspective;
+#if ENABLE(SPATIAL_PORTAL)
+struct PortalStage;
+#endif
 struct PortalTransform;
 struct Position;
 struct PositionAnchor;
@@ -496,6 +499,10 @@ public:
 
     inline bool transformStyleForcedToFlat() const;
     inline void setTransformStyleForcedToFlat(bool);
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+    inline bool prefersSpatialSceneLayer() const;
+    inline void setPrefersSpatialSceneLayer(bool);
+#endif
 
     inline void setUsesAnchorFunctions();
     inline bool usesAnchorFunctions() const;

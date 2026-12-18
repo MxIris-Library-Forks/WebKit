@@ -45,11 +45,14 @@
 #include "ImageMap.h"
 #include "LocalizedStrings.h"
 #include "NodeTraversal.h"
+#include "RenderFrame.h"
 #include "RenderImage.h"
 #include "RenderListBox.h"
 #include "RenderMenuList.h"
 #include "RenderMeter.h"
 #include "RenderObjectDocument.h"
+#include "RenderObjectInlines.h"
+#include "RenderObjectTypeSwitch.h"
 #include "RenderProgress.h"
 #include "RenderTableCell.h"
 #include "RenderTableCol.h"
@@ -66,6 +69,7 @@
 #include "MathMLUnderOverElement.h"
 #include "RenderMathMLFraction.h"
 #include "RenderMathMLMenclose.h"
+#include "RenderMathMLOperator.h"
 #include "RenderMathMLPadded.h"
 #include "RenderMathMLScripts.h"
 #include "RenderMathMLSpace.h"
@@ -76,64 +80,27 @@ namespace WebCore {
 
 void RenderTreeUpdater::ElementState::update(const Element& element, RenderElement& renderer)
 {
-    if (CheckedPtr tableCell = dynamicDowncast<RenderTableCell>(renderer)) {
-        updateTableCell(element, *tableCell);
-        return;
-    }
-    if (CheckedPtr tableCol = dynamicDowncast<RenderTableCol>(renderer)) {
-        updateTableCol(element, *tableCol);
-        return;
-    }
-    if (CheckedPtr progress = dynamicDowncast<RenderProgress>(renderer)) {
-        updateProgress(element, *progress);
-        return;
-    }
-    if (CheckedPtr meter = dynamicDowncast<RenderMeter>(renderer)) {
-        updateMeter(element, *meter);
-        return;
-    }
-    if (CheckedPtr image = dynamicDowncast<RenderImage>(renderer)) {
-        updateImage(element, *image);
-        return;
-    }
-    if (CheckedPtr textArea = dynamicDowncast<RenderTextControlMultiLine>(renderer)) {
-        updateTextArea(element, *textArea);
-        return;
-    }
-    if (CheckedPtr listBox = dynamicDowncast<RenderListBox>(renderer)) {
-        updateListBox(element, *listBox);
-        return;
-    }
-    if (CheckedPtr menuList = dynamicDowncast<RenderMenuList>(renderer)) {
-        updateMenuList(element, *menuList);
-        return;
-    }
+    switchOnType(renderer,
+        [&](RenderTableCell& tableCell) { updateTableCell(element, tableCell); },
+        [&](RenderTableCol& tableCol) { updateTableCol(element, tableCol); },
+        [&](RenderProgress& progress) { updateProgress(element, progress); },
+        [&](RenderMeter& meter) { updateMeter(element, meter); },
+        [&](RenderImage& image) { updateImage(element, image); },
+        [&](RenderTextControlMultiLine& textArea) { updateTextArea(element, textArea); },
+        [&](RenderListBox& listBox) { updateListBox(element, listBox); },
+        [&](RenderMenuList& menuList) { updateMenuList(element, menuList); },
 #if ENABLE(MATHML)
-    if (CheckedPtr space = dynamicDowncast<RenderMathMLSpace>(renderer)) {
-        updateMathMLSpace(element, *space);
-        return;
-    }
-    if (CheckedPtr padded = dynamicDowncast<RenderMathMLPadded>(renderer)) {
-        updateMathMLPadded(element, *padded);
-        return;
-    }
-    if (CheckedPtr fraction = dynamicDowncast<RenderMathMLFraction>(renderer)) {
-        updateMathMLFraction(element, *fraction);
-        return;
-    }
-    if (CheckedPtr underOver = dynamicDowncast<RenderMathMLUnderOver>(renderer)) {
-        updateMathMLUnderOver(element, *underOver);
-        return;
-    }
-    if (CheckedPtr scripts = dynamicDowncast<RenderMathMLScripts>(renderer)) {
-        updateMathMLScripts(element, *scripts);
-        return;
-    }
-    if (CheckedPtr menclose = dynamicDowncast<RenderMathMLMenclose>(renderer)) {
-        updateMathMLMenclose(element, *menclose);
-        return;
-    }
+        [](RenderMathMLOperator& mathOperator) { updateMathMLOperator(mathOperator); },
+        [&](RenderMathMLSpace& space) { updateMathMLSpace(element, space); },
+        [&](RenderMathMLPadded& padded) { updateMathMLPadded(element, padded); },
+        [&](RenderMathMLFraction& fraction) { updateMathMLFraction(element, fraction); },
+        [&](RenderMathMLUnderOver& underOver) { updateMathMLUnderOver(element, underOver); },
+        [&](RenderMathMLScripts& scripts) { updateMathMLScripts(element, scripts); },
+        [&](RenderMathMLMenclose& menclose) { updateMathMLMenclose(element, menclose); },
 #endif
+        [](RenderFrame& frame) { frame.edgeInfoChanged(); },
+        [](RenderElement&) { }
+    );
 }
 
 void RenderTreeUpdater::ElementState::updateImage(const Element& element, RenderImage& image)
@@ -369,6 +336,16 @@ void RenderTreeUpdater::ElementState::updateTextArea(const Element& element, Ren
 }
 
 #if ENABLE(MATHML)
+void RenderTreeUpdater::ElementState::updateMathMLOperator(RenderMathMLOperator& mathOperator)
+{
+    // The constructor builds the operator.
+    if (!mathOperator.parent())
+        return;
+    mathOperator.updateTokenContent();
+    mathOperator.resetStretchSize();
+    mathOperator.setNeedsLayoutAndInvalidateContentLogicalWidths();
+}
+
 void RenderTreeUpdater::ElementState::updateMathMLSpace(const Element& element, RenderMathMLSpace& space)
 {
     Ref spaceElement = downcast<MathMLSpaceElement>(element);

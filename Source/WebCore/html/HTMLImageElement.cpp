@@ -136,7 +136,7 @@ HTMLImageElement::~HTMLImageElement()
         page->removeIndividuallyPlayingAnimationElement(*this);
 }
 
-void HTMLImageElement::resetFormOwner()
+void HTMLImageElement::resetFormOwner(FallbackToCurrentForm)
 {
     setForm(HTMLFormElement::findClosestFormAncestor(*this));
 }
@@ -479,10 +479,7 @@ void HTMLImageElement::attributeChanged(const QualifiedName& name, const AtomStr
         if (!LazyLoading::hasLazyAttributeValue(newValue))
             loadDeferredImage();
         else if (!isConnected()) {
-            // An eager-to-lazy transition before the element is connected may need to defer a
-            // pending error queued for an empty/whitespace source. Re-run to re-evaluate deferral.
-            // It may also have already started an eager load by setting src before loading=lazy;
-            // re-run so the element defers and ignores that load's completion.
+            // Re-evaluate deferral for an eager-to-lazy transition before the element is connected.
             if (RefPtr image = m_imageLoader->image(); !image)
                 m_imageLoader->updateFromElementIgnoringPreviousError();
             else if (!m_imageLoader->isDeferred() && (image->isLoading() || image->stillNeedsLoad()))
@@ -621,7 +618,7 @@ Node::NeedsPostConnectionSteps HTMLImageElement::insertionSteps(InsertionType in
 {
     FormAssociatedElement::elementInsertedIntoAncestor(*this, insertionType);
     if (!form())
-        resetFormOwner();
+        resetFormOwner(FallbackToCurrentForm::Yes);
 
     // Insert needs to complete first, before we start updating the loader. Loader dispatches events which could result
     // in callbacks back to this node.
@@ -666,9 +663,9 @@ void HTMLImageElement::removingSteps(RemovalType removalType, ContainerNode& old
 #endif
 }
 
-void HTMLImageElement::movingSteps(MovingType movingType, ContainerNode& oldParent)
+void HTMLImageElement::movingSteps(MovingType movingType, ContainerNode& oldParent, Node& subtreeRoot)
 {
-    HTMLElement::movingSteps(movingType, oldParent);
+    HTMLElement::movingSteps(movingType, oldParent, subtreeRoot);
 
     if (!m_parsedUsemap.isNull()) {
         if (movingType.didRemoveFromOldTreeScope)
@@ -1273,6 +1270,16 @@ IntersectionObserverData* HTMLImageElement::intersectionObserverDataIfExists() c
 {
     return m_intersectionObserverData.get();
 }
+
+#if ENABLE(SPATIAL_SCENE_SELECTION)
+void HTMLImageElement::setPrefersSpatialSceneLayer(bool prefers)
+{
+    if (m_prefersSpatialSceneLayer == prefers)
+        return;
+    m_prefersSpatialSceneLayer = prefers;
+    invalidateStyle();
+}
+#endif
 
 #if ENABLE(IMAGE_ELEMENT_IMMERSIVE)
 

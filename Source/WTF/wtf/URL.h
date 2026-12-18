@@ -131,10 +131,6 @@ public:
     // Similar to strippedForUseAsReferrer except we also remove the query component.
     WTF_EXPORT_PRIVATE RefPtr<StringImpl> strippedForUseAsReport() const;
 
-    // URLs can be shared across threads, so this is the same as a copy.
-    URL isolatedCopy() const & { return *this; }
-    URL isolatedCopy() && { return WTF::move(*this); }
-
     bool isNull() const;
     bool isEmpty() const;
     bool isValid() const;
@@ -307,7 +303,7 @@ NODELETE WTF_EXPORT_PRIVATE bool isEqualIgnoringQueryAndFragments(const URL&, co
 
 // Returns the parameters that were removed (including duplicates), in the order that they appear in the URL.
 WTF_EXPORT_PRIVATE Vector<RefPtr<StringImpl>> removeQueryParameters(URL&, const HashSet<RefPtr<StringImpl>>&);
-WTF_EXPORT_PRIVATE Vector<RefPtr<StringImpl>> removeQueryParameters(URL&, NOESCAPE const Function<bool(StringImpl*, StringImpl*)>&);
+WTF_EXPORT_PRIVATE Vector<RefPtr<StringImpl>> removeQueryParameters(URL&, NOESCAPE const Function<bool(StringImpl* key, StringImpl* value, StringView rawParameter)>&);
 
 NODELETE WTF_EXPORT_PRIVATE const URL& aboutBlankURL();
 NODELETE WTF_EXPORT_PRIVATE const URL& aboutSrcDocURL();

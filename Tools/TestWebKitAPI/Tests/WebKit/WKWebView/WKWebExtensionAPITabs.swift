@@ -2315,6 +2315,78 @@ struct WKWebExtensionAPITabsTests {
     }
 
     @Test
+    func updatedEventRedactsRapidToggleAgainstCapturedURL() async throws {
+        let backgroundScript = """
+            browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+              if (changeInfo.url === undefined)
+                return
+
+              browser.test.assertFalse(changeInfo.url.includes('secret'), 'The URL of a page without permission should not be reported')
+              browser.test.assertFalse(tab.url.includes('secret'), 'The tab URL should not include a page without permission')
+
+              if (changeInfo.url === 'https://webkit.org/')
+                browser.test.notifyPass()
+            })
+
+            browser.test.sendMessage('Ready')
+            """
+
+        let manager = try loadWebExtension(manifest: tabsManifest, resources: ["background.js": backgroundScript])
+
+        try await manager.waitForTestMessage("Ready")
+
+        let defaultTab = try requireNonNil(manager.defaultTab)
+
+        // The tab starts on a page the extension has no permission for, then moves to a page it does have permission
+        // for before the URL change is reported. Keep both changes in one coalescing window by not suspending between them.
+        defaultTab.overrideURL = URL(string: "https://example.com/account?token=secret-3f9a1c")
+        manager.controller.didChangeTabProperties(.URL, for: defaultTab)
+
+        defaultTab.shouldBypassPermissions = true
+        defaultTab.overrideURL = URL(string: "https://webkit.org/")
+        manager.controller.didChangeTabProperties(.URL, for: defaultTab)
+
+        try await manager.run()
+    }
+
+    @Test
+    func updatedEventReportsRapidURLChangesWithPermission() async throws {
+        let backgroundScript = """
+            const urls = []
+
+            browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+              if (changeInfo.url === undefined)
+                return
+
+              urls.push(changeInfo.url)
+              if (urls.length < 2)
+                return
+
+              browser.test.assertDeepEq(urls, [ 'https://example.com/account', 'https://webkit.org/' ], 'Both URLs should be reported in order')
+              browser.test.notifyPass()
+            })
+
+            browser.test.sendMessage('Ready')
+            """
+
+        let manager = try loadWebExtension(manifest: tabsManifest, resources: ["background.js": backgroundScript])
+
+        try await manager.waitForTestMessage("Ready")
+
+        let defaultTab = try requireNonNil(manager.defaultTab)
+        defaultTab.shouldBypassPermissions = true
+
+        // Keep both changes in one coalescing window by not suspending between them.
+        defaultTab.overrideURL = URL(string: "https://example.com/account")
+        manager.controller.didChangeTabProperties(.URL, for: defaultTab)
+
+        defaultTab.overrideURL = URL(string: "https://webkit.org/")
+        manager.controller.didChangeTabProperties(.URL, for: defaultTab)
+
+        try await manager.run()
+    }
+
+    @Test
     func updatedEventWithPrivateAccess() async throws {
         var server = try HTTPServer(protocol: .http) {
             Route("/", headerFields: ["Content-Type": "text/html"]) {
@@ -4953,6 +5025,78 @@ struct WKWebExtensionAPITabsTests {
             expectFalse(context.hasAccess(to: addressURL))
             expectFalse(context.hasAccess(to: localhostURL, in: defaultTab))
             expectFalse(context.hasAccess(to: addressURL, in: defaultTab))
+        }
+    }
+
+    @Test
+    func activeTabEndsWhenNavigatingToDifferentPortOnSameHost() async throws {
+        var firstServer = try HTTPServer(protocol: .http) {
+            Route("/", headerFields: ["Content-Type": "text/html"]) {
+                "<head><title>First Title</title></head>"
+            }
+            Route("/other.html", headerFields: ["Content-Type": "text/html"]) {
+                "<head><title>Other Title</title></head>"
+            }
+        }
+
+        var secondServer = try HTTPServer(protocol: .http) {
+            Route("/", headerFields: ["Content-Type": "text/html"]) {
+                "<head><title>Second Title</title></head>"
+            }
+        }
+
+        let backgroundScript = """
+            browser.test.sendMessage('Ready')
+            """
+
+        try await firstServer.run { firstConfiguration in
+            try await secondServer.run { secondConfiguration in
+                let manager = try loadWebExtension(manifest: activeTabManifest, resources: ["background.js": backgroundScript])
+                let context = try requireNonNil(manager.context)
+                let defaultTab = try requireNonNil(manager.defaultTab)
+                let webView = try requireNonNil(defaultTab.webView)
+
+                let firstURL = firstConfiguration.localhostAddress
+                let sameOriginURL = firstURL.appending(path: "other.html")
+                let secondURL = secondConfiguration.localhostAddress
+
+                try await manager.waitForTestMessage("Ready")
+
+                webView.load(URLRequest(url: firstURL))
+
+                try await waitForCondition("the first page to load") {
+                    webView.title == "First Title"
+                }
+
+                expectFalse(context.hasAccess(to: firstURL, in: defaultTab))
+
+                context.userGesturePerformed(in: defaultTab)
+
+                expectTrue(context.hasAccess(to: firstURL, in: defaultTab))
+                expectTrue(context.hasPermission(.tabs, in: defaultTab))
+
+                // A same-origin navigation keeps the grant.
+                webView.load(URLRequest(url: sameOriginURL))
+
+                try await waitForCondition("the same-origin page to load") {
+                    webView.title == "Other Title"
+                }
+
+                expectTrue(context.hasAccess(to: firstURL, in: defaultTab))
+                expectTrue(context.hasPermission(.tabs, in: defaultTab))
+
+                // Same scheme and host, but a different port, is a different origin.
+                webView.load(URLRequest(url: secondURL))
+
+                try await waitForCondition("the second page to load") {
+                    webView.title == "Second Title"
+                }
+
+                expectFalse(context.hasAccess(to: firstURL, in: defaultTab))
+                expectFalse(context.hasAccess(to: secondURL, in: defaultTab))
+                expectFalse(context.hasPermission(.tabs, in: defaultTab))
+                expectFalse(context.hasActiveUserGesture(in: defaultTab))
+            }
         }
     }
 

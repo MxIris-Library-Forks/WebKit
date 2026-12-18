@@ -673,12 +673,21 @@ static inline ExceptionOr<void> checkAcceptChild(ContainerNode& newParent, Node&
     return { };
 }
 
-static inline ExceptionOr<void> checkAcceptChildGuaranteedNodeTypes(ContainerNode& newParent, Node& newChild)
+static inline ExceptionOr<void> checkAcceptChildGuaranteedNodeTypes(ContainerNode& newParent, Node& newChild, const Node* refChild)
 {
     ASSERT(!newParent.isDocumentTypeNode());
-    ASSERT(isChildTypeAllowed(newParent, newChild));
     if (containsIncludingHostElements(newChild, newParent))
         return Exception { ExceptionCode::HierarchyRequestError };
+
+    // Script may have added a child to a document, so the per-document limits on element and doctype children need checking again.
+    if (RefPtr newParentDocument = dynamicDowncast<Document>(newParent)) [[unlikely]] {
+        RefPtr refChildInDocument = refChild && refChild->parentNode() == newParentDocument.get() ? refChild : nullptr;
+        if (!newParentDocument->canAcceptChild(newChild, refChildInDocument.get(), AcceptChildOperation::InsertOrAdd))
+            return Exception { ExceptionCode::HierarchyRequestError };
+        return { };
+    }
+
+    ASSERT(isChildTypeAllowed(newParent, newChild));
     return { };
 }
 
@@ -748,7 +757,7 @@ ExceptionOr<void> ContainerNode::insertBefore(Node& newChild, RefPtr<Node>&& ref
     if (ScriptController::scriptExecutionCount() != beforeScriptExecutionCount) {
         // Check conditions again when events in removeSelfOrChildNodesForInsertion executed js.
         for (auto& child : targets) {
-            auto checkAcceptResult = checkAcceptChildGuaranteedNodeTypes(*this, child);
+            auto checkAcceptResult = checkAcceptChildGuaranteedNodeTypes(*this, child, next.ptr());
             if (checkAcceptResult.hasException())
                 return checkAcceptResult.releaseException();
         }
@@ -1084,7 +1093,7 @@ ExceptionOr<void> ContainerNode::appendChildWithoutPreInsertionValidityCheck(Nod
     if (ScriptController::scriptExecutionCount() != beforeScriptExecutionCount) {
         // Check conditions when events in removeSelfOrChildNodesForInsertion executed js.
         for (auto& child : targets) {
-            auto nodeTypeResult = checkAcceptChildGuaranteedNodeTypes(*this, child);
+            auto nodeTypeResult = checkAcceptChildGuaranteedNodeTypes(*this, child, nullptr);
             if (nodeTypeResult.hasException())
                 return nodeTypeResult.releaseException();
         }
@@ -1122,7 +1131,7 @@ ExceptionOr<void> ContainerNode::insertChildrenBeforeWithoutPreInsertionValidity
     if (ScriptController::scriptExecutionCount() != beforeScriptExecutionCount) {
         // Check conditions when events in removeChild executed js.
         for (auto& child : newChildren) {
-            auto nodeTypeResult = checkAcceptChildGuaranteedNodeTypes(*this, child);
+            auto nodeTypeResult = checkAcceptChildGuaranteedNodeTypes(*this, child, refChild.get());
             if (nodeTypeResult.hasException())
                 return nodeTypeResult.releaseException();
         }
@@ -1563,19 +1572,19 @@ void ContainerNode::replaceChildrenWithoutValidityCheck(NodeVector&& newChildren
     dispatchSubtreeModifiedEvent();
 }
 
-static void runMovingStepsForShadowIncludingInclusiveDescendants(Node& root, Node& movedNode, ContainerNode& oldParent, bool newParentIsConnected, Node::MovingType movingType)
+static void runMovingStepsForShadowIncludingInclusiveDescendants(Node& root, ContainerNode& oldParent, Node& subtreeRoot, bool newParentIsConnected, Node::MovingType movingType)
 {
     for (RefPtr inclusiveDescendant = &root; inclusiveDescendant; inclusiveDescendant = NodeTraversal::next(*inclusiveDescendant, &root)) {
-        movingType.isSubtreeRoot = inclusiveDescendant == &movedNode;
-        inclusiveDescendant->movingSteps(movingType, oldParent);
+        movingType.isSubtreeRoot = inclusiveDescendant == &subtreeRoot;
 
         if (newParentIsConnected) {
             if (RefPtr element = dynamicDowncast<Element>(*inclusiveDescendant); element && element->isDefinedCustomElement())
                 CustomElementReactionQueue::enqueueConnectedMoveCallbackIfNeeded(*element);
         }
+        inclusiveDescendant->movingSteps(movingType, oldParent, subtreeRoot);
 
         if (RefPtr shadowRoot = inclusiveDescendant->shadowRoot())
-            runMovingStepsForShadowIncludingInclusiveDescendants(*shadowRoot, movedNode, oldParent, newParentIsConnected, { });
+            runMovingStepsForShadowIncludingInclusiveDescendants(*shadowRoot, oldParent, subtreeRoot, newParentIsConnected, { });
     }
 }
 
@@ -1690,7 +1699,7 @@ ExceptionOr<void> ContainerNode::moveBefore(Node& node, RefPtr<Node>&& refChild)
 
     auto newParentIsConnected = isConnected();
 
-    runMovingStepsForShadowIncludingInclusiveDescendants(node, node, *oldParent, newParentIsConnected, { .didRemoveFromOldTreeScope = oldParent->isInTreeScope(), .didInsertIntoNewTreeScope = isInTreeScope() });
+    runMovingStepsForShadowIncludingInclusiveDescendants(node, *oldParent, node, newParentIsConnected, { .didRemoveFromOldTreeScope = oldParent->isInTreeScope(), .didInsertIntoNewTreeScope = isInTreeScope() });
 
     if (!renderTreeUpdateCanReachMovedNode(node))
         destroyRenderTreeIfNeeded(node);

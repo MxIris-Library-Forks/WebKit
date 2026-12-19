@@ -823,6 +823,7 @@ void Document::populateDocumentSyncDataForNewlyConstructedDocument(DocumentSyncD
     case DocumentSyncDataType::IsClosing:
     case DocumentSyncDataType::IsAutofocusProcessed:
     case DocumentSyncDataType::UserDidInteractWithPage:
+    case DocumentSyncDataType::ViewportScaleLimits:
         break;
     }
 }
@@ -4902,9 +4903,9 @@ ConsistentQueryParameterFilteringLevel Document::consistentQueryParameterFilteri
     return level;
 }
 
-// Whether a script at sourceURL counts as cross-site to `site` for link component hiding.
+// Whether a script at sourceURL counts as cross-site to `site` for document URL mutation.
 // A call stack with no source URL counts as cross-site.
-static bool isCrossSiteSourceURLForLinkComponentHiding(const URL& sourceURL, const SecurityOriginData& site)
+static bool isCrossSiteSourceURLForDocumentURLMutation(const URL& sourceURL, const SecurityOriginData& site)
 {
     if (sourceURL.isEmpty())
         return true;
@@ -4920,7 +4921,7 @@ bool Document::isCrossSiteScript()
     if (!m_hasLoadedThirdPartyScript)
         return false;
 
-    if (!isCrossSiteSourceURLForLinkComponentHiding(currentSourceURL(), securityOrigin().data()))
+    if (!isCrossSiteSourceURLForDocumentURLMutation(currentSourceURL(), securityOrigin().data()))
         return false;
 
     addConsoleMessage(MessageSource::Security, MessageLevel::Info, makeLogMessage(m_url, ScriptTrackingPrivacyCategory::QueryParameters));
@@ -4940,13 +4941,13 @@ bool Document::isKnownTrackingScript()
 }
 
 // The page-level conditions under which this document hides its URL from some scripts.
-struct LinkComponentHidingPolicy {
+struct DocumentURLMutationPolicy {
     ConsistentQueryParameterFilteringLevel level { ConsistentQueryParameterFilteringLevel::Disabled };
     bool appliesBaselineProtections { false };
     bool appliesScriptTrackingPrivacy { false };
 };
 
-LinkComponentHidingPolicy Document::linkComponentHidingPolicy()
+DocumentURLMutationPolicy Document::documentURLMutationPolicy()
 {
     if (m_url.url().isEmpty() || !loader() || !isTopDocument() || !frame())
         return { };
@@ -4955,7 +4956,7 @@ LinkComponentHidingPolicy Document::linkComponentHidingPolicy()
     if (!documentLoader)
         return { };
 
-    LinkComponentHidingPolicy policy;
+    DocumentURLMutationPolicy policy;
     policy.level = consistentQueryParameterFilteringLevelForBindings();
 
     auto navigationalProtections = documentLoader->navigationalAdvancedPrivacyProtections();
@@ -4973,36 +4974,36 @@ LinkComponentHidingPolicy Document::linkComponentHidingPolicy()
     return policy;
 }
 
-OptionSet<LinkComponentHidingAudience> Document::linkComponentHidingAudience()
+OptionSet<DocumentURLMutationAudience> Document::documentURLMutationAudience()
 {
-    auto policy = linkComponentHidingPolicy();
+    auto policy = documentURLMutationPolicy();
 
-    OptionSet<LinkComponentHidingAudience> audience;
+    OptionSet<DocumentURLMutationAudience> audience;
     switch (policy.level) {
     case ConsistentQueryParameterFilteringLevel::Disabled:
         break;
     case ConsistentQueryParameterFilteringLevel::Low:
-        audience.add(LinkComponentHidingAudience::KnownTrackingScripts);
+        audience.add(DocumentURLMutationAudience::KnownTrackingScripts);
         break;
     case ConsistentQueryParameterFilteringLevel::Medium:
-        audience.add({ LinkComponentHidingAudience::CrossSiteScripts, LinkComponentHidingAudience::KnownTrackingScripts });
+        audience.add({ DocumentURLMutationAudience::CrossSiteScripts, DocumentURLMutationAudience::KnownTrackingScripts });
         break;
     case ConsistentQueryParameterFilteringLevel::High:
-        audience.add(LinkComponentHidingAudience::AllScripts);
+        audience.add(DocumentURLMutationAudience::AllScripts);
         break;
     }
 
     if (policy.appliesBaselineProtections)
-        audience.add(LinkComponentHidingAudience::CrossSiteScripts);
+        audience.add(DocumentURLMutationAudience::CrossSiteScripts);
     if (policy.appliesScriptTrackingPrivacy)
-        audience.add(LinkComponentHidingAudience::TaintedScripts);
+        audience.add(DocumentURLMutationAudience::TaintedScripts);
     return audience;
 }
 
 bool Document::shouldAdjustURLForBindings()
 {
     Ref protectedThis { *this };
-    auto policy = linkComponentHidingPolicy();
+    auto policy = documentURLMutationPolicy();
 
     switch (policy.level) {
     case ConsistentQueryParameterFilteringLevel::Disabled:
@@ -5521,7 +5522,7 @@ bool Document::isNavigationBlockedByThirdPartyIFrameRedirectBlocking(const Navig
 
     // Only prevent navigations by third-party iframes or untrusted first-party iframes.
     bool isUntrustedIframe = requester.hasLoadedThirdPartyScript && requester.hasLoadedThirdPartyFrame;
-    if (canAccessAncestor(requester.securityOrigin, frameWithTargetDocument.ptr()) && !isUntrustedIframe)
+    if (canAccessAncestor(protect(requester.securityOrigin), frameWithTargetDocument.ptr()) && !isUntrustedIframe)
         return false;
 
     // Only prevent cross-site navigations.
@@ -7983,25 +7984,25 @@ String Document::referrerForBindings()
 // Whether the calling script would have seen the requesting document's adjusted URL as its document.URL.
 bool Document::shouldAdjustReferrerForBindings(const NavigationRequester& requester)
 {
-    auto audience = requester.linkComponentHidingAudience;
-    if (audience.contains(LinkComponentHidingAudience::AllScripts))
+    auto audience = requester.documentURLMutationAudience;
+    if (audience.contains(DocumentURLMutationAudience::AllScripts))
         return true;
 
-    if (audience.contains(LinkComponentHidingAudience::CrossSiteScripts)) {
+    if (audience.contains(DocumentURLMutationAudience::CrossSiteScripts)) {
         // From the requesting document's point of view, every script in a cross-site frame is a cross-site script.
         // Compare origins rather than URLs, so that about:blank and srcdoc documents count as same-site with their creator.
         auto& origin = securityOrigin().data();
         if (!RegistrableDomain { requester.url }.matches(origin) && !areSameSiteIgnoringPublicSuffix(requester.url.host(), origin.host()))
             return true;
 
-        if (requester.hasLoadedThirdPartyScript && isCrossSiteSourceURLForLinkComponentHiding(currentSourceURL(), requester.securityOrigin->data()))
+        if (requester.hasLoadedThirdPartyScript && isCrossSiteSourceURLForDocumentURLMutation(currentSourceURL(), requester.securityOrigin->data()))
             return true;
     }
 
-    if (audience.contains(LinkComponentHidingAudience::KnownTrackingScripts) && isKnownTrackingScript())
+    if (audience.contains(DocumentURLMutationAudience::KnownTrackingScripts) && isKnownTrackingScript())
         return true;
 
-    return audience.contains(LinkComponentHidingAudience::TaintedScripts) && requiresScriptTrackingPrivacyProtection(ScriptTrackingPrivacyCategory::QueryParameters);
+    return audience.contains(DocumentURLMutationAudience::TaintedScripts) && requiresScriptTrackingPrivacyProtection(ScriptTrackingPrivacyCategory::QueryParameters);
 }
 
 // https://html.spec.whatwg.org/multipage/origin.html#dom-document-domain
@@ -8286,8 +8287,10 @@ void Document::suspend(ReasonForSuspension reason)
         setServiceWorkerConnection(nullptr);
 
     // A cached document is outside the frame tree, so afterprint would never reach it.
-    if (reason == ReasonForSuspension::BackForwardCache)
+    if (reason == ReasonForSuspension::BackForwardCache) {
         stopCanvasRecordingsForPrinting();
+        m_isInPrintEventCycle = false;
+    }
 
     suspendScheduledTasks(reason);
 
@@ -8806,7 +8809,7 @@ void Document::setHasHDRContent()
     m_hasHDRContent = true;
 
     if (RefPtr ownerElement = this->ownerElement())
-        ownerElement->scheduleInvalidateStyleAndLayerComposition();
+        ownerElement->contentFrameCompositingChanged();
 }
 
 bool Document::drawsHDRContent() const
@@ -10693,7 +10696,7 @@ void Document::updateHoverActiveState(const HitTestRequest& request, Element* in
         if (elements.isEmpty())
             return;
 
-        Style::PseudoClassChangeInvalidation styleInvalidation { elements.last(), pseudoClass, value, Style::InvalidationScope::Descendants };
+        Style::PseudoClassChangeInvalidation styleInvalidation { protect(elements.last()), pseudoClass, value, Style::InvalidationScope::Descendants };
 
         // Style is resolved per tree scope, and the composed chain can cross scopes where a host's
         // children are slotted into its shadow tree. styleInvalidation covers the chain's topmost scope;
@@ -12743,6 +12746,10 @@ void Document::addCanvasRecordingForPrinting(CanvasRenderingContext& context)
 
 void Document::dispatchBeforePrintEvent()
 {
+    if (m_isInPrintEventCycle)
+        return;
+    m_isInPrintEventCycle = true;
+
     if (RefPtr window = this->window())
         window->dispatchEvent(Event::create(eventNames().beforeprintEvent, Event::CanBubble::No, Event::IsCancelable::No), protect(window->document()).get());
 }
@@ -12750,6 +12757,10 @@ void Document::dispatchBeforePrintEvent()
 void Document::dispatchAfterPrintEvent()
 {
     stopCanvasRecordingsForPrinting();
+
+    if (!m_isInPrintEventCycle)
+        return;
+    m_isInPrintEventCycle = false;
 
     RefPtr window = this->window();
     if (!window)

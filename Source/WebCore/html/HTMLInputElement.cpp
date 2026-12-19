@@ -556,7 +556,7 @@ void HTMLInputElement::resignStrongPasswordAppearance()
 void HTMLInputElement::updateType(const AtomString& typeAttributeValue)
 {
     ASSERT(m_inputType);
-    auto newType = InputType::createIfDifferent(*this, typeAttributeValue, m_inputType.get());
+    auto newType = InputType::createIfDifferent(*this, typeAttributeValue, protect(m_inputType).get());
     m_hasType = true;
     if (!newType)
         return;
@@ -890,8 +890,8 @@ void HTMLInputElement::attributeChanged(const QualifiedName& name, const AtomStr
     case AttributeNames::sizeAttr: {
         unsigned oldSize = m_size;
         m_size = limitToOnlyHTMLNonNegativeNumbersGreaterThanZero(newValue, defaultSize);
-        if (CheckedPtr renderer = this->renderer(); m_size != oldSize && renderer)
-            renderer->setNeedsLayoutAndInvalidateContentLogicalWidths();
+        if (m_size != oldSize)
+            invalidateRendererState();
         break;
     }
     case AttributeNames::resultsAttr:
@@ -1006,8 +1006,6 @@ void HTMLInputElement::willAttachRenderers()
 
 void HTMLInputElement::didAttachRenderers()
 {
-    HTMLTextFormControlElement::didAttachRenderers();
-
     protect(m_inputType)->attach();
 
     if (document().focusedElement() == this) {
@@ -1167,11 +1165,6 @@ void HTMLInputElement::setIndeterminate(bool newValue)
 bool HTMLInputElement::sizeShouldIncludeDecoration(int& preferredSize) const
 {
     return protect(m_inputType)->sizeShouldIncludeDecoration(defaultSize, preferredSize);
-}
-
-float HTMLInputElement::decorationWidth(float inputWidth) const
-{
-    return protect(m_inputType)->decorationWidth(inputWidth);
 }
 
 void HTMLInputElement::copyNonAttributePropertiesFromElement(const Element& source)

@@ -83,6 +83,7 @@
 #include "PageRuntimeAgent.h"
 #include "PageTimelineAgent.h"
 #include "PlatformStrategies.h"
+#include "RemoteFrameClient.h"
 #include "RenderObjectInlines.h"
 #include "RenderObjectNode.h"
 #include "RenderView.h"
@@ -718,6 +719,18 @@ void InspectorInstrumentation::didPostMessageImpl(InstrumentingAgents& instrumen
         webDebuggerAgent->didPostMessage(postMessageIdentifier, state);
 }
 
+void InspectorInstrumentation::didPostMessageFromRemoteFrameImpl(InstrumentingAgents& instrumentingAgents, int postMessageIdentifier, const Vector<Vector<RemoteMessageCallFrame>>& senderStackTrace)
+{
+    if (CheckedPtr webDebuggerAgent = instrumentingAgents.enabledWebDebuggerAgent())
+        webDebuggerAgent->didPostMessageFromRemoteFrame(postMessageIdentifier, senderStackTrace);
+}
+
+void InspectorInstrumentation::captureRemotePostMessageStackTraceImpl(InstrumentingAgents& instrumentingAgents, JSC::JSGlobalObject& state, Vector<Vector<RemoteMessageCallFrame>>& senderStackTrace)
+{
+    if (CheckedPtr webDebuggerAgent = instrumentingAgents.enabledWebDebuggerAgent())
+        webDebuggerAgent->captureRemotePostMessageStackTrace(state, senderStackTrace);
+}
+
 void InspectorInstrumentation::didFailPostMessageImpl(InstrumentingAgents& instrumentingAgents, int postMessageIdentifier)
 {
     if (CheckedPtr webDebuggerAgent = instrumentingAgents.enabledWebDebuggerAgent())
@@ -1119,6 +1132,8 @@ void InspectorInstrumentation::scriptImportedImpl(InstrumentingAgents& instrumen
 {
     if (CheckedPtr networkAgent = instrumentingAgents.enabledNetworkAgent())
         networkAgent->setInitialScriptContent(identifier, sourceString);
+    if (CheckedPtr networkProxy = instrumentingAgents.enabledNetworkProxy())
+        networkProxy->setInitialScriptContent(identifier, sourceString);
 }
 
 void InspectorInstrumentation::scriptExecutionBlockedByCSPImpl(InstrumentingAgents& instrumentingAgents, const String& directiveText)
@@ -1131,6 +1146,8 @@ void InspectorInstrumentation::didReceiveScriptResponseImpl(InstrumentingAgents&
 {
     if (CheckedPtr networkAgent = instrumentingAgents.enabledNetworkAgent())
         networkAgent->didReceiveScriptResponse(identifier);
+    if (CheckedPtr networkProxy = instrumentingAgents.enabledNetworkProxy())
+        networkProxy->didReceiveScriptResponse(identifier);
 }
 
 void InspectorInstrumentation::domContentLoadedEventFiredImpl(InstrumentingAgents& instrumentingAgents, LocalFrame& frame)
@@ -1196,6 +1213,9 @@ void InspectorInstrumentation::didCommitLoadImpl(InstrumentingAgents& instrument
     if (frame.isMainFrame()) {
         if (CheckedPtr networkAgent = instrumentingAgents.enabledNetworkAgent())
             networkAgent->mainFrameNavigated(*loader);
+        // FIXME: <https://webkit.org/b/336804> Preserve Log loses a cross-origin frame's resource data when its process leaves the page.
+        if (CheckedPtr networkProxy = instrumentingAgents.enabledNetworkProxy())
+            networkProxy->mainFrameNavigated(*loader);
 
         if (CheckedPtr consoleAgent = instrumentingAgents.webConsoleAgent())
             consoleAgent->mainFrameNavigated();

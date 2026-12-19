@@ -33,12 +33,12 @@ ServiceWorkerContextData ServiceWorkerContextData::isolatedCopy() const &
 {
     return {
         jobDataIdentifier,
-        registration.isolatedCopy(),
+        registration,
         serviceWorkerIdentifier,
         script.isolatedCopy(),
-        certificateInfo.isolatedCopy(),
+        crossThreadCopy(certificateInfo),
         contentSecurityPolicy.isolatedCopy(),
-        crossOriginEmbedderPolicy.isolatedCopy(),
+        crossOriginEmbedderPolicy,
         ipAddressSpace,
         referrerPolicy.isolatedCopy(),
         scriptURL,
@@ -57,12 +57,12 @@ ServiceWorkerContextData ServiceWorkerContextData::isolatedCopy() &&
 {
     return {
         jobDataIdentifier,
-        WTF::move(registration).isolatedCopy(),
+        WTF::move(registration),
         serviceWorkerIdentifier,
         WTF::move(script).isolatedCopy(),
-        WTF::move(certificateInfo).isolatedCopy(),
+        crossThreadCopy(WTF::move(certificateInfo)),
         WTF::move(contentSecurityPolicy).isolatedCopy(),
-        WTF::move(crossOriginEmbedderPolicy).isolatedCopy(),
+        WTF::move(crossOriginEmbedderPolicy),
         ipAddressSpace,
         WTF::move(referrerPolicy).isolatedCopy(),
         WTF::move(scriptURL),

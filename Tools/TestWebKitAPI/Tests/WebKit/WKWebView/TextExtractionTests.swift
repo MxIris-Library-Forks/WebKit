@@ -31,7 +31,7 @@ private import TestWebKitAPILibrary.Helpers.cocoa.TestNavigationDelegate
 private import TestWebKitAPILibrary.Helpers.cocoa.TestWKWebView
 private import TestWebKitAPILibrary.Helpers.cocoa.TextExtractionTestingSPI
 import Testing
-import WebKit
+@_spi(Testing) import WebKit
 import WebKit_Private
 private import WebKit_Private.WKContentWorldPrivate
 private import WebKit_Private.WKPreferencesPrivate
@@ -48,6 +48,10 @@ import struct Swift.String
 private import AppKit
 #else
 private import UIKit
+#endif
+
+#if canImport(UIIntelligenceSupport, _version: 9052)
+private import UIIntelligenceSupport
 #endif
 
 // MARK: Supporting helpers
@@ -288,6 +292,32 @@ extension WKWebView {
 }
 
 #endif // ENABLE_UNIFIED_PDF
+
+#if canImport(UIIntelligenceSupport, _version: 9052)
+
+private func allButtonElements(in element: IntelligenceElement) -> [IntelligenceElement] {
+    let buttonElementsInSubelements = element.subelements.flatMap { allButtonElements(in: $0) }
+    guard case .button = element.content else {
+        return buttonElementsInSubelements
+    }
+    return [element] + buttonElementsInSubelements
+}
+
+private func trimmedText(of element: IntelligenceElement?) -> String? {
+    guard case .text(let text) = element?.content else {
+        return nil
+    }
+    return text.text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func imageDescription(of element: IntelligenceElement?) -> String? {
+    guard case .image(let image) = element?.content else {
+        return nil
+    }
+    return image.textDescription
+}
+
+#endif // canImport(UIIntelligenceSupport, _version: 9052)
 
 private func decodeJSONObject(_ text: String) throws -> [String: Any] {
     let data = try #require(text.data(using: .utf8))
@@ -3965,6 +3995,41 @@ struct TextExtractionTests {
     }
     #endif // HAVE_SAFE_BROWSING
 
+    #if canImport(UIIntelligenceSupport, _version: 9052)
+    @Test
+    func intelligenceElementsForButtons() async throws {
+        let markup = """
+            <style>img { width: 20px; height: 20px; }</style>
+            <p>This text is not inside a button.</p>
+            <button>Add to cart</button>
+            <button><img alt="Search" src="large-red-square.png"></button>
+            <button><img alt="Cart" src="large-red-square.png"> Checkout</button>
+            <button><span>Two</span> <b>spans</b></button>
+            """
+        webView.loadHTMLString(markup, baseURL: Bundle.testResources.resourceURL)
+        try await webView._test_waitForDidFinishNavigation()
+        await webView.nextPresentationUpdate()
+
+        let rootElement = try #require(await webView.intelligenceElementForTesting())
+        let buttonElements = allButtonElements(in: rootElement)
+        try #require(buttonElements.count == 4)
+
+        let buttons = buttonElements.compactMap { element -> IntelligenceElement.Button? in
+            guard case .button(let button) = element.content else {
+                return nil
+            }
+            return button
+        }
+        #expect(buttons.map { trimmedText(of: $0.title) } == ["Add to cart", nil, "Checkout", "Two spans"])
+        #expect(buttons.map { imageDescription(of: $0.image) } == [nil, "Search", "Cart", nil])
+        #expect(buttons.allSatisfy { $0.role == .normal && $0.enablement == .unknown })
+        #expect(buttonElements.allSatisfy { $0.subelements.isEmpty })
+
+        let paragraph = rootElement.subelements.first { trimmedText(of: $0) == "This text is not inside a button." }
+        #expect(paragraph != nil)
+    }
+    #endif // canImport(UIIntelligenceSupport, _version: 9052)
+
     #if ENABLE_SCREEN_TIME
     @Test
     func screenTimeBlocksTextExtraction() async throws {
@@ -4000,3 +4065,50 @@ struct TextExtractionTests {
     }
     #endif // ENABLE_SCREEN_TIME
 }
+
+#if HAVE_UIINTELLIGENCESUPPORT_FRAMEWORK
+
+@MainActor
+@Suite(.enabled(if: WKWebView.supportsCustomTextRepresentationsForTesting))
+struct TextExtractionCustomTextRepresentationTests {
+    private let webView: TestWKWebView
+
+    init() {
+        webView = makeWebViewForTextExtractionTesting()
+    }
+
+    @Test
+    func representationNamesInteractiveElements() async throws {
+        try await webView.load(html: "<button>Submit</button>")
+
+        let representation = try #require(await webView.customTextRepresentationForTesting())
+
+        #expect(extractNodeIdentifier(representation.text, "Submit") != nil)
+    }
+
+    @Test
+    func revisionStaysTheSameForTheSameProcess() async throws {
+        try await webView.load(html: "<button>Submit</button>")
+
+        let first = try #require(await webView.customTextRepresentationForTesting())
+        try await webView.callJavaScript { "document.querySelector('button').textContent = 'Send'" }
+        let second = try #require(await webView.customTextRepresentationForTesting())
+
+        #expect(second.text.contains("Send"))
+        #expect(first.revision == second.revision)
+    }
+
+    @Test
+    func revisionChangesWhenTheWebProcessIsReplaced() async throws {
+        try await webView.load(html: "<button>Submit</button>")
+        let before = try #require(await webView.customTextRepresentationForTesting())
+
+        webView._killWebContentProcessAndResetState()
+        try await webView.load(html: "<button>Submit</button>")
+        let after = try #require(await webView.customTextRepresentationForTesting())
+
+        #expect(before.revision != after.revision)
+    }
+}
+
+#endif // HAVE_UIINTELLIGENCESUPPORT_FRAMEWORK

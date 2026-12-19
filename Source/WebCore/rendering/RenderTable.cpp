@@ -33,20 +33,14 @@
 #include "Document.h"
 #include "FixedTableLayout.h"
 #include "HitTestResult.h"
-#include "HTMLNames.h"
-#include "HTMLTableElement.h"
-#include "InlineIteratorInlineBox.h"
 #include "LayoutRepainter.h"
 #include "LocalFrameView.h"
-#include "RenderBlockFlow.h"
 #include "RenderBlockInlines.h"
 #include "RenderBoxInlines.h"
 #include "RenderChildIterator.h"
-#include "RenderDescendantIterator.h"
 #include "RenderElementInlines.h"
 #include "RenderElementStyleInlines.h"
 #include "RenderFlexibleBox.h"
-#include "RenderIterator.h"
 #include "RenderLayer.h"
 #include "RenderLayoutState.h"
 #include "RenderObjectInlines.h"
@@ -56,7 +50,6 @@
 #include "RenderTableInlines.h"
 #include "RenderTableRowInlines.h"
 #include "RenderTableSectionInlines.h"
-#include "RenderTreeBuilder.h"
 #include "RenderView.h"
 #include "StyleComputedStyle+GettersInlines.h"
 #include "StylePrimitiveNumericTypes+Evaluation.h"
@@ -69,8 +62,6 @@
 #include <wtf/TZoneMallocInlines.h>
 
 namespace WebCore {
-
-using namespace HTMLNames;
 
 WTF_MAKE_TZONE_ALLOCATED_IMPL(RenderTable);
 
@@ -313,11 +304,9 @@ template<typename SizeType> LayoutUnit RenderTable::convertStyleLogicalWidthToCo
     if (styleLogicalWidth.isStretchFunction())
         return adjustBorderBoxLogicalWidthForBoxSizing(styleLogicalWidth, Style::evaluateMinimum<LayoutUnit>(styleLogicalWidth, availableWidth, style().usedZoomForLength()), containingBlockLogicalWidthForBoxSizing(styleLogicalWidth));
 
-    // HTML tables' width styles already include borders and padding, but CSS tables' width styles do not.
     LayoutUnit borders;
-    bool isCSSTable = !is<HTMLTableElement>(element());
-    if (isCSSTable && styleLogicalWidth.isSpecified() && styleLogicalWidth.isPossiblyPositive() && style().boxSizing() == BoxSizing::ContentBox)
-        borders = borderStart() + borderEnd() + (collapseBorders() ? 0_lu : paddingStart() + paddingEnd());
+    if (styleLogicalWidth.isSpecified() && styleLogicalWidth.isPossiblyPositive())
+        borders = borderAndPaddingLogicalWidthForContentBoxSizing();
 
     return Style::evaluateMinimum<LayoutUnit>(styleLogicalWidth, availableWidth, style().usedZoomForLength()) + borders;
 }
@@ -340,10 +329,8 @@ template<typename SizeType> LayoutUnit RenderTable::convertStyleLogicalHeightToC
 
     return WTF::switchOn(styleLogicalHeight,
         [&](const typename SizeType::Fixed& fixedStyleLogicalHeight) {
-            // HTML tables size as though CSS height includes border/padding, CSS tables do not.
             LayoutUnit borders;
-            // FIXME: We cannot apply box-sizing: content-box on <table> which other browsers allow.
-            if (is<HTMLTableElement>(checkedThis->element()) || checkedThis->style().boxSizing() == BoxSizing::BorderBox)
+            if (checkedThis->style().boxSizing() == BoxSizing::BorderBox)
                 borders = borderAndPadding;
             return Style::evaluate<LayoutUnit>(fixedStyleLogicalHeight, checkedThis->style().usedZoomForLength()) - borders;
         },

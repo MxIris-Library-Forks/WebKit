@@ -47,6 +47,7 @@
 
 namespace WebKit {
 class ProvisionalFrameProxy;
+class ProvisionalPageProxy;
 class WebFrameProxy;
 class WebProcessProxy;
 }
@@ -83,6 +84,9 @@ public:
     // frame if it has one. Registering does nothing while the agent is disabled.
     void registerFrame(WebKit::WebFrameProxy&);
     void registerProvisionalFrame(const WebKit::ProvisionalFrameProxy&);
+    // A provisional page's registration is its main frame's provisional frame registration.
+    void registerProvisionalPage(const WebKit::ProvisionalPageProxy&);
+    void unregisterProvisionalPage(const WebKit::ProvisionalPageProxy&);
     // Returns whether the frame held that registration. WebContent is not told when the registration's key is closedPage,
     // a WebPage that was closed.
     bool unregisterFrame(WebCore::FrameIdentifier, IsProvisionalFrame, std::optional<InstrumentedFrameRecord::Key> closedPage = std::nullopt);
@@ -190,10 +194,11 @@ private:
     HashMap<WebCore::ProcessIdentifier, Ref<WebKit::WebProcessProxy>> m_pinnedInstrumentedProcesses;
 
     // Per-frame committed document info, cached from the cross-process frameNavigated
-    // events. buildFrameTree() prefers this over the inspectedPage's WebFrameProxy state,
-    // which is stale for cross-origin children whose commit the UIProcess never observes.
+    // events. buildFrameTree() prefers this over the inspectedPage's WebFrameProxy state
+    // when it matches the frame's current process, and clears stale entries on process swap.
     // See webkit.org/b/308896.
     struct CachedFrameDocumentInfo {
+        WebCore::ProcessIdentifier processID;
         URL url;
         String mimeType;
         WebCore::SecurityOriginData securityOrigin;

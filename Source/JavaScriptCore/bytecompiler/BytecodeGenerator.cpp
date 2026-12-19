@@ -186,7 +186,7 @@ void BytecodeGenerator::asyncFuncParametersTryCatchWrap(NOESCAPE const EmitBytec
         AsyncFuncParametersTryCatchInfo& info = m_asyncFuncParametersTryCatchInfo.value();
         ASSERT(info.catchStartLabel && info.thrownValue);
         Ref<Label> tryStartLabel = newEmittedLabel();
-        tryData = pushTry(tryStartLabel.get(), *info.catchStartLabel.get(), HandlerType::SynthesizedCatch);
+        tryData = pushTry(tryStartLabel.get(), *protect(info.catchStartLabel), HandlerType::SynthesizedCatch);
     }
 
     emitBytecode();
@@ -196,7 +196,7 @@ void BytecodeGenerator::asyncFuncParametersTryCatchWrap(NOESCAPE const EmitBytec
         Ref<Label> tryEndLabel = newEmittedLabel();
         popTry(tryData, tryEndLabel.get());
 
-        emitOutOfLineCatchHandler(info.thrownValue.get(), nullptr, tryData);
+        emitOutOfLineCatchHandler(protect(info.thrownValue).get(), nullptr, tryData);
     }
 }
 
@@ -308,14 +308,14 @@ ParserError BytecodeGenerator::generate(unsigned& size)
     if (m_asyncFuncParametersTryCatchInfo) {
         AsyncFuncParametersTryCatchInfo& info = m_asyncFuncParametersTryCatchInfo.value();
         ASSERT(info.catchStartLabel && info.thrownValue);
-        emitLabel(*info.catchStartLabel.get());
+        emitLabel(*protect(info.catchStartLabel));
         JSTextPosition divot(m_scopeNode->startOffset());
         if (promiseRegister()) {
             RefPtr<RegisterID> rejectPromise = moveLinkTimeConstant(nullptr, LinkTimeConstant::rejectPromiseWithFirstResolvingFunctionCallCheck);
             CallArguments args(*this, nullptr, 2);
             emitLoad(args.thisRegister(), jsUndefined());
             move(args.argumentRegister(0), promiseRegister());
-            move(args.argumentRegister(1), info.thrownValue.get());
+            move(args.argumentRegister(1), protect(info.thrownValue).get());
             emitCallIgnoreResult(newTemporary(), rejectPromise.get(), NoExpectedFunction, args, divot, divot, divot, DebuggableCall::No);
             emitReturn(promiseRegister());
         } else {
@@ -323,7 +323,7 @@ ParserError BytecodeGenerator::generate(unsigned& size)
             RefPtr<RegisterID> newRejectedPromise = moveLinkTimeConstant(nullptr, LinkTimeConstant::newRejectedPromise);
             CallArguments args(*this, nullptr, 1);
             emitLoad(args.thisRegister(), jsUndefined());
-            move(args.argumentRegister(0), info.thrownValue.get());
+            move(args.argumentRegister(0), protect(info.thrownValue).get());
             RefPtr<RegisterID> result = newTemporary();
             emitCall(result.get(), newRejectedPromise.get(), NoExpectedFunction, args, divot, divot, divot, DebuggableCall::No);
             emitReturn(result.get());
@@ -1821,7 +1821,7 @@ bool BytecodeGenerator::tryEmitTypeofIsUndefinedForStringComparison(RegisterID* 
         || !m_codeBlock->constantRegister(src2->virtualRegister()).get().isString())
         return false;
 
-    String value = asString(m_codeBlock->constantRegister(src2->virtualRegister()).get())->tryGetValue();
+    String value { asString(m_codeBlock->constantRegister(src2->virtualRegister()).get())->tryGetValue()->get() };
     if (value != "u"_s)
         return false;
 
@@ -1904,7 +1904,7 @@ RegisterID* BytecodeGenerator::emitBinaryOp(OpcodeID opcodeID, RegisterID* dst, 
                 return false;
             if (!m_codeBlock->constantRegister(src->virtualRegister()).get().isString())
                 return false;
-            String value = asString(m_codeBlock->constantRegister(src->virtualRegister()).get())->tryGetValue();
+            String value { asString(m_codeBlock->constantRegister(src->virtualRegister()).get())->tryGetValue()->get() };
             return value.isEmpty();
         };
 
@@ -1991,7 +1991,7 @@ bool BytecodeGenerator::emitEqualityOpImpl(RegisterID* dst, RegisterID* src1, Re
             && src1->isTemporary()
             && src2->virtualRegister().isConstant()
             && m_codeBlock->constantRegister(src2->virtualRegister()).get().isString()) {
-            String value = asString(m_codeBlock->constantRegister(src2->virtualRegister()).get())->tryGetValue();
+            String value { asString(m_codeBlock->constantRegister(src2->virtualRegister()).get())->tryGetValue()->get() };
             if (value == "undefined"_s) {
                 rewind();
                 OpTypeofIsUndefined::emit(this, dst, op.m_value);
@@ -2764,7 +2764,18 @@ RegisterID* BytecodeGenerator::emitLoadPrivateName(const Variable& variable)
     if (m_loadedPrivateNames.size() == m_privateNameRegisters.size())
         return emitGetFromScope(newTemporary(), scope.get(), variable, DoNotThrowIfNotFound);
     m_loadedPrivateNames.append(variable.ident());
-    return emitGetFromScope(m_privateNameRegisters[m_loadedPrivateNames.size() - 1].get(), scope.get(), variable, DoNotThrowIfNotFound);
+    return emitGetFromScope(protect(m_privateNameRegisters[m_loadedPrivateNames.size() - 1]).get(), scope.get(), variable, DoNotThrowIfNotFound);
+}
+
+bool BytecodeGenerator::mayBeInsideWithScope() const
+{
+    if (lexicallyScopedFeatures() & TaintedByWithScopeLexicallyScopedFeature)
+        return true;
+    for (unsigned i = m_lexicalScopeStack.size(); i--; ) {
+        if (m_lexicalScopeStack[i].m_isWithScope)
+            return true;
+    }
+    return false;
 }
 
 RegisterID* BytecodeGenerator::emitResolveScope(RegisterID* dst, const Variable& variable)
@@ -5281,20 +5292,20 @@ void BytecodeGenerator::emitPrepareDisposable(RegisterID* value, const JSTextPos
     ASSERT(usingScope.nextSlot < usingScope.slots.size());
     auto& slot = usingScope.slots[usingScope.nextSlot++];
     slot.isAsync = isAsync;
-    move(slot.value.get(), value);
+    move(protect(slot.value).get(), value);
 
     RefPtr<RegisterID> getDisposeMethodFunc = moveLinkTimeConstant(nullptr, isAsync ? LinkTimeConstant::getAsyncDisposeMethod : LinkTimeConstant::getDisposeMethod);
     CallArguments args(*this, nullptr, 1);
     emitLoad(args.thisRegister(), jsUndefined());
     move(args.argumentRegister(0), value);
-    emitCall(slot.method.get(), getDisposeMethodFunc.get(), NoExpectedFunction, args, divot, divot, divot, DebuggableCall::No);
+    emitCall(protect(slot.method).get(), getDisposeMethodFunc.get(), NoExpectedFunction, args, divot, divot, divot, DebuggableCall::No);
 
     // Mark reached only after method lookup succeeds; if the above call threw, reached stays
     // false so the finally block skips this slot entirely (spec: no resource record is added).
     if (isAsync) {
         ASSERT(usingScope.hasAwaitUsing);
         ASSERT(slot.reached);
-        emitLoad(slot.reached.get(), jsBoolean(true));
+        emitLoad(protect(slot.reached).get(), jsBoolean(true));
     }
 }
 
@@ -6480,7 +6491,7 @@ void BytecodeGenerator::discardOptionalChainTarget()
 void BytecodeGenerator::emitOptionalCheck(RegisterID* src)
 {
     ASSERT(m_optionalChainTargetStack.size());
-    emitJumpIfTrue(emitIsUndefinedOrNull(newTemporary(), src), m_optionalChainTargetStack.last().get());
+    emitJumpIfTrue(emitIsUndefinedOrNull(newTemporary(), src), protect(m_optionalChainTargetStack.last()).get());
 }
 
 template <typename OldOpType, typename NewOpType, typename TupleType>
@@ -6614,9 +6625,9 @@ void StaticPropertyAnalysis::record()
     }
 }
 
-RegisterID* BytecodeGenerator::emitToThis(RegisterID* srcDst)
+RegisterID* BytecodeGenerator::emitToThis(RegisterID* srcDst, ECMAMode ecmaMode)
 {
-    OpToThis::emit(this, kill(srcDst), ecmaMode(), nextValueProfileIndex());
+    OpToThis::emit(this, kill(srcDst), ecmaMode, nextValueProfileIndex());
     return srcDst;
 }
 

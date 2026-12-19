@@ -31,7 +31,6 @@
 #include "Document.h"
 #include "DocumentFullscreen.h"
 #include "GraphicsContext.h"
-#include "HTMLNames.h"
 #include "HTMLVideoElement.h"
 #include "LayoutIntegrationLineLayout.h"
 #include "LocalFrame.h"
@@ -39,6 +38,7 @@
 #include "MediaPlayer.h"
 #include "MediaPlayerEnums.h"
 #include "NaturalDimensions.h"
+#include "ObjectSizeNegotiation.h"
 #include "Page.h"
 #include "PaintInfo.h"
 #include "RenderBoxInlines.h"
@@ -54,8 +54,6 @@
 #include <wtf/TZoneMallocInlines.h>
 
 namespace WebCore {
-
-using namespace HTMLNames;
 
 WTF_MAKE_TZONE_ALLOCATED_IMPL(RenderVideo);
 
@@ -86,11 +84,7 @@ void RenderVideo::visibleInViewportStateChanged()
 
 IntSize RenderVideo::defaultSize()
 {
-    // These values are specified in the spec.
-    static const int cDefaultWidth = 300;
-    static const int cDefaultHeight = 150;
-
-    return IntSize(cDefaultWidth, cDefaultHeight);
+    return flooredIntSize(ObjectSizeNegotiation::defaultObjectSize);
 }
 
 void RenderVideo::intrinsicSizeChanged()

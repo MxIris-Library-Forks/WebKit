@@ -29,7 +29,6 @@
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
 
 #import "Logging.h"
-#import "WKContentRuleListStoreInternal.h"
 #import <WebCore/DNS.h>
 #import <WebCore/LinkDecorationFilteringData.h>
 #import <WebCore/OrganizationStorageAccessPromptQuirk.h>
@@ -206,7 +205,7 @@ Vector<WebCore::DocumentURLMutationData> parseDocumentURLMutationData(StringView
     RefPtr root = JSON::Value::parseJSON(json);
     RefPtr entries = root ? root->asArray() : nullptr;
     if (!entries) {
-        RELEASE_LOG_ERROR(ResourceLoadStatistics, "Failed to parse link component hiding data: expected a JSON array.");
+        RELEASE_LOG_ERROR(ResourceLoadStatistics, "Failed to parse document URL mutation data: expected a JSON array.");
         return { };
     }
 
@@ -215,10 +214,10 @@ Vector<WebCore::DocumentURLMutationData> parseDocumentURLMutationData(StringView
         RefPtr<JSON::Value> value;
         if (!object.getValue(name, value) || value->isNull())
             return true;
-        if (!value->asString(output))
+        RefPtr<StringImpl> string;
+        if (!value->asString(string))
             return false;
-        if (output == "*"_s)
-            output = String { };
+        output = equal(string, "*"_s) ? String { } : String { WTF::move(string) };
         return true;
     };
 
@@ -260,7 +259,7 @@ Vector<WebCore::DocumentURLMutationData> parseDocumentURLMutationData(StringView
         WebCore::DocumentURLMutationData rule;
 
         auto componentName = object->getString("component"_s);
-        auto key = object->getString("key"_s);
+        String key = object->getString("key"_s);
         bool isValid = true;
         if (componentName == "query"_s) {
             rule.component = WebCore::LinkComponent::Query;
@@ -318,20 +317,20 @@ Vector<WebCore::DocumentURLMutationData> parseDocumentURLMutationData(StringView
         result.append(WTF::move(rule));
     }
     if (!ignoredEntries.isEmpty())
-        RELEASE_LOG_ERROR(ResourceLoadStatistics, "Ignoring %zu invalid link component hiding entries: %{public}s", ignoredEntries.size(), makeString(interleave(ignoredEntries, "; "_s)));
+        RELEASE_LOG_ERROR(ResourceLoadStatistics, "Ignoring %zu invalid document URL mutation entries: %{public}s", ignoredEntries.size(), makeString(interleave(ignoredEntries, "; "_s)));
     return result;
 }
 
 unsigned DocumentURLMutationController::resourceTypeValue() const
 {
-    return WPResourceTypeLinkComponentHidingRules;
+    return WPResourceTypeDocumentURLMutationRules;
 }
 
 void DocumentURLMutationController::updateList(CompletionHandler<void()>&& completion)
 {
     ASSERT(RunLoop::isMain());
-    if (!PAL::isWebPrivacyFrameworkAvailable() || ![PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(requestLinkComponentHidingRules:completionHandler:)]) {
-        RELEASE_LOG(ResourceLoadStatistics, "WebPrivacy does not provide link component hiding rules.");
+    if (!PAL::isWebPrivacyFrameworkAvailable() || ![PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(requestDocumentURLMutationRules:completionHandler:)]) {
+        RELEASE_LOG(ResourceLoadStatistics, "WebPrivacy does not provide document URL mutation rules.");
         RunLoop::mainSingleton().dispatch(WTF::move(completion));
         return;
     }
@@ -344,19 +343,19 @@ void DocumentURLMutationController::updateList(CompletionHandler<void()>&& compl
     RetainPtr options = adoptNS([PAL::allocWPResourceRequestOptionsInstance() init]);
     [options setAfterUpdates:NO];
 
-    [[PAL::getWPResourcesClassSingleton() sharedInstance] requestLinkComponentHidingRules:options.get() completionHandler:^(NSData *data, NSError *error) {
+    [[PAL::getWPResourcesClassSingleton() sharedInstance] requestDocumentURLMutationRules:options.get() completionHandler:^(NSData *data, NSError *error) {
         auto callCompletionHandlers = makeScopeExit([&] {
             for (auto& completionHandler : std::exchange(pendingCompletionHandlers.get(), { }))
                 completionHandler();
         });
 
         if (error || !data) {
-            RELEASE_LOG_ERROR(ResourceLoadStatistics, "Failed to request link component hiding data from WebPrivacy.");
+            RELEASE_LOG_ERROR(ResourceLoadStatistics, "Failed to request document URL mutation data from WebPrivacy.");
             return;
         }
 
         auto rules = parseDocumentURLMutationData(String::fromUTF8(span(data)));
-        RELEASE_LOG(ResourceLoadStatistics, "Loaded %zu link component hiding rules from WebPrivacy.", rules.size());
+        RELEASE_LOG(ResourceLoadStatistics, "Loaded %zu document URL mutation rules from WebPrivacy.", rules.size());
         setCachedListData(WTF::move(rules));
     }];
 }
@@ -711,84 +710,6 @@ void HighValueFraudTargetDomainsController::setDomainsForTesting(HashSet<WebCore
     // Keep update() from replacing the injected list with real data from WebPrivacy.
     m_hasInjectedDomainsForTesting = true;
     m_retryTimer.stop();
-}
-
-ResourceMonitorURLsController& ResourceMonitorURLsController::singleton()
-{
-    static MainRunLoopNeverDestroyed<ResourceMonitorURLsController> sharedInstance;
-    return sharedInstance.get();
-}
-
-void ResourceMonitorURLsController::setContentRuleListStore(API::ContentRuleListStore& store)
-{
-    m_contentRuleListStore = &store;
-}
-
-bool ResourceMonitorURLsController::canRequestContentRuleList() const
-{
-    return PAL::isWebPrivacyFrameworkAvailable() && [PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(prepareResourceMonitorRulesForStore:completionHandler:)];
-}
-
-void ResourceMonitorURLsController::requestContentRuleList(PrepareCompletionHandler&& completionHandler)
-{
-    Ref<API::ContentRuleListStore> store = m_contentRuleListStore ? *m_contentRuleListStore : API::ContentRuleListStore::defaultStoreSingleton();
-
-    [[PAL::getWPResourcesClassSingleton() sharedInstance] prepareResourceMonitorRulesForStore:protect(wrapper(store.get())).get() completionHandler:makeBlockPtr([completionHandler = WTF::move(completionHandler)](WKContentRuleList *list, bool updated, NSError *error) mutable {
-        if (error)
-            RELEASE_LOG_ERROR(ResourceMonitoring, "Failed to request resource monitor urls from WebPrivacy: %@", error);
-
-        completionHandler(list, updated);
-    }).get()];
-}
-
-void ResourceMonitorURLsController::getSource(CompletionHandler<void(String&&)>&& completionHandler)
-{
-    RELEASE_ASSERT(RunLoop::isMain());
-    if (!PAL::isWebPrivacyFrameworkAvailable() || ![PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(requestResourceMonitorRulesSource:completionHandler:)]) {
-        completionHandler({ });
-        return;
-    }
-
-    static MainRunLoopNeverDestroyed<Vector<CompletionHandler<void(NSString *)>, 1>> lookupCompletionHandlers;
-    lookupCompletionHandlers->append(WTF::move(completionHandler));
-    if (lookupCompletionHandlers->size() > 1)
-        return;
-
-    [[PAL::getWPResourcesClassSingleton() sharedInstance] requestResourceMonitorRulesSource:nil completionHandler:^(NSString *source, NSError *error) {
-        if (error)
-            RELEASE_LOG_ERROR(ResourceMonitoring, "Failed to request resource monitor urls source from WebPrivacy");
-
-        for (auto& completionHandler : std::exchange(lookupCompletionHandlers.get(), { }))
-            completionHandler(source);
-    }];
-}
-
-TrackingPreventionContentRuleListController& TrackingPreventionContentRuleListController::singleton()
-{
-    static MainRunLoopNeverDestroyed<TrackingPreventionContentRuleListController> sharedInstance;
-    return sharedInstance.get();
-}
-
-unsigned TrackingPreventionContentRuleListController::resourceTypeValue() const
-{
-    return WPResourceTypeDefaultTrackerBlockRules;
-}
-
-bool TrackingPreventionContentRuleListController::canRequestContentRuleList() const
-{
-    return PAL::isWebPrivacyFrameworkAvailable() && [PAL::getWPResourcesClassSingleton() instancesRespondToSelector:@selector(loadDefaultContentRuleListForStore:completionHandler:)];
-}
-
-void TrackingPreventionContentRuleListController::requestContentRuleList(PrepareCompletionHandler&& completionHandler)
-{
-    Ref<API::ContentRuleListStore> store = API::ContentRuleListStore::defaultStoreSingleton();
-
-    [[PAL::getWPResourcesClassSingleton() sharedInstance] loadDefaultContentRuleListForStore:protect(wrapper(store.get())).get() completionHandler:makeBlockPtr([completionHandler = WTF::move(completionHandler)](WKContentRuleList *list, NSError *error) mutable {
-        if (error)
-            RELEASE_LOG_ERROR(ResourceLoadStatistics, "Failed to load the tracking prevention content rule list from WebPrivacy: %@", error);
-
-        completionHandler(list);
-    }).get()];
 }
 
 #if HAVE(SYSTEM_SUPPORT_FOR_ADVANCED_PRIVACY_PROTECTIONS)

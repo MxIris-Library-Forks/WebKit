@@ -36,7 +36,6 @@
 #include "SVGElementTypeHelpers.h"
 #include "ScriptController.h"
 #include "ShadowRoot.h"
-#include "StyleTreeResolver.h"
 #include <wtf/Ref.h>
 #include <wtf/TZoneMallocInlines.h>
 
@@ -129,32 +128,9 @@ Document* HTMLFrameOwnerElement::getSVGDocument() const
     return nullptr;
 }
 
-void HTMLFrameOwnerElement::scheduleInvalidateStyleAndLayerComposition()
+void HTMLFrameOwnerElement::contentFrameCompositingChanged()
 {
-    if (Style::postResolutionCallbacksAreSuspended()) {
-        RefPtr<HTMLFrameOwnerElement> element = this;
-        Style::deprecatedQueuePostResolutionCallback([element] {
-            element->invalidateStyleAndLayerComposition();
-        });
-    } else
-        invalidateStyleAndLayerComposition();
-}
-
-bool HTMLFrameOwnerElement::isProhibitedSelfReference(const URL& completeURL) const
-{
-    if (completeURL.isAboutBlank() || completeURL.isAboutSrcDoc())
-        return false;
-    // We allow one level of self-reference because some websites depend on that, but we don't allow more than one.
-    bool foundOneSelfReference = false;
-    for (Ref localFrame : inclusiveAncestorFrames<LocalFrame>(document().frame())) {
-        // Use creationURL() because url() can be changed via History.replaceState() so it's not reliable.
-        if (equalIgnoringFragmentIdentifier(localFrame->document()->creationURL(), completeURL)) {
-            if (foundOneSelfReference)
-                return true;
-            foundOneSelfReference = true;
-        }
-    }
-    return false;
+    invalidateRendererState();
 }
 
 bool SubframeLoadingDisabler::canLoadFrame(HTMLFrameOwnerElement& owner)

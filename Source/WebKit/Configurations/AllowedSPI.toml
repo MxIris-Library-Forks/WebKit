@@ -825,11 +825,11 @@ symbols = [
 ]
 requires = ["!HAVE_SWIFT_STDLIB_6_2"]
 
-# WebPrivacy SPI for the link component hiding rules (WPResources).
+# WebPrivacy SPI for the document URL mutation rules (WPResources).
 [[staging]]
 request = "rdar://190839065"
 selectors = [
-    { name = "requestLinkComponentHidingRules:completionHandler:", class = "?" },
+    { name = "requestDocumentURLMutationRules:completionHandler:", class = "?" },
 ]
 
 # CFNetwork SPI used by WebKit's network stack implementation. Other browser engines
@@ -1963,7 +1963,12 @@ swift-decls = [
     { name = "UIIntelligenceSupport.IntelligenceCollectionCoordinator.shared" },
     { name = "UIIntelligenceSupport.IntelligenceCollectionRequest.TextOptions", type_kinds = { "IntelligenceCollectionRequest" = "struct", "TextOptions" = "struct" } },
     { name = "UIIntelligenceSupport.IntelligenceElement", type_kinds = { "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.Button", type_kinds = { "Button" = "struct", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.Button.Role", type_kinds = { "Button" = "struct", "IntelligenceElement" = "struct", "Role" = "enum" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.Button.init(title:image:role:enablement:)", type_kinds = { "Button" = "struct", "IntelligenceElement" = "struct" } },
     { name = "UIIntelligenceSupport.IntelligenceElement.Content", type_kinds = { "Content" = "enum", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.Content.button", type_kinds = { "Content" = "enum", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.ControlEnablement", type_kinds = { "ControlEnablement" = "enum", "IntelligenceElement" = "struct" } },
     { name = "UIIntelligenceSupport.IntelligenceElement.ExportableData", type_kinds = { "ExportableData" = "struct", "IntelligenceElement" = "struct" } },
     { name = "UIIntelligenceSupport.IntelligenceElement.Image.init(name:textDescription:image:)", type_kinds = { "Image" = "struct", "IntelligenceElement" = "struct" } },
     { name = "UIIntelligenceSupport.IntelligenceElement.Text.Attributes.SelectedAttribute", type_kinds = { "Attributes" = "struct", "IntelligenceElement" = "struct", "SelectedAttribute" = "struct", "Text" = "struct" } },
@@ -2678,3 +2683,19 @@ symbols = [
     "analytics_send_event_lazy",
 ]
 requires = ["HAVE_IMAGEIO_CODEC_COMPARISON_TELEMETRY_HANDLER"]
+
+# Lets WKWebView donate a text representation of its page.
+[[not-web-essential]]
+request = "rdar://194851729"
+requires = ["HAVE_UIINTELLIGENCESUPPORT_FRAMEWORK"]
+swift-decls = [
+    { name = "UIIntelligenceSupport.IntelligenceCollectionRequest", type_kinds = { "IntelligenceCollectionRequest" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceCollectionRequest.includeCustomTextRepresentations", type_kinds = { "IntelligenceCollectionRequest" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.CustomTextRepresentation", type_kinds = { "CustomTextRepresentation" = "struct", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.CustomTextRepresentation.init(text:revision:)", type_kinds = { "CustomTextRepresentation" = "struct", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.CustomTextRepresentation.revision", type_kinds = { "CustomTextRepresentation" = "struct", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.CustomTextRepresentation.text", type_kinds = { "CustomTextRepresentation" = "struct", "IntelligenceElement" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceElement.WebContent.customTextRepresentation", type_kinds = { "IntelligenceElement" = "struct", "WebContent" = "struct" } },
+    { name = "UIIntelligenceSupport.IntelligenceFragment.RemoteContext.request", type_kinds = { "IntelligenceFragment" = "struct", "RemoteContext" = "struct" } },
+]
+allow-unused = true

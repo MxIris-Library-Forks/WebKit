@@ -502,9 +502,9 @@ void JSFinalObject::visitChildrenImpl(JSCell* cell, Visitor& visitor)
 
 DEFINE_VISIT_CHILDREN_WITH_MODIFIER(JS_EXPORT_PRIVATE, JSFinalObject);
 
-String JSObject::calculatedClassName(JSObject* object)
+RefPtr<StringImpl> JSObject::calculatedClassName(JSObject* object)
 {
-    String constructorFunctionName;
+    RefPtr<StringImpl> constructorFunctionName;
     auto* globalObject = object->realmMayBeNull();
     if (!globalObject)
         return object->structure()->classInfoForCells()->className;
@@ -519,20 +519,20 @@ String JSObject::calculatedClassName(JSObject* object)
         if (slot.isValue()) {
             if (JSObject* ctorObject = dynamicDowncast<JSObject>(slot.getValue(globalObject, Identifiers::constructorAtom()))) {
                 if (JSFunction* constructorFunction = dynamicDowncast<JSFunction>(ctorObject))
-                    constructorFunctionName = constructorFunction->calculatedDisplayName(vm);
+                    constructorFunctionName = constructorFunction->calculatedDisplayName(vm).impl();
                 else if (InternalFunction* constructorFunction = dynamicDowncast<InternalFunction>(ctorObject))
-                    constructorFunctionName = constructorFunction->calculatedDisplayName(vm);
+                    constructorFunctionName = constructorFunction->calculatedDisplayName(vm).impl();
             }
         }
     }
 
-    EXCEPTION_ASSERT(!scope.exception() || constructorFunctionName.isNull());
+    EXCEPTION_ASSERT(!scope.exception() || !constructorFunctionName);
     if (scope.exception()) [[unlikely]]
         scope.clearException();
 
     // Get the display name of obj.__proto__.constructor.
     // This is useful to get `Foo` for a `new Foo` object.
-    if (constructorFunctionName.isNull()) {
+    if (!constructorFunctionName) {
         if (!object->structure()->typeInfo().overridesGetPrototype()) [[likely]] {
             JSValue protoValue = object->getPrototypeDirect();
             if (protoValue.isObject()) {
@@ -543,9 +543,9 @@ String JSObject::calculatedClassName(JSObject* object)
                     if (slot.isValue()) {
                         if (JSObject* ctorObject = dynamicDowncast<JSObject>(slot.getValue(globalObject, Identifiers::constructorAtom()))) {
                             if (JSFunction* constructorFunction = dynamicDowncast<JSFunction>(ctorObject))
-                                constructorFunctionName = constructorFunction->calculatedDisplayName(vm);
+                                constructorFunctionName = constructorFunction->calculatedDisplayName(vm).impl();
                             else if (InternalFunction* constructorFunction = dynamicDowncast<InternalFunction>(ctorObject))
-                                constructorFunctionName = constructorFunction->calculatedDisplayName(vm);
+                                constructorFunctionName = constructorFunction->calculatedDisplayName(vm).impl();
                         }
                     }
                 }
@@ -553,11 +553,11 @@ String JSObject::calculatedClassName(JSObject* object)
         }
     }
 
-    EXCEPTION_ASSERT(!scope.exception() || constructorFunctionName.isNull());
+    EXCEPTION_ASSERT(!scope.exception() || !constructorFunctionName);
     if (scope.exception()) [[unlikely]]
         scope.clearException();
 
-    if (constructorFunctionName.isNull() || constructorFunctionName == "Object"_s) {
+    if (!constructorFunctionName || equal(constructorFunctionName, "Object"_s)) {
         PropertySlot slot(object, PropertySlot::InternalMethodType::VMInquiry, &vm);
         if (object->getPropertySlot(globalObject, Identifiers::toStringTagSymbol(), slot)) {
             EXCEPTION_ASSERT(!scope.exception());
@@ -567,7 +567,7 @@ String JSObject::calculatedClassName(JSObject* object)
                     auto tag = asString(value)->value(globalObject);
                     if (scope.exception()) [[unlikely]]
                         scope.clearException();
-                    return tag;
+                    return RefPtr<StringImpl> { tag };
                 }
             }
         }
@@ -575,11 +575,11 @@ String JSObject::calculatedClassName(JSObject* object)
         if (scope.exception()) [[unlikely]]
             scope.clearException();
 
-        String classInfoName = object->classInfo()->className;
-        if (!classInfoName.isNull())
+        RefPtr<StringImpl> classInfoName = object->classInfo()->className;
+        if (classInfoName)
             return classInfoName;
 
-        if (constructorFunctionName.isNull())
+        if (!constructorFunctionName)
             return "Object"_s;
     }
 
@@ -2226,6 +2226,10 @@ bool JSObject::setPrototypeWithCycleCheck(VM& vm, JSGlobalObject* globalObject, 
 
         return typeError(globalObject, scope, shouldThrowIfCantSet, "Cannot set prototype of immutable prototype object"_s);
     }
+
+    // Scope objects are internal and must never be observable by scripts, and their prototype chains
+    // must stay empty because scope lookups assume every hit is an own property.
+    RELEASE_ASSERT(isGlobalObject() || !inherits<JSScope>());
 
     ASSERT(JSValue(this).toThis(globalObject, ECMAMode::sloppy()) == this);
 
@@ -4392,7 +4396,7 @@ uint32_t JSObject::getEnumerableLength()
 
 // Implements GetMethod(O, P) in section 7.3.9 of the spec.
 // http://www.ecma-international.org/ecma-262/6.0/index.html#sec-getmethod
-JSValue JSObject::getMethod(JSGlobalObject* globalObject, CallData& callData, const Identifier& ident, const String& errorMessage)
+JSValue JSObject::getMethod(JSGlobalObject* globalObject, CallData& callData, const Identifier& ident, StringImpl* errorMessage)
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);

@@ -510,8 +510,8 @@ Ref<JSON::ArrayOf<String>> FrameDOMAgent::buildArrayForElementAttributes(Element
     if (!element->hasAttributes())
         return attributesValue;
     for (auto& attribute : element->attributes()) {
-        attributesValue->addItem(attribute.name().toString());
-        attributesValue->addItem(attribute.value());
+        attributesValue->addItem(attribute.name().toString().releaseImpl());
+        attributesValue->addItem(attribute.value().impl());
     }
     return attributesValue;
 }
@@ -721,7 +721,7 @@ Inspector::CommandResult<Ref<Inspector::Protocol::DOM::Node>> FrameDOMAgent::get
     reset();
     m_document = document;
 
-    auto root = buildObjectForNode(m_document.get(), 2);
+    auto root = buildObjectForNode(protect(m_document).get(), 2);
 
     if (CheckedPtr cssAgent = Ref { m_instrumentingAgents.get() }->enabledFrameCSSAgent())
         cssAgent->didBindDocument();
@@ -1128,7 +1128,7 @@ Inspector::CommandResult<Ref<JSON::ArrayOf<String>>> FrameDOMAgent::getSupported
     auto list = JSON::ArrayOf<String>::create();
 
     for (auto& event : eventNames().allEventNames())
-        list->addItem(event);
+        list->addItem(event.impl());
 
     return list;
 }
@@ -1154,7 +1154,7 @@ Inspector::CommandResultOf<String, int> FrameDOMAgent::performSearch(const Strin
             finder.performSearch(node.get());
         }
     } else
-        finder.performSearch(m_document.get());
+        finder.performSearch(protect(m_document).get());
 
     auto searchId = generateInspectorObjectIdentifierString();
 
@@ -2533,16 +2533,16 @@ Ref<Inspector::Protocol::DOM::AccessibilityProperties> FrameDOMAgent::buildObjec
                     liveRegionRelevant = JSON::ArrayOf<String>::create();
                     SpaceSplitString values(AtomString { ariaRelevantAttrValue }, SpaceSplitString::ShouldFoldCase::Yes);
                     if (values.contains("all"_s)) {
-                        liveRegionRelevant->addItem(ariaRelevantAdditions);
-                        liveRegionRelevant->addItem(ariaRelevantRemovals);
-                        liveRegionRelevant->addItem(ariaRelevantText);
+                        liveRegionRelevant->addItem(ariaRelevantAdditions.impl());
+                        liveRegionRelevant->addItem(ariaRelevantRemovals.impl());
+                        liveRegionRelevant->addItem(ariaRelevantText.impl());
                     } else {
                         if (values.contains(AtomString { ariaRelevantAdditions }))
-                            liveRegionRelevant->addItem(ariaRelevantAdditions);
+                            liveRegionRelevant->addItem(ariaRelevantAdditions.impl());
                         if (values.contains(AtomString { ariaRelevantRemovals }))
-                            liveRegionRelevant->addItem(ariaRelevantRemovals);
+                            liveRegionRelevant->addItem(ariaRelevantRemovals.impl());
                         if (values.contains(AtomString { ariaRelevantText }))
-                            liveRegionRelevant->addItem(ariaRelevantText);
+                            liveRegionRelevant->addItem(ariaRelevantText.impl());
                     }
                 }
 

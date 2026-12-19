@@ -33,6 +33,7 @@
 #include "HTTPParsers.h"
 #include "HTTPStatusCodes.h"
 #include "IPAddressSpace.h"
+#include "MIMEType.h"
 #include "MIMETypeRegistry.h"
 #include "ParsedContentRange.h"
 #include "ResourceResponse.h"
@@ -55,8 +56,8 @@ bool isScriptAllowedByNosniff(const ResourceResponse& response)
 {
     if (!response.isNosniff())
         return true;
-    String mimeType = extractMIMETypeFromMediaType(response.httpHeaderField(HTTPHeaderName::ContentType));
-    return MIMETypeRegistry::isSupportedJavaScriptMIMEType(mimeType);
+    auto mimeType = extractMIMEType(response.httpHeaderFields());
+    return mimeType && MIMETypeRegistry::isSupportedJavaScriptMIMEType(mimeType->essence());
 }
 
 ResourceResponseBase::ResourceResponseBase() = default;
@@ -109,7 +110,7 @@ ResourceResponseData ResourceResponseData::isolatedCopy() const
     result.httpStatusCode = httpStatusCode;
     result.httpStatusText = httpStatusText.isolatedCopy();
     result.httpVersion = httpVersion.isolatedCopy();
-    result.httpHeaderFields = httpHeaderFields.isolatedCopy();
+    result.httpHeaderFields = httpHeaderFields;
     if (networkLoadMetrics)
         result.networkLoadMetrics = networkLoadMetrics->isolatedCopy();
     result.source = source;
@@ -120,8 +121,7 @@ ResourceResponseData ResourceResponseData::isolatedCopy() const
     result.wasPrivateRelayed = wasPrivateRelayed;
     result.proxyName = proxyName.isolatedCopy();
     result.isRangeRequested = isRangeRequested;
-    if (certificateInfo)
-        result.certificateInfo = certificateInfo->isolatedCopy();
+    result.certificateInfo = crossThreadCopy(certificateInfo);
     result.ipAddressSpace = ipAddressSpace;
     result.requestIncludesCredentials = requestIncludesCredentials;
     result.resolvedCNAMEChain = crossThreadCopy(resolvedCNAMEChain);
@@ -139,7 +139,7 @@ ResourceResponseData ResourceResponseBase::crossThreadData() const
     data.httpStatusText = httpStatusText().isolatedCopy();
     data.httpVersion = httpVersion().isolatedCopy();
 
-    data.httpHeaderFields = httpHeaderFields().isolatedCopy();
+    data.httpHeaderFields = httpHeaderFields();
     if (m_networkLoadMetrics)
         data.networkLoadMetrics = m_networkLoadMetrics->isolatedCopy();
     data.source = m_source;
@@ -150,8 +150,7 @@ ResourceResponseData ResourceResponseBase::crossThreadData() const
     data.wasPrivateRelayed = m_wasPrivateRelayed;
     data.proxyName = m_proxyName.isolatedCopy();
     data.isRangeRequested = m_isRangeRequested;
-    if (m_certificateInfo)
-        data.certificateInfo = m_certificateInfo->isolatedCopy();
+    data.certificateInfo = crossThreadCopy(m_certificateInfo);
     data.ipAddressSpace = m_ipAddressSpace;
     data.requestIncludesCredentials = m_requestIncludesCredentials;
     data.resolvedCNAMEChain = crossThreadCopy(m_resolvedCNAMEChain);

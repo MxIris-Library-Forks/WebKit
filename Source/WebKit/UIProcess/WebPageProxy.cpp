@@ -308,6 +308,7 @@
 #include <WebCore/SecurityOrigin.h>
 #include <WebCore/SecurityOriginData.h>
 #include <WebCore/SecurityPolicy.h>
+#include <WebCore/SelfReferenceLimit.h>
 #include <WebCore/SerializedCryptoKeyWrap.h>
 #include <WebCore/SerializedScriptValue.h>
 #include <WebCore/ShareData.h>
@@ -1123,7 +1124,7 @@ WebPageProxy::WebPageProxy(PageClient& pageClient, WebProcessProxy& process, Ref
     }));
 
     // The feature is off by default, so pages only observe and fetch the rules while the preference is on.
-    setLinkComponentHidingEnabled(protect(preferences())->hideLinkComponentByDefaultEnabled());
+    setDocumentURLMutationEnabled(protect(preferences())->documentURLMutationByDefaultEnabled());
 
     if (protect(preferences())->scriptTrackingPrivacyProtectionsEnabled())
         protect(process.processPool())->observeScriptTrackingPrivacyUpdatesIfNeeded();
@@ -2103,7 +2104,7 @@ void WebPageProxy::initializeWebPage(const Site& site, WebCore::SandboxFlags eff
         // Authorize the main-frame process to reference this page over IPC. The connection-creation seed only covers
         // pages already hosted when the process's network connection was created, so a reused process that gains this
         // page later needs the grant here, before the initial document can issue any page-scoped IPC.
-        networkProcess->addAllowedWebPageProxyIdentifier(m_legacyMainFrameProcess, identifier(), [] { });
+        networkProcess->addAllowedWebPageProxyIdentifier(protect(m_legacyMainFrameProcess), identifier(), [] { });
         if (m_configuration->shouldRelaxThirdPartyCookieBlocking() == ShouldRelaxThirdPartyCookieBlocking::Yes)
             networkProcess->send(Messages::NetworkProcess::SetShouldRelaxThirdPartyCookieBlockingForPage(identifier()), 0);
     }
@@ -5502,8 +5503,11 @@ void WebPageProxy::handleMouseEvent(Ref<NativeWebMouseEvent>&& eventMoveIn)
 
     LOG_WITH_STREAM(MouseHandling, stream << "UIProcess: " << (removedEvent ? "replaced" : "enqueued") << " mouse event " << eventType << " (queue size " << internals().mouseEventQueue.size() << ", coalesced events size " << internals().coalescedMouseEvents.size() << ")");
 
-    if (eventType != WebEventType::MouseMove)
-        send(Messages::WebPage::FlushDeferredDidReceiveMouseEvent());
+    if (eventType != WebEventType::MouseMove) {
+        auto awaitedProcess = internals().processAwaitingMouseEventReply;
+        if (RefPtr process = awaitedProcess ? WebProcessProxy::processForIdentifier(*awaitedProcess) : nullptr)
+            process->send(Messages::WebPage::FlushDeferredDidReceiveMouseEvent(), webPageIDInProcess(*process));
+    }
 
     if (internals().mouseEventQueue.size() == 1) // Otherwise, called from DidReceiveEvent message handler.
         processNextQueuedMouseEvent();
@@ -6752,12 +6756,6 @@ std::expected<WebPageProxy::DataStoreUpdateResult, WebCore::ResourceError> WebPa
 {
     RefPtr<WebsiteDataStore> updatedWebsiteDataStore;
     LoadedWebArchive loadedWebArchive { LoadedWebArchive::No };
-    if (!protect(preferences())->loadWebArchiveWithEphemeralStorageEnabled()) {
-        if (policyAction == PolicyAction::Use && frame.isMainFrame() && webArchiveSourceForNavigation(navigation))
-            loadedWebArchive = LoadedWebArchive::Yes;
-        return DataStoreUpdateResult { updatedWebsiteDataStore, loadedWebArchive };
-    }
-
     if (policyAction != PolicyAction::Use || navigationType == NavigationType::Reload)
         return DataStoreUpdateResult { updatedWebsiteDataStore, loadedWebArchive };
 
@@ -6811,7 +6809,7 @@ static BrowsingContextGroupSwitchDecision browsingContextGroupSwitchDecisionForE
     auto& requester = *navigationAction->requester;
     auto responseCOOP = crossOriginOpenerPolicyForEmptyDocument(requester);
     auto isInitialAboutBlank = mainFrame.isShowingInitialAboutBlank() ? IsInitialAboutBlank::Yes : IsInitialAboutBlank::No;
-    if (!coopValuesRequireBrowsingContextGroupSwitch(isInitialAboutBlank, activeDocumentCOOP, mainFrame.securityOrigin(), responseCOOP.value, requester.securityOrigin))
+    if (!coopValuesRequireBrowsingContextGroupSwitch(isInitialAboutBlank, activeDocumentCOOP, mainFrame.securityOrigin(), responseCOOP.value, protect(requester.securityOrigin).get()))
         return BrowsingContextGroupSwitchDecision::StayInGroup;
 
     return responseCOOP.value == CrossOriginOpenerPolicyValue::SameOriginPlusCOEP ? BrowsingContextGroupSwitchDecision::NewIsolatedGroup : BrowsingContextGroupSwitchDecision::NewSharedGroup;
@@ -6957,7 +6955,7 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
 
     // The client can decide the navigation of a child frame after the main frame has committed another document.
     // Choosing a process for the frame would join that process to the group of the page's new document.
-    if (m_preferences->siteIsolationEnabled() && policyAction == PolicyAction::Use && isChildFrameOfDocumentMainFrameNavigatedAwayFrom(frame, m_mainFrame.get())) {
+    if (m_preferences->siteIsolationEnabled() && policyAction == PolicyAction::Use && isChildFrameOfDocumentMainFrameNavigatedAwayFrom(frame, protect(m_mainFrame).get())) {
         WEBPAGEPROXY_RELEASE_LOG(Loading, "receivedNavigationActionPolicyDecision: ignoring because the frame's document is no longer in the main frame");
         policyAction = PolicyAction::Ignore;
     }
@@ -7172,7 +7170,7 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
         }
 
         // The main frame can commit another document while the process is chosen.
-        if (isChildFrameOfDocumentMainFrameNavigatedAwayFrom(frame, m_mainFrame.get())) {
+        if (isChildFrameOfDocumentMainFrameNavigatedAwayFrom(frame, protect(m_mainFrame).get())) {
             receivedPolicyDecision(processInitiatingNavigation, PolicyAction::Ignore, navigation.ptr(), std::nullopt, WTF::move(navigationAction), WillContinueLoadInNewProcess::No, std::nullopt, WTF::move(message), WTF::move(completionHandler));
             return;
         }
@@ -7270,7 +7268,7 @@ void WebPageProxy::receivedNavigationActionPolicyDecision(WebProcessProxy& proce
                     || !protectedThis->m_mainFrame
                     || !protectedThis->m_navigationState->hasNavigation(navigation->navigationID())
                     || (navigationAction->mainFrameIDBeforeNavigationActionDecision() && navigationAction->mainFrameIDBeforeNavigationActionDecision() != currentMainFrameID)
-                    || isChildFrameOfDocumentMainFrameNavigatedAwayFrom(frame, protectedThis->m_mainFrame.get()))
+                    || isChildFrameOfDocumentMainFrameNavigatedAwayFrom(frame, protect(protectedThis->m_mainFrame).get()))
                     cancelled = true;
 
                 if (cancelled) {
@@ -9396,7 +9394,7 @@ static RefPtr<WebFrameProxy> frameContainingRange(const WebFoundTextRange& range
 
 void WebPageProxy::replaceFoundTextRangeWithString(const WebFoundTextRange& range, const String& string)
 {
-    RefPtr containingFrame = frameContainingRange(range, m_mainFrame);
+    RefPtr containingFrame = frameContainingRange(range, protect(m_mainFrame).get());
     if (!containingFrame)
         return;
 
@@ -9405,14 +9403,14 @@ void WebPageProxy::replaceFoundTextRangeWithString(const WebFoundTextRange& rang
 
 void WebPageProxy::decorateTextRangeWithStyle(const WebFoundTextRange& range, FindDecorationStyle style)
 {
-    RefPtr frame = frameContainingRange(range, m_mainFrame);
+    RefPtr frame = frameContainingRange(range, protect(m_mainFrame).get());
 
     sendToProcessContainingFrame(frame ? std::optional(frame->frameID()) : std::nullopt, Messages::WebPage::DecorateTextRangeWithStyle(range, style));
 }
 
 void WebPageProxy::scrollTextRangeToVisible(const WebFoundTextRange& range)
 {
-    RefPtr containingFrame = frameContainingRange(range, m_mainFrame);
+    RefPtr containingFrame = frameContainingRange(range, protect(m_mainFrame).get());
     if (!containingFrame)
         return;
 
@@ -9449,7 +9447,7 @@ void WebPageProxy::setTextSearchOperationIsActive(bool textSearchOperationIsActi
 
 void WebPageProxy::requestRectForFoundTextRange(const WebFoundTextRange& range, CompletionHandler<void(WebCore::FloatRect)>&& callbackFunction)
 {
-    RefPtr containingFrame = frameContainingRange(range, m_mainFrame);
+    RefPtr containingFrame = frameContainingRange(range, protect(m_mainFrame).get());
     if (!containingFrame) {
         callbackFunction({ });
         return;
@@ -10077,10 +10075,10 @@ void WebPageProxy::getSelectionOrContentsAsString(FrameIdentifier frameID, Compl
 static void addOriginalURLs(const Archive& archive, JSON::Object& originalURLs)
 {
     if (RefPtr mainResource = archive.mainResource())
-        originalURLs.setString(mainResource->relativeFilePath(), mainResource->url().string());
+        originalURLs.setString(mainResource->relativeFilePath().impl(), mainResource->url().string());
 
     for (auto& subresource : archive.subresources())
-        originalURLs.setString(subresource->relativeFilePath(), subresource->url().string());
+        originalURLs.setString(subresource->relativeFilePath().impl(), subresource->url().string());
 
     for (auto& subframeArchive : archive.subframeArchives())
         addOriginalURLs(subframeArchive, originalURLs);
@@ -10292,8 +10290,8 @@ void WebPageProxy::preferencesDidChange()
     updateHiddenPageThrottlingAutoIncreases();
 
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
-    if (bool isLinkComponentHidingEnabled = protect(preferences())->hideLinkComponentByDefaultEnabled(); isLinkComponentHidingEnabled != m_isLinkComponentHidingEnabled) {
-        setLinkComponentHidingEnabled(isLinkComponentHidingEnabled);
+    if (bool isDocumentURLMutationEnabled = protect(preferences())->documentURLMutationByDefaultEnabled(); isDocumentURLMutationEnabled != m_isDocumentURLMutationEnabled) {
+        setDocumentURLMutationEnabled(isDocumentURLMutationEnabled);
         sendCachedDocumentURLMutationData();
     }
 #endif
@@ -13021,6 +13019,16 @@ RefPtr<FrameState> WebPageProxy::frameStateForBackForwardChildFrame(WebFrameProx
     return frameState;
 }
 
+static bool isProhibitedSelfReferenceAcrossProcesses(const WebFrameProxy& frame, const URL& url)
+{
+    Vector<Ref<WebFrameProxy>> ancestors;
+    for (RefPtr ancestor = frame.parentFrame(); ancestor; ancestor = ancestor->parentFrame())
+        ancestors.append(*ancestor);
+    return WebCore::isProhibitedSelfReference(url, frame.url(), ancestors, [](const Ref<WebFrameProxy>& ancestor) -> const URL& {
+        return ancestor->url();
+    });
+}
+
 static bool isBackForwardItemIdentifierForPage(const std::optional<BackForwardItemIdentifier>& identifier, WebPageProxyIdentifier pageID)
 {
     // The disable switch falls back to accepting whichever item the WebContent process named.
@@ -13099,6 +13107,11 @@ void WebPageProxy::decidePolicyForNavigationAction(Ref<WebProcessProxy>&& proces
     bool fromAPI = request.url() == protectedPageLoadState->pendingAPIRequestURL();
     if (frame.isMainFrame() && protectedPageClient->hasBrowsingWarning() && !(fromAPI || (navigationID && navigationID == protectedPageLoadState->pendingAPIRequest().navigationID))) {
         WEBPAGEPROXY_RELEASE_LOG(Loading, "decidePolicyForNavigationAction: Ignoring navigation because a safe browsing warning is currently shown");
+        return completionHandler(PolicyDecision { isNavigatingToAppBoundDomain() });
+    }
+
+    if (isProhibitedSelfReferenceAcrossProcesses(frame, request.url())) {
+        WEBPAGEPROXY_RELEASE_LOG(Loading, "decidePolicyForNavigationAction: Ignoring navigation because it would load an ancestor frame's URL more than once");
         return completionHandler(PolicyDecision { isNavigatingToAppBoundDomain() });
     }
 
@@ -14758,7 +14771,7 @@ static bool isInDisplayedFrameTree(WebFrameProxy& frame, WebFrameProxy* currentM
 void WebPageProxy::runModalJavaScriptDialog(RefPtr<WebFrameProxy>&& frameMoveIn, FrameInfoData&& frameInfo, String&& message, CompletionHandler<void(WebPageProxy&, WebFrameProxy* frame, FrameInfoData&& frameInfo, String&& message2, CompletionHandler<void()>&&, DialogDisposition)>&& runDialogCallback)
 {
     RefPtr frame = WTF::move(frameMoveIn);
-    if (frame && !isInDisplayedFrameTree(*frame, m_mainFrame.get()))
+    if (frame && !isInDisplayedFrameTree(*frame, protect(m_mainFrame).get()))
         return runDialogCallback(*this, frame.get(), WTF::move(frameInfo), WTF::move(message), [] { }, DialogDisposition::Cancel);
 
     m_queuedModalDialogs.append({ frame, [weakThis = WeakPtr { *this }, frame = WTF::move(frame), frameInfo = WTF::move(frameInfo), message = WTF::move(message), runDialogCallback = WTF::move(runDialogCallback)](DialogDisposition disposition) mutable {
@@ -18545,6 +18558,8 @@ void WebPageProxy::resetStateAfterProcessExited(ProcessTerminationReason termina
 
     resetActivityState();
     resetGeolocationUsageState();
+
+    internals().textExtractionRevision.increment();
 
     internals().pageIsUserObservableCount = nullptr;
     internals().visiblePageToken = nullptr;
@@ -23782,12 +23797,12 @@ void WebPageProxy::sendCachedLinkDecorationFilteringData()
 }
 
 #if ENABLE(ADVANCED_PRIVACY_PROTECTIONS)
-void WebPageProxy::setLinkComponentHidingEnabled(bool enabled)
+void WebPageProxy::setDocumentURLMutationEnabled(bool enabled)
 {
-    if (m_isLinkComponentHidingEnabled == enabled)
+    if (m_isDocumentURLMutationEnabled == enabled)
         return;
 
-    m_isLinkComponentHidingEnabled = enabled;
+    m_isDocumentURLMutationEnabled = enabled;
     if (!enabled) {
         // Dropping the observer stops this page from being notified of rule updates.
         m_documentURLMutationDataUpdateObserver = nullptr;
@@ -23804,7 +23819,7 @@ void WebPageProxy::setLinkComponentHidingEnabled(bool enabled)
 const Vector<WebCore::DocumentURLMutationData>& WebPageProxy::documentURLMutationData() const
 {
     // The feature is off by default; without the preference, pages never receive any rules.
-    if (!m_isLinkComponentHidingEnabled) {
+    if (!m_isDocumentURLMutationEnabled) {
         static NeverDestroyed<Vector<WebCore::DocumentURLMutationData>> emptyData;
         return emptyData.get();
     }
@@ -24513,36 +24528,26 @@ void WebPageProxy::focusRemoteFrame(IPC::Connection& connection, WebCore::FrameI
     setFocus(true);
 }
 
-#if ENABLE(OFFSCREEN_CANVAS) && ENABLE(GPU_PROCESS)
-void WebPageProxy::setOffscreenCanvasPlaceholderLayer(IPC::Connection& connection, WebCore::PlaceholderRenderingContextIdentifier identifier, std::optional<WebCore::PlatformLayerIdentifier> layerID)
+void WebPageProxy::postMessageToRemote(IPC::Connection& connection, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedTargetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, Vector<Vector<WebCore::RemoteMessageCallFrame>>&& senderStackTrace)
 {
-    Ref process = WebProcessProxy::fromConnection(connection);
-    MESSAGE_CHECK_BASE(!layerID || layerID->processIdentifier() == process->coreProcessIdentifier(), connection);
-
-    process->setOffscreenCanvasPlaceholderLayer(identifier, this->identifier(), layerID);
-}
-#endif
-
-void WebPageProxy::postMessageToRemote(IPC::Connection& connection, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedTargetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken)
-{
-    postMessageToRemoteInternal(connection, source, WTF::move(untrustedSourceOrigin), target, WTF::move(untrustedTargetOrigin), message, WTF::move(userGestureToken), { });
+    postMessageToRemoteInternal(connection, source, WTF::move(untrustedSourceOrigin), target, WTF::move(untrustedTargetOrigin), message, WTF::move(userGestureToken), WTF::move(senderStackTrace), { });
 }
 
-void WebPageProxy::postMessageToRemoteAndNotifyWhenDispatched(IPC::Connection& connection, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedTargetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, CompletionHandler<void()>&& completionHandler)
+void WebPageProxy::postMessageToRemoteAndNotifyWhenDispatched(IPC::Connection& connection, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedTargetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, Vector<Vector<WebCore::RemoteMessageCallFrame>>&& senderStackTrace, CompletionHandler<void()>&& completionHandler)
 {
-    postMessageToRemoteInternal(connection, source, WTF::move(untrustedSourceOrigin), target, WTF::move(untrustedTargetOrigin), message, WTF::move(userGestureToken), WTF::move(completionHandler));
+    postMessageToRemoteInternal(connection, source, WTF::move(untrustedSourceOrigin), target, WTF::move(untrustedTargetOrigin), message, WTF::move(userGestureToken), WTF::move(senderStackTrace), WTF::move(completionHandler));
 }
 
-void WebPageProxy::sendRemotePostMessage(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, const std::optional<WebCore::SecurityOriginData>& targetOrigin, const WebCore::MessageWithMessagePorts& message, const std::optional<WebCore::UserGestureTokenData>& userGestureToken, CompletionHandlerCallingScope&& didDispatch)
+void WebPageProxy::sendRemotePostMessage(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, const std::optional<WebCore::SecurityOriginData>& targetOrigin, const WebCore::MessageWithMessagePorts& message, const std::optional<WebCore::UserGestureTokenData>& userGestureToken, const Vector<Vector<WebCore::RemoteMessageCallFrame>>& senderStackTrace, CompletionHandlerCallingScope&& didDispatch)
 {
     if (!didDispatch) {
-        sendToProcessContainingFrame(target, Messages::WebPage::RemotePostMessage(source, sourceOrigin, target, targetOrigin, message, userGestureToken));
+        sendToProcessContainingFrame(target, Messages::WebPage::RemotePostMessage(source, sourceOrigin, target, targetOrigin, message, userGestureToken, senderStackTrace));
         return;
     }
-    sendWithAsyncReplyToProcessContainingFrame(target, Messages::WebPage::RemotePostMessageAndNotifyWhenDispatched(source, sourceOrigin, target, targetOrigin, message, userGestureToken), didDispatch.release());
+    sendWithAsyncReplyToProcessContainingFrame(target, Messages::WebPage::RemotePostMessageAndNotifyWhenDispatched(source, sourceOrigin, target, targetOrigin, message, userGestureToken, senderStackTrace), didDispatch.release());
 }
 
-void WebPageProxy::postMessageToRemoteInternal(IPC::Connection& connection, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedTargetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, CompletionHandlerCallingScope&& didDispatch)
+void WebPageProxy::postMessageToRemoteInternal(IPC::Connection& connection, WebCore::FrameIdentifier source, IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedSourceOrigin, WebCore::FrameIdentifier target, IPC::Untrusted<std::optional<WebCore::SecurityOriginData>>&& untrustedTargetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, Vector<Vector<WebCore::RemoteMessageCallFrame>>&& senderStackTrace, CompletionHandlerCallingScope&& didDispatch)
 {
     auto targetOrigin = WTF::move(untrustedTargetOrigin).unsafeExtractWithoutValidation(IPC::UnvalidatedReason::RequestTarget);
 
@@ -24573,6 +24578,10 @@ void WebPageProxy::postMessageToRemoteInternal(IPC::Connection& connection, WebC
         return;
     }
 
+    // The sender is inspected, but this page may not be, such as an opener or a popup. Do not hand the sender's stack to a process that has no use for it.
+    if (!inspectorController().hasFrontends())
+        senderStackTrace.clear();
+
     // Only this process knows where the message is going, so it hands ownership of any sunk
     // ImageBuffers to the destination, so that they outlive the process that sent them. Not waited
     // for: the destination can claim them either way, since they were deposited before being sent.
@@ -24585,7 +24594,7 @@ void WebPageProxy::postMessageToRemoteInternal(IPC::Connection& connection, WebC
 
     RefPtr pendingMessagesForTargetFrame = m_pendingPostMessages.get(target);
     if (message.transferredPorts.isEmpty() && (!pendingMessagesForTargetFrame || pendingMessagesForTargetFrame->isEmpty())) {
-        sendRemotePostMessage(source, sourceOrigin, target, targetOrigin, message, userGestureToken, WTF::move(didDispatch));
+        sendRemotePostMessage(source, sourceOrigin, target, targetOrigin, message, userGestureToken, senderStackTrace, WTF::move(didDispatch));
         return;
     }
 
@@ -24598,7 +24607,7 @@ void WebPageProxy::postMessageToRemoteInternal(IPC::Connection& connection, WebC
         m_pendingPostMessages.set(target, pendingMessagesForTargetFrame);
     }
 
-    pendingMessagesForTargetFrame->append(PendingPostMessages::PendingPostMessage { source, sourceOrigin, target, targetOrigin, message, userGestureToken, WTF::move(didDispatch) });
+    pendingMessagesForTargetFrame->append(PendingPostMessages::PendingPostMessage { source, sourceOrigin, target, targetOrigin, message, userGestureToken, WTF::move(senderStackTrace), WTF::move(didDispatch) });
 
     if (message.transferredPorts.isEmpty())
         return;
@@ -24614,7 +24623,7 @@ void WebPageProxy::postMessageToRemoteInternal(IPC::Connection& connection, WebC
         if (pendingMessagesForTargetFrame->isEmpty())
             protectedThis->m_pendingPostMessages.remove(target);
         for (auto& pendingPostMessage : borrow(messagesToSend))
-            protectedThis->sendRemotePostMessage(pendingPostMessage.source, pendingPostMessage.sourceOrigin, pendingPostMessage.target, pendingPostMessage.targetOrigin, pendingPostMessage.message, pendingPostMessage.userGestureToken, WTF::move(pendingPostMessage.didDispatch));
+            protectedThis->sendRemotePostMessage(pendingPostMessage.source, pendingPostMessage.sourceOrigin, pendingPostMessage.target, pendingPostMessage.targetOrigin, pendingPostMessage.message, pendingPostMessage.userGestureToken, pendingPostMessage.senderStackTrace, WTF::move(pendingPostMessage.didDispatch));
     });
 }
 
@@ -24910,6 +24919,11 @@ void WebPageProxy::applyTextExtractionFilter(const String& input, CompletionHand
 TextExtractionCache& WebPageProxy::textExtractionCache() LIFETIME_BOUND
 {
     return internals().textExtractionCache;
+}
+
+TextExtractionRevision WebPageProxy::textExtractionRevision() const
+{
+    return internals().textExtractionRevision;
 }
 
 void WebPageProxy::addConsoleMessage(FrameIdentifier frameID, MessageSource messageSource, MessageLevel messageLevel, const String& message, std::optional<ResourceLoaderIdentifier> coreIdentifier)

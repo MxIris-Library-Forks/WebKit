@@ -115,8 +115,7 @@ void ClipboardItemBindingsDataSource::getType(const String& type, Ref<DeferredPr
             return;
         }
 
-        String string;
-        result.getString(globalObject, string);
+        String string = result.getString(globalObject);
         if (!string.isNull()) {
             promise->resolve<IDLInterface<Blob>>(ClipboardItem::blobFromString(protect(promise->scriptExecutionContext()).get(), string, type));
             return;
@@ -159,7 +158,7 @@ void ClipboardItemBindingsDataSource::collectDataForWriting(Clipboard& destinati
         auto& promise = typeAndItem.value;
         /* hack: gcc 8.4 will segfault if the WeakPtr is instantiated within the lambda captures */
         auto wl = WeakPtr { itemTypeLoader };
-        promise->whenSettledWithResult([this, protectedItem = Ref { m_item.get() }, destination = m_writingDestination, type, weakItemTypeLoader = WTF::move(wl)] (auto* globalObject, bool, JSC::JSValue result) mutable {
+        protect(promise)->whenSettledWithResult([this, protectedItem = protect(m_item), destination = m_writingDestination, type, weakItemTypeLoader = WTF::move(wl)](auto* globalObject, bool, JSC::JSValue result) mutable {
             if (!weakItemTypeLoader)
                 return;
 
@@ -182,8 +181,7 @@ void ClipboardItemBindingsDataSource::collectDataForWriting(Clipboard& destinati
                 return;
             }
 
-            String text;
-            result.getString(globalObject, text);
+            String text = result.getString(globalObject);
             if (!text.isNull()) {
                 itemTypeLoader->didResolveToString(text);
                 return;

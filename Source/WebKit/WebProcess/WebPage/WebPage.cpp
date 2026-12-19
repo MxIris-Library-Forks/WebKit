@@ -127,7 +127,7 @@
 #include "WebGamepadProvider.h"
 #include "WebGeolocationClient.h"
 #include "WebHistoryItemClient.h"
-#include "WebHitTestResultData.h"
+#include "WebHitTestResultDataWebProcess.h"
 #include "WebImage.h"
 #include "WebInspectorBackend.h"
 #include "WebInspectorBackendClient.h"
@@ -179,6 +179,7 @@
 #include "WebWheelEvent.h"
 #include "WebsiteDataStoreParameters.h"
 #include "WebsitePoliciesData.h"
+#include "WebsitePoliciesDataWebProcess.h"
 #include <JavaScriptCore/APICast.h>
 #include <JavaScriptCore/JSCInlines.h>
 #include <JavaScriptCore/JSCJSValue.h>
@@ -4719,7 +4720,7 @@ void WebPage::performHitTestForModifierFlagsChangeOnMouseEvent(FrameIdentifier f
     TextDirection toolTipDirection;
     corePage()->chrome().getToolTip(hitTestResult, toolTip, toolTipDirection);
 
-    WebHitTestResultData hitTestResultData { hitTestResult, toolTip };
+    auto hitTestResultData = makeWebHitTestResultData(hitTestResult, toolTip);
 
     completionHandler(WTF::move(hitTestResultData), modifiers);
 }
@@ -5044,7 +5045,7 @@ static HandleUserInputEventResult handleGestureEvent(FrameIdentifier frameID, co
 void WebPage::gestureEvent(FrameIdentifier frameID, const WebGestureEvent& gestureEvent, CompletionHandler<void(std::optional<WebEventType>, bool, std::optional<RemoteUserInputEventData>)>&& completionHandler)
 {
     CurrentEvent currentEvent(gestureEvent);
-    auto result = handleGestureEvent(frameID, gestureEvent, m_page.get());
+    auto result = handleGestureEvent(frameID, gestureEvent, protect(m_page).get());
     completionHandler(gestureEvent.type(), result.wasHandled(), result.remoteUserInputEventData());
 }
 #endif
@@ -7580,12 +7581,12 @@ void WebPage::SandboxExtensionTracker::setPendingProvisionalSandboxExtension(Ref
     m_pendingProvisionalSandboxExtension = WTF::move(pendingProvisionalSandboxExtension);
 }
 
-bool WebPage::SandboxExtensionTracker::shouldReuseCommittedSandboxExtension(WebFrame* frame)
+bool WebPage::SandboxExtensionTracker::shouldReuseCommittedSandboxExtension(LocalFrame& frame)
 {
-    ASSERT(frame->isMainFrame());
+    ASSERT(frame.isMainFrame());
 
-    FrameLoader& frameLoader = frame->coreLocalFrame()->loader();
-    FrameLoadType frameLoadType = frameLoader.loadType();
+    Ref frameLoader = frame.loader();
+    FrameLoadType frameLoadType = frameLoader->loadType();
 
     // If the page is being reloaded, it should reuse whatever extension is committed.
     if (isReload(frameLoadType))
@@ -7594,8 +7595,8 @@ bool WebPage::SandboxExtensionTracker::shouldReuseCommittedSandboxExtension(WebF
     if (m_pendingProvisionalSandboxExtension)
         return false;
 
-    RefPtr documentLoader = frameLoader.documentLoader();
-    RefPtr provisionalDocumentLoader = frameLoader.provisionalDocumentLoader();
+    RefPtr documentLoader = frameLoader->documentLoader();
+    RefPtr provisionalDocumentLoader = frameLoader->provisionalDocumentLoader();
     if (!documentLoader || !provisionalDocumentLoader)
         return false;
 
@@ -7605,9 +7606,9 @@ bool WebPage::SandboxExtensionTracker::shouldReuseCommittedSandboxExtension(WebF
     return false;
 }
 
-void WebPage::SandboxExtensionTracker::didStartProvisionalLoad(WebFrame* frame)
+void WebPage::SandboxExtensionTracker::didStartProvisionalLoad(LocalFrame& frame)
 {
-    if (!frame->isMainFrame())
+    if (!frame.isMainFrame())
         return;
 
     // We should only reuse the commited sandbox extension if it is not null. It can be
@@ -9201,6 +9202,8 @@ void WebPage::didCommitLoad(WebFrame* frame)
 
         if (viewportChanged)
             viewportConfigurationChanged();
+
+        protect(m_page)->setViewportScaleLimits(m_viewportConfiguration.scaleLimits());
     }
 #endif // ENABLE(META_VIEWPORT)
 
@@ -9378,7 +9381,7 @@ void WebPage::loadAndDecodeImage(WebCore::ResourceRequest&& request, std::option
         if (!result)
             return completionHandler(makeUnexpected(WTF::move(result.error())));
 
-        RefPtr nativeImage = NativeImage::create(result->get());
+        RefPtr nativeImage = NativeImage::create(protect(*result).get());
         if (!nativeImage)
             return completionHandler(makeUnexpected(decodeError(url)));
 
@@ -9541,7 +9544,7 @@ void WebPage::updateWebsitePolicies(WebsitePoliciesData&& websitePolicies)
         return;
 
     m_allowsContentJavaScriptFromMostRecentNavigation = websitePolicies.allowsContentJavaScript;
-    WebsitePoliciesData::applyToDocumentLoader(WTF::move(websitePolicies), *documentLoader);
+    applyWebsitePoliciesToDocumentLoader(WTF::move(websitePolicies), *documentLoader);
 
 #if ENABLE(VIDEO)
     page->updateMediaElementRateChangeRestrictions();
@@ -9597,7 +9600,7 @@ Ref<DocumentLoader> WebPage::createDocumentLoader(LocalFrame& frame, ResourceReq
 
         if (m_internals->pendingWebsitePolicies) {
             m_allowsContentJavaScriptFromMostRecentNavigation = m_internals->pendingWebsitePolicies->allowsContentJavaScript;
-            WebsitePoliciesData::applyToDocumentLoader(*std::exchange(m_internals->pendingWebsitePolicies, std::nullopt), documentLoader);
+            applyWebsitePoliciesToDocumentLoader(*std::exchange(m_internals->pendingWebsitePolicies, std::nullopt), documentLoader);
         }
 
         if (!frame.isMainFrame())
@@ -9628,7 +9631,7 @@ void WebPage::updateCachedDocumentLoader(DocumentLoader& documentLoader, LocalFr
 
     if (auto websitePolicies = std::exchange(m_internals->pendingWebsitePolicies, std::nullopt)) {
         m_allowsContentJavaScriptFromMostRecentNavigation = websitePolicies->allowsContentJavaScript;
-        WebsitePoliciesData::applyToDocumentLoader(WTF::move(*websitePolicies), documentLoader);
+        applyWebsitePoliciesToDocumentLoader(WTF::move(*websitePolicies), documentLoader);
     }
 }
 
@@ -11212,15 +11215,9 @@ void WebPage::restoreAppHighlightsAndScrollToIndex(Vector<SharedMemory::Handle>&
 void WebPage::setAppHighlightsVisibility(WebCore::HighlightVisibility appHighlightVisibility)
 {
     m_appHighlightsVisible = appHighlightVisibility;
-    for (Ref rootFrame : copyToVectorOf<Ref<LocalFrame>>(m_page->rootFrames())) {
-        for (RefPtr<Frame> frame = rootFrame.ptr(); frame; frame = frame->tree().traverseNextRendered(rootFrame.ptr())) {
-            RefPtr localFrame = dynamicDowncast<LocalFrame>(frame);
-            if (!localFrame)
-                continue;
-            if (RefPtr document = localFrame->document())
-                protect(document->appHighlightRegistry())->setHighlightVisibility(appHighlightVisibility);
-        }
-    }
+    protect(corePage())->forEachDocument([&](auto& document) {
+        protect(document.appHighlightRegistry())->setHighlightVisibility(appHighlightVisibility);
+    });
 }
 
 #endif
@@ -11611,12 +11608,12 @@ void WebPage::focusedFrameProcessDidTerminate(WebCore::FrameIdentifier frameID)
         focusController->setFocusedFrame(nullptr, WebCore::BroadcastFocusedFrame::No);
 }
 
-void WebPage::remotePostMessage(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, std::optional<WebCore::SecurityOriginData>&& targetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken)
+void WebPage::remotePostMessage(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, std::optional<WebCore::SecurityOriginData>&& targetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, Vector<Vector<WebCore::RemoteMessageCallFrame>>&& senderStackTrace)
 {
-    remotePostMessageInternal(source, sourceOrigin, target, WTF::move(targetOrigin), message, WTF::move(userGestureToken), { });
+    remotePostMessageInternal(source, sourceOrigin, target, WTF::move(targetOrigin), message, WTF::move(userGestureToken), WTF::move(senderStackTrace), { });
 }
 
-void WebPage::remotePostMessageAndNotifyWhenDispatched(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, std::optional<WebCore::SecurityOriginData>&& targetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, CompletionHandler<void()>&& completionHandler)
+void WebPage::remotePostMessageAndNotifyWhenDispatched(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, std::optional<WebCore::SecurityOriginData>&& targetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, Vector<Vector<WebCore::RemoteMessageCallFrame>>&& senderStackTrace, CompletionHandler<void()>&& completionHandler)
 {
     CompletionHandlerCallingScope didDispatch { [completionHandler = WTF::move(completionHandler)] mutable {
         if (RefPtr networkProcessConnection = WebProcess::singleton().existingNetworkProcessConnection()) {
@@ -11626,10 +11623,10 @@ void WebPage::remotePostMessageAndNotifyWhenDispatched(WebCore::FrameIdentifier 
         completionHandler();
     } };
 
-    remotePostMessageInternal(source, sourceOrigin, target, WTF::move(targetOrigin), message, WTF::move(userGestureToken), WTF::move(didDispatch));
+    remotePostMessageInternal(source, sourceOrigin, target, WTF::move(targetOrigin), message, WTF::move(userGestureToken), WTF::move(senderStackTrace), WTF::move(didDispatch));
 }
 
-void WebPage::remotePostMessageInternal(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, std::optional<WebCore::SecurityOriginData>&& targetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, CompletionHandlerCallingScope&& didDispatch)
+void WebPage::remotePostMessageInternal(WebCore::FrameIdentifier source, const WebCore::SecurityOriginData& sourceOrigin, WebCore::FrameIdentifier target, std::optional<WebCore::SecurityOriginData>&& targetOrigin, const WebCore::MessageWithMessagePorts& message, std::optional<WebCore::UserGestureTokenData>&& userGestureToken, Vector<Vector<WebCore::RemoteMessageCallFrame>>&& senderStackTrace, CompletionHandlerCallingScope&& didDispatch)
 {
     RefPtr targetFrame = WebProcess::singleton().webFrame(target);
     if (!targetFrame || targetFrame->page() != this)
@@ -11654,7 +11651,7 @@ void WebPage::remotePostMessageInternal(WebCore::FrameIdentifier source, const W
     if (!globalObject)
         return;
 
-    targetWindow->postMessageFromRemoteFrame(*globalObject, WTF::move(sourceWindow), sourceOrigin, WTF::move(targetOrigin), message, WTF::move(userGestureToken), WTF::move(didDispatch));
+    targetWindow->postMessageFromRemoteFrame(*globalObject, WTF::move(sourceWindow), sourceOrigin, WTF::move(targetOrigin), message, WTF::move(userGestureToken), senderStackTrace, WTF::move(didDispatch));
 }
 
 void WebPage::renderTreeAsTextForTesting(WebCore::FrameIdentifier frameID, uint64_t baseIndent, OptionSet<WebCore::RenderAsTextFlag> behavior, CompletionHandler<void(String&&)>&& completionHandler)
@@ -11880,7 +11877,7 @@ void WebPage::hitTestAtPoint(WebCore::FrameIdentifier frameID, WebCore::FloatPoi
 
     RefPtr node = result->coreHitTestResult().innerNonSharedNode();
     if (!node)
-        return completionHandler({ NodeHitTestResult::HitNode { std::nullopt, WebHitTestResultData { result->coreHitTestResult(), false } } });
+        return completionHandler({ NodeHitTestResult::HitNode { std::nullopt, makeWebHitTestResultData(result->coreHitTestResult(), false) } });
 
     if (RefPtr frameOwner = dynamicDowncast<HTMLFrameOwnerElement>(node.get())) {
         if (RefPtr contentFrame = frameOwner->contentFrame()) {
@@ -11911,7 +11908,7 @@ void WebPage::hitTestAtPoint(WebCore::FrameIdentifier frameID, WebCore::FloatPoi
     if (!handleAndInfo)
         return completionHandler({ HitTestAtPointError::Unknown });
 
-    completionHandler({ NodeHitTestResult::HitNode { WTF::move(handleAndInfo->second), WebHitTestResultData { result->coreHitTestResult(), false } } });
+    completionHandler({ NodeHitTestResult::HitNode { WTF::move(handleAndInfo->second), makeWebHitTestResultData(result->coreHitTestResult(), false) } });
 }
 
 void WebPage::adjustVisibilityForTargetedElements(Vector<TargetedElementAdjustment>&& adjustments, CompletionHandler<void(bool)>&& completion)

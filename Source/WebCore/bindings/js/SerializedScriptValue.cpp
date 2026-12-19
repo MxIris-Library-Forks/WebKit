@@ -2951,14 +2951,8 @@ private:
             return JSValue();
         }
 
-        if (!m_offscreenCanvases[index]) {
-            if (!m_detachedOffscreenCanvases[index]) {
-                SERIALIZE_TRACE("FAIL deserialize");
-                fail();
-                return JSValue();
-            }
+        if (!m_offscreenCanvases[index])
             m_offscreenCanvases[index] = OffscreenCanvas::create(*protect(executionContext(m_lexicalGlobalObject)), WTF::move(m_detachedOffscreenCanvases.at(index)));
-        }
         return getJSValue(protect(*m_offscreenCanvases[index]));
     }
 
@@ -3348,7 +3342,7 @@ private:
         // it with the serialized one so the clone reports the same stack as the original did.
         if (hasErrorInformation) {
             if (auto* errorInstance = dynamicDowncast<JSC::ErrorInstance>(result.getObject()))
-                errorInstance->setErrorInfoForEmbedderError(JSC::LineColumn { line, column }, WTF::move(sourceURL), WTF::move(stack));
+                errorInstance->setErrorInfoForEmbedderError(JSC::LineColumn { line, column }, sourceURL.releaseImpl(), stack.releaseImpl());
         }
         return result;
     }
@@ -3558,7 +3552,7 @@ public:
                 fail();
                 return JSValue();
             }
-            return getJSValue(m_messagePorts[index].get());
+            return getJSValue(protect(m_messagePorts[index]).get());
         }
         case InMemoryMessagePortTag: {
             uint32_t index;
@@ -3568,7 +3562,7 @@ public:
                 fail();
                 return JSValue();
             }
-            return getJSValue(m_inMemoryMessagePorts[index].get());
+            return getJSValue(protect(m_inMemoryMessagePorts[index]).get());
         }
         case CryptoKeyTag: {
             Vector<uint8_t> wrappedKey;
@@ -3897,11 +3891,6 @@ SerializedScriptValueInternals SerializedScriptValueInternals::clone() const
         .exposedMessagePortCount = exposedMessagePortCount,
         .nonSerializedDataToken = nonSerializedDataToken,
         .detachedImageBitmaps = detachedImageBitmaps,
-#if ENABLE(OFFSCREEN_CANVAS_IN_WORKERS)
-        .detachedOffscreenCanvases = detachedOffscreenCanvases.map([](const auto& canvas) {
-            return canvas->clone();
-        }),
-#endif
         .fileSystemHandleKeepAlives = fileSystemHandleKeepAlives.map([](const auto& alive) { return alive.copy(); }),
 #if ENABLE(WEB_CODECS)
         .serializedVideoFrames = serializedVideoFrames,
@@ -3924,6 +3913,9 @@ SerializedScriptValueInternals SerializedScriptValueInternals::clone() const
 #endif
         .sharedBufferContentsArray = copyArrayBufferContentsArray(sharedBufferContentsArray),
 #if ENABLE(OFFSCREEN_CANVAS_IN_WORKERS)
+        .detachedOffscreenCanvases = detachedOffscreenCanvases.map([](const auto& canvas) {
+            return canvas->clone();
+        }),
         .inMemoryOffscreenCanvases = inMemoryOffscreenCanvases,
 #endif
         .inMemoryMessagePorts = inMemoryMessagePorts,
@@ -4551,9 +4543,6 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
 #endif
         , .exposedMessagePortCount = exposedMessagePortsCount
         , .detachedImageBitmaps = WTF::move(detachedImageBitmaps)
-#if ENABLE(OFFSCREEN_CANVAS_IN_WORKERS)
-        , .detachedOffscreenCanvases = WTF::move(detachedCanvases)
-#endif
         , .fileSystemHandleKeepAlives = WTF::move(fileSystemHandleKeepAlives)
 #if ENABLE(WEB_CODECS)
         , .serializedVideoFrames = WTF::move(serializedVideoFrameData)
@@ -4572,6 +4561,7 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
 #endif
         , .sharedBufferContentsArray = WTF::move(sharedBuffers)
 #if ENABLE(OFFSCREEN_CANVAS_IN_WORKERS)
+        , .detachedOffscreenCanvases = WTF::move(detachedCanvases)
         , .inMemoryOffscreenCanvases = WTF::move(inMemoryOffscreenCanvases)
 #endif
         , .inMemoryMessagePorts = WTF::move(inMemoryMessagePorts)
@@ -4768,7 +4758,7 @@ IDBValue SerializedScriptValue::writeBlobsToDiskForIndexedDBSynchronously(bool i
     callOnMainThread([&protectedThis, &semaphore, &value, isEphemeral] {
         protectedThis->writeBlobsToDiskForIndexedDB(isEphemeral, [&semaphore, &value](IDBValue&& result) {
             ASSERT(isMainThread());
-            value.setAsIsolatedCopy(result);
+            value = WTF::move(result);
 
             semaphore.signal();
         });

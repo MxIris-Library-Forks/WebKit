@@ -1576,7 +1576,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     html/canvas/CanvasElementImage.h
     html/canvas/CanvasImageSource.h
-    html/canvas/PlaceholderRenderingContextIdentifier.h
     html/canvas/PlaceholderRenderingContextSource.h
     html/canvas/PredefinedColorSpace.h
     html/canvas/WebGLBuffer.h
@@ -1820,6 +1819,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/ResourceMonitorThrottlerHolder.h
     loader/ResourceTiming.h
     loader/ResourceTimingInformation.h
+    loader/SelfReferenceLimit.h
     loader/ServerTiming.h
     loader/ShouldTreatAsContinuingLoad.h
     loader/SpeculationRules.h
@@ -1989,6 +1989,8 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     page/PointerCaptureController.h
     page/PointerCharacteristics.h
     page/PointerLockController.h
+    page/PopupMenuClient.h
+    page/PopupMenuStyle.h
     page/PrewarmInformation.h
     page/PrintContext.h
     page/ProcessWarming.h
@@ -2220,8 +2222,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/PlatformWheelEvent.h
     platform/PointerID.h
     platform/PopupMenu.h
-    platform/PopupMenuClient.h
-    platform/PopupMenuStyle.h
     platform/PreviewConverter.h
     platform/ProcessCapabilities.h
     platform/ProcessIdentifier.h

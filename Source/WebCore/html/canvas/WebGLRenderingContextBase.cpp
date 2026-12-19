@@ -822,6 +822,12 @@ static RefPtr<ImageBuffer> createImageBufferForWebGLContextReads(IntSize size, S
     return ImageBuffer::create(size, RenderingMode::Accelerated, RenderingPurpose::Canvas, 1, ColorSpace::SRGB(), PixelFormat::BGRA8, scriptExecutionContext.graphicsClient());
 }
 
+static void fillLostContextContents(ImageBuffer& buffer, const WebGLContextAttributes& attributes)
+{
+    if (!attributes.alpha)
+        buffer.context().fillRect({ { }, buffer.logicalSize() }, Color::black);
+}
+
 void WebGLRenderingContextBase::ReadSurfaceBuffer::clear()
 {
     image = nullptr;
@@ -858,9 +864,12 @@ RefPtr<NativeImage> WebGLRenderingContextBase::surfaceBufferToNativeImage(Surfac
         }
         readBuffer.image = protect(graphicsContextGL())->copyNativeImage(toGCGLSurfaceBuffer(sourceBuffer));
     }
-    // A lost context or a failed read is transparent black.
-    if (!readBuffer.image)
-        readBuffer.image = ImageBuffer::sinkIntoNativeImage(ImageBuffer::create(size, RenderingMode::Unaccelerated, RenderingPurpose::Unspecified, 1, ColorSpace::SRGB(), PixelFormat::BGRA8));
+    if (!readBuffer.image) {
+        RefPtr buffer = ImageBuffer::create(size, RenderingMode::Unaccelerated, RenderingPurpose::Unspecified, 1, ColorSpace::SRGB(), PixelFormat::BGRA8);
+        if (buffer)
+            fillLostContextContents(*buffer, m_attributes);
+        readBuffer.image = ImageBuffer::sinkIntoNativeImage(WTF::move(buffer));
+    }
     if (readBuffer.image)
         updateMemoryCost();
     return readBuffer.image;
@@ -884,9 +893,10 @@ RefPtr<ImageBuffer> WebGLRenderingContextBase::surfaceBufferToImageBuffer(Surfac
     RefPtr buffer = readBuffer.buffer;
     if (!buffer)
         return nullptr;
-    // A lost context or a failed read is a transparent black buffer.
-    if (!image)
+    if (!image) {
+        fillLostContextContents(*buffer, m_attributes);
         return buffer;
+    }
     // FIXME: Remote ImageBuffers do not flush the buffers that are drawn to a buffer.
     // Avoid leaking the WebGL content in the cases where a WebGL canvas element is drawn to a Context2D
     // canvas element repeatedly.
@@ -912,6 +922,11 @@ RefPtr<ByteArrayPixelBuffer> WebGLRenderingContextBase::drawingBufferToPixelBuff
     // without touching the destination, and a partial read leaves the rest of it untouched.
     // This function will be replaced with NativeImage read in the future.
     pixelBuffer->zeroFill();
+    if (!m_attributes.alpha) {
+        auto bytes = pixelBuffer->bytes();
+        for (size_t alphaIndex = 3; alphaIndex < bytes.size(); alphaIndex += 4)
+            bytes[alphaIndex] = 255;
+    }
     clearIfComposited(CallerTypeOther);
     m_defaultFramebuffer->resolveColorIntoResult();
 
@@ -978,6 +993,8 @@ RefPtr<ImageBuffer> WebGLRenderingContextBase::transferToImageBuffer()
     RefPtr image = protect(graphicsContextGL())->copyNativeImage(GraphicsContextGL::SurfaceBuffer::DisplayBuffer);
     if (image)
         GraphicsContextGL::paintToCanvas(*image, buffer->backendSize(), buffer->context());
+    else
+        fillLostContextContents(*buffer, m_attributes);
     // Any draw or read sees cleared drawing buffer.
     m_defaultFramebuffer->markAllBuffersDirty();
     // Next transfer uses the cleared drawing buffer.
@@ -3758,7 +3775,7 @@ ExceptionOr<void> WebGLRenderingContextBase::texImageSource(TexImageFunctionID f
         return { };
     }
 
-    RefPtr internalFrame = source.internalFrameForRendering(*protect(scriptExecutionContext()));
+    RefPtr internalFrame = source.internalFrame();
 
     // The texture has the size of the frame once rotated.
     auto frameSize = internalFrame->rotatedSize();
@@ -4172,7 +4189,7 @@ ExceptionOr<void> WebGLRenderingContextBase::texElementSnapshot2D(GCGLenum targe
         auto scale = dstSize / normalizedSrcRect.size();
         context.translate(-toFloatSize(normalizedSrcRect.location()) * scale);
         context.scale(scale);
-        context.drawDisplayList(snapshot.displayList);
+        context.drawDisplayList(protect(snapshot.displayList));
     }
 
     RefPtr image = buffer->createNativeImageReference();

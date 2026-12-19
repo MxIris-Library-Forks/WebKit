@@ -1180,7 +1180,7 @@ public:
         if (!isNewAllocation)
             return decoder.handleForTDZEnvironment(environment);
         bool isNewEntry;
-        CompactTDZEnvironmentMap::Handle handle = decoder.vm().m_compactVariableMap->get(environment, isNewEntry);
+        CompactTDZEnvironmentMap::Handle handle = protect(decoder.vm().m_compactVariableMap)->get(environment, isNewEntry);
         if (!isNewEntry) {
             decoder.addFinalizer([=] {
                 delete environment;
@@ -1433,7 +1433,7 @@ public:
             m_type = EncodedType::String;
             // TODO: This seems wrong? What if this fails.
             auto str = string->tryGetValue();
-            this->allocate<CachedUniquedStringImpl>(encoder)->encode(encoder, *str.data.impl());
+            this->allocate<CachedUniquedStringImpl>(encoder)->encode(encoder, *str->get());
             return;
         }
 

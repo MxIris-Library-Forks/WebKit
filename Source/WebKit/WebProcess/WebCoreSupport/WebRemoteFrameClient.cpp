@@ -34,6 +34,7 @@
 #include "WebPage.h"
 #include "WebPageProxyMessages.h"
 #include "WebProcess.h"
+#include "WebsitePoliciesDataWebProcess.h"
 #include <WebCore/AXObjectCache.h>
 #include <WebCore/Document.h>
 #include <WebCore/DocumentPage.h>
@@ -103,18 +104,18 @@ void WebRemoteFrameClient::paintContents(GraphicsContext& context, const IntRect
     page->paintRemoteFrameContents(m_frame->frameID(), rect, context);
 }
 
-static void sendPostMessageToRemote(WebPage& page, FrameIdentifier source, const SecurityOriginData& sourceOrigin, FrameIdentifier target, const std::optional<SecurityOriginData>& targetOrigin, const MessageWithMessagePorts& message, const std::optional<WebCore::UserGestureTokenData>& userGestureToken)
+static void sendPostMessageToRemote(WebPage& page, FrameIdentifier source, const SecurityOriginData& sourceOrigin, FrameIdentifier target, const std::optional<SecurityOriginData>& targetOrigin, const MessageWithMessagePorts& message, const std::optional<WebCore::UserGestureTokenData>& userGestureToken, const Vector<Vector<RemoteMessageCallFrame>>& senderStackTrace)
 {
     RefPtr serializedValue = message.message;
     if (!serializedValue || !serializedValue->hasBlobURLs()) {
-        page.send(Messages::WebPageProxy::PostMessageToRemote(source, sourceOrigin, target, targetOrigin, message, userGestureToken));
+        page.send(Messages::WebPageProxy::PostMessageToRemote(source, sourceOrigin, target, targetOrigin, message, userGestureToken, senderStackTrace));
         return;
     }
 
-    page.sendWithAsyncReply(Messages::WebPageProxy::PostMessageToRemoteAndNotifyWhenDispatched(source, sourceOrigin, target, targetOrigin, message, userGestureToken), [blobHandles = serializedValue->blobHandles()] { });
+    page.sendWithAsyncReply(Messages::WebPageProxy::PostMessageToRemoteAndNotifyWhenDispatched(source, sourceOrigin, target, targetOrigin, message, userGestureToken, senderStackTrace), [blobHandles = serializedValue->blobHandles()] { });
 }
 
-void WebRemoteFrameClient::postMessageToRemote(FrameIdentifier source, const SecurityOriginData& sourceOrigin, FrameIdentifier target, std::optional<SecurityOriginData> targetOrigin, const MessageWithMessagePorts& message, const std::optional<WebCore::UserGestureTokenData>& userGestureToken)
+void WebRemoteFrameClient::postMessageToRemote(FrameIdentifier source, const SecurityOriginData& sourceOrigin, FrameIdentifier target, std::optional<SecurityOriginData> targetOrigin, const MessageWithMessagePorts& message, const std::optional<WebCore::UserGestureTokenData>& userGestureToken, Vector<Vector<RemoteMessageCallFrame>>&& senderStackTrace)
 {
     for (auto& port : borrow(message.transferredPorts))
         WebMessagePortChannelProvider::singleton().messagePortSentToRemote(port.first);
@@ -127,7 +128,7 @@ void WebRemoteFrameClient::postMessageToRemote(FrameIdentifier source, const Sec
         return;
 
     if (message.transferredPorts.isEmpty() && (!m_pendingPostMessages || m_pendingPostMessages->isEmpty())) {
-        sendPostMessageToRemote(*page, source, sourceOrigin, target, targetOrigin, message, userGestureToken);
+        sendPostMessageToRemote(*page, source, sourceOrigin, target, targetOrigin, message, userGestureToken, senderStackTrace);
         return;
     }
 
@@ -135,7 +136,7 @@ void WebRemoteFrameClient::postMessageToRemote(FrameIdentifier source, const Sec
         lazyInitialize(m_pendingPostMessages, PendingPostMessages::create());
 
     RefPtr pendingPostMessages = m_pendingPostMessages;
-    pendingPostMessages->append(PendingPostMessages::PendingPostMessage { source, sourceOrigin, target, targetOrigin, message, userGestureToken, { } });
+    pendingPostMessages->append(PendingPostMessages::PendingPostMessage { source, sourceOrigin, target, targetOrigin, message, userGestureToken, WTF::move(senderStackTrace), { } });
 
     if (message.transferredPorts.isEmpty())
         return;
@@ -143,7 +144,7 @@ void WebRemoteFrameClient::postMessageToRemote(FrameIdentifier source, const Sec
     WebMessagePortChannelProvider::singleton().ensureMessagePortCreatedWithRoundtrip([pendingPostMessages, page] {
         const Vector messagesToSend = pendingPostMessages->takeMessagesThroughNextPortTransfer();
         for (auto& pendingPostMessage : messagesToSend)
-            sendPostMessageToRemote(*page, pendingPostMessage.source, pendingPostMessage.sourceOrigin, pendingPostMessage.target, pendingPostMessage.targetOrigin, pendingPostMessage.message, pendingPostMessage.userGestureToken);
+            sendPostMessageToRemote(*page, pendingPostMessage.source, pendingPostMessage.sourceOrigin, pendingPostMessage.target, pendingPostMessage.targetOrigin, pendingPostMessage.message, pendingPostMessage.userGestureToken, pendingPostMessage.senderStackTrace);
     });
 }
 
@@ -304,7 +305,7 @@ void WebRemoteFrameClient::applyWebsitePolicies(WebsitePoliciesData&& websitePol
     }
 
     if (coreFrame->isMainFrame())
-        WebsitePoliciesData::applyToSettings(websitePolicies, coreFrame->settings());
+        applyWebsitePoliciesToSettings(websitePolicies, coreFrame->settings());
 
     coreFrame->setCustomUserAgent(WTF::move(websitePolicies.customUserAgent));
     coreFrame->setCustomUserAgentAsSiteSpecificQuirks(WTF::move(websitePolicies.customUserAgentAsSiteSpecificQuirks));

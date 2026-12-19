@@ -3244,9 +3244,9 @@ struct ANGLE_Input_Global {
 var<private> ANGLE_input_global : ANGLE_Input_Global;
 
 struct ANGLE_Input_Annotated {
-  @location(@@@@@@) _uinMat_col0 : vec3<f32>,
-  @location(@@@@@@) _uinMat_col1 : vec3<f32>,
-  @location(@@@@@@) _uinMat_col2 : vec3<f32>,
+  @location(@@@@@@) ANGLE_io_0_uinMat : vec3<f32>,
+  @location(@@@@@@) ANGLE_io_1_uinMat : vec3<f32>,
+  @location(@@@@@@) ANGLE_io_2_uinMat : vec3<f32>,
 };
 
 struct ANGLE_Output_Global {
@@ -3258,9 +3258,9 @@ var<private> ANGLE_output_global : ANGLE_Output_Global;
 
 struct ANGLE_Output_Annotated {
   @builtin(position) gl_Position_ : vec4<f32>,
-  @location(@@@@@@) _uoutMatArr_col0 : vec3<f32>,
-  @location(@@@@@@) _uoutMatArr_col1 : vec3<f32>,
-  @location(@@@@@@) _uoutMatArr_col2 : vec3<f32>,
+  @location(@@@@@@) ANGLE_io_0_uoutMatArr : vec3<f32>,
+  @location(@@@@@@) ANGLE_io_1_uoutMatArr : vec3<f32>,
+  @location(@@@@@@) ANGLE_io_2_uoutMatArr : vec3<f32>,
 };
 
 @group(2) @binding(0) var<uniform> ANGLEUniforms : ANGLEUniformBlock;
@@ -3299,13 +3299,13 @@ fn _umain()
 @vertex
 fn wgslMain(ANGLE_input_annotated : ANGLE_Input_Annotated) -> ANGLE_Output_Annotated
 {
-  ANGLE_input_global._uinMat = mat3x3<f32>(ANGLE_input_annotated._uinMat_col0, ANGLE_input_annotated._uinMat_col1, ANGLE_input_annotated._uinMat_col2);
+  ANGLE_input_global._uinMat = mat3x3<f32>(ANGLE_input_annotated.ANGLE_io_0_uinMat, ANGLE_input_annotated.ANGLE_io_1_uinMat, ANGLE_input_annotated.ANGLE_io_2_uinMat);
   _umain();
   var ANGLE_output_annotated : ANGLE_Output_Annotated;
   ANGLE_output_annotated.gl_Position_ = ANGLE_output_global.gl_Position_;
-  ANGLE_output_annotated._uoutMatArr_col0 = ANGLE_output_global._uoutMatArr[0];
-  ANGLE_output_annotated._uoutMatArr_col1 = ANGLE_output_global._uoutMatArr[1];
-  ANGLE_output_annotated._uoutMatArr_col2 = ANGLE_output_global._uoutMatArr[2];
+  ANGLE_output_annotated.ANGLE_io_0_uoutMatArr = ANGLE_output_global._uoutMatArr[0];
+  ANGLE_output_annotated.ANGLE_io_1_uoutMatArr = ANGLE_output_global._uoutMatArr[1];
+  ANGLE_output_annotated.ANGLE_io_2_uoutMatArr = ANGLE_output_global._uoutMatArr[2];
   return ANGLE_output_annotated;
 })";
     compile(shaderString);
@@ -4595,6 +4595,206 @@ TEST_F(WGSLOutputTest, TexelFetchOfArrayAnd3DSamplers)
     EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
 }
 
+// Test that the integer samplers other than the multisample ones have a texture and no WGSL
+// sampler, that the integer cube maps are 2D array textures, and that the texture functions other
+// than texelFetch() and textureSize() call the functions of the prelude that select the texel
+// with the state of the sampler in its element of the uniform array of the integer samplers, with
+// the arguments of the GLSL functions in their order.
+TEST_F(WGSLOutputTest, IntegerSamplers)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform highp isampler2D i2D;
+        uniform highp usampler3D u3D;
+        uniform highp isamplerCube iCube;
+        uniform highp usampler2DArray u2DArray;
+        uniform highp isampler2D ia[2];
+        uniform highp sampler2D f2D;
+        uniform vec4 p;
+        uniform float lod;
+
+        out vec4 color;
+
+        void main()
+        {
+            ivec4 a = texture(i2D, p.xy) + texture(i2D, p.xy, lod) + textureProj(i2D, p) +
+                      textureLodOffset(i2D, p.xy, lod, ivec2(-8, 7)) + texture(iCube, p.xyz) +
+                      textureLod(iCube, p.xyz, lod) + textureGrad(iCube, p.xyz, p.xyz, p.zyx) +
+                      textureOffset(ia[1], p.xy, ivec2(1, 2), lod) + texelFetch(i2D, ivec2(p.xy), 0);
+            uvec4 b = textureOffset(u3D, p.xyz, ivec3(1, -2, 3)) +
+                      textureProjGradOffset(u3D, p, p.xyz, p.zyx, ivec3(3, 2, 1)) +
+                      textureGrad(u2DArray, p.xyz, p.xy, p.yx) + textureProjLod(u3D, p, lod);
+            color = vec4(a) + vec4(b) + texture(f2D, p.xy) +
+                    vec4(textureSize(iCube, 0), textureSize(u2DArray, 0).z, 0.0);
+        })";
+    const std::string &declarationsString =
+        R"(@group(1) @binding(@@@@@@) var ANGLE_texture_ia__0 : texture_2d<i32>;
+const ANGLE_samplerIndex_ia__0 : u32 = @@@@@@-sampler-index-ANGLE_texture_ia__0;
+@group(1) @binding(@@@@@@) var ANGLE_texture_ia__1 : texture_2d<i32>;
+const ANGLE_samplerIndex_ia__1 : u32 = @@@@@@-sampler-index-ANGLE_texture_ia__1;
+@group(1) @binding(@@@@@@) var ANGLE_sampler_f2D : sampler;
+@group(1) @binding(@@@@@@) var ANGLE_texture_f2D : texture_2d<f32>;
+@group(1) @binding(@@@@@@) var ANGLE_texture_i2D : texture_2d<i32>;
+const ANGLE_samplerIndex_i2D : u32 = @@@@@@-sampler-index-ANGLE_texture_i2D;
+@group(1) @binding(@@@@@@) var ANGLE_texture_u3D : texture_3d<u32>;
+const ANGLE_samplerIndex_u3D : u32 = @@@@@@-sampler-index-ANGLE_texture_u3D;
+@group(1) @binding(@@@@@@) var ANGLE_texture_iCube : texture_2d_array<i32>;
+const ANGLE_samplerIndex_iCube : u32 = @@@@@@-sampler-index-ANGLE_texture_iCube;
+@group(1) @binding(@@@@@@) var ANGLE_texture_u2DArray : texture_2d_array<u32>;
+const ANGLE_samplerIndex_u2DArray : u32 = @@@@@@-sampler-index-ANGLE_texture_u2DArray;
+@group(1) @binding(16) var<uniform> ANGLE_integerSamplerParams : array<vec4<u32>, 8>;
+)";
+    const std::string &mainString =
+        R"(  var _ua : vec4<i32> = (((((((((ANGLE_integerTexture_0(ANGLE_texture_i2D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_i2D], ((ANGLE_defaultUniformBlock)._up).xy)) + (ANGLE_integerTexture_1(ANGLE_texture_i2D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_i2D], ((ANGLE_defaultUniformBlock)._up).xy, (ANGLE_defaultUniformBlock)._ulod))) + (ANGLE_integerTexture_2(ANGLE_texture_i2D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_i2D], (ANGLE_defaultUniformBlock)._up))) + (ANGLE_integerTexture_3(ANGLE_texture_i2D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_i2D], ((ANGLE_defaultUniformBlock)._up).xy, (ANGLE_defaultUniformBlock)._ulod, vec2<i32>(-8i, 7i)))) + (ANGLE_integerTexture_4(ANGLE_texture_iCube, ANGLE_integerSamplerParams[ANGLE_samplerIndex_iCube], ((ANGLE_defaultUniformBlock)._up).xyz))) + (ANGLE_integerTexture_5(ANGLE_texture_iCube, ANGLE_integerSamplerParams[ANGLE_samplerIndex_iCube], ((ANGLE_defaultUniformBlock)._up).xyz, (ANGLE_defaultUniformBlock)._ulod))) + (ANGLE_integerTexture_6(ANGLE_texture_iCube, ANGLE_integerSamplerParams[ANGLE_samplerIndex_iCube], ((ANGLE_defaultUniformBlock)._up).xyz, ((ANGLE_defaultUniformBlock)._up).xyz, ((ANGLE_defaultUniformBlock)._up).zyx))) + (ANGLE_integerTexture_7(ANGLE_texture_ia__1, ANGLE_integerSamplerParams[ANGLE_samplerIndex_ia__1], ((ANGLE_defaultUniformBlock)._up).xy, vec2<i32>(1i, 2i), (ANGLE_defaultUniformBlock)._ulod))) + (textureLoad(ANGLE_texture_i2D, (vec2<i32>(((ANGLE_defaultUniformBlock)._up).xy)), 0i)));
+  var _ub : vec4<u32> = ((((ANGLE_integerTexture_8(ANGLE_texture_u3D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_u3D], ((ANGLE_defaultUniformBlock)._up).xyz, vec3<i32>(1i, -2i, 3i))) + (ANGLE_integerTexture_9(ANGLE_texture_u3D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_u3D], (ANGLE_defaultUniformBlock)._up, ((ANGLE_defaultUniformBlock)._up).xyz, ((ANGLE_defaultUniformBlock)._up).zyx, vec3<i32>(3i, 2i, 1i)))) + (ANGLE_integerTexture_10(ANGLE_texture_u2DArray, ANGLE_integerSamplerParams[ANGLE_samplerIndex_u2DArray], ((ANGLE_defaultUniformBlock)._up).xyz, ((ANGLE_defaultUniformBlock)._up).xy, ((ANGLE_defaultUniformBlock)._up).yx))) + (ANGLE_integerTexture_11(ANGLE_texture_u3D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_u3D], (ANGLE_defaultUniformBlock)._up, (ANGLE_defaultUniformBlock)._ulod)));
+  (ANGLE_output_global._ucolor) = ((((vec4<f32>(_ua)) + (vec4<f32>(_ub))) + (textureSample(ANGLE_texture_f2D, ANGLE_sampler_f2D, (((ANGLE_defaultUniformBlock)._up).xy).xy))) + (vec4<f32>(vec2<f32>(vec2<i32>(textureDimensions(ANGLE_texture_iCube, 0i))), f32((vec3<i32>(vec2<i32>(textureDimensions(ANGLE_texture_u2DArray, 0i)), i32(textureNumLayers(ANGLE_texture_u2DArray)))).z), 0.0f)));
+)";
+    const std::string &helpersString =
+        R"(fn ANGLE_integerTextureLevel(params : vec4<u32>, lambda : f32, levelCount : u32) -> u32 {
+  if ((params.x & 64u) == 0u) {
+    return 0u;
+  }
+  let clampedLambda = clamp(lambda, bitcast<f32>(params.y), bitcast<f32>(params.z));
+  return u32(clamp(ceil(clampedLambda + 0.5f) - 1.0f, 0.0f, f32(levelCount - 1u)));
+}
+fn ANGLE_integerTextureWrap(coord : f32, offset : i32, size : i32, mode : u32) -> i32 {
+  let i = i32(floor(coord)) + offset;
+  if (mode == 1u) {
+    return clamp(i, 0, size - 1);
+  }
+  if (mode == 2u) {
+    let m = ((i % (2 * size)) + 2 * size) % (2 * size) - size;
+    return size - 1 - select(-(1 + m), m, m >= 0);
+  }
+  return ((i % size) + size) % size;
+}
+fn ANGLE_integerTextureLambda2(dx : vec2<f32>, dy : vec2<f32>) -> f32 {
+  return 0.5f * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-30f));
+}
+)";
+    const std::string &cubeFaceString =
+        R"(  let m = dot(ma, r);
+  let c = vec2<f32>(dot(sc, r), dot(tc, r));
+  var result : ANGLE_CubeFaceCoords;
+  result.st = 0.5f * c / m + 0.5f;
+  result.layer = layer;
+  result.dstdx = 0.5f * (vec2<f32>(dot(sc, drdx), dot(tc, drdx)) * m - c * dot(ma, drdx)) / (m * m);
+  result.dstdy = 0.5f * (vec2<f32>(dot(sc, drdy), dot(tc, drdy)) * m - c * dot(ma, drdy)) / (m * m);
+  return result;
+}
+)";
+    // texture(), textureLodOffset() of a 2D sampler, texture() of a cube map sampler,
+    // textureProjGradOffset() of a 3D sampler and textureGrad() of a 2D array sampler.
+    const std::vector<std::string> functionStrings = {
+        R"(fn ANGLE_integerTexture_0(t : texture_2d<i32>, params : vec4<u32>, P : vec2<f32>) -> vec4<i32> {
+  let coord = P.xy;
+  let size0 = vec2<f32>(textureDimensions(t, 0));
+  let level = ANGLE_integerTextureLevel(params, ANGLE_integerTextureLambda2(dpdx(coord) * size0, dpdy(coord) * size0), textureNumLevels(t));
+  let size = vec2<i32>(textureDimensions(t, level));
+  let texel = vec2<i32>(ANGLE_integerTextureWrap(coord.x * f32(size.x), 0, size.x, (params.x >> 0u) & 3u), ANGLE_integerTextureWrap(coord.y * f32(size.y), 0, size.y, (params.x >> 2u) & 3u));
+  return textureLoad(t, texel, level);
+}
+)",
+        R"(fn ANGLE_integerTexture_3(t : texture_2d<i32>, params : vec4<u32>, P : vec2<f32>, lod : f32, offset : vec2<i32>) -> vec4<i32> {
+  let coord = P.xy;
+  let level = ANGLE_integerTextureLevel(params, lod, textureNumLevels(t));
+  let size = vec2<i32>(textureDimensions(t, level));
+  let texel = vec2<i32>(ANGLE_integerTextureWrap(coord.x * f32(size.x), offset.x, size.x, (params.x >> 0u) & 3u), ANGLE_integerTextureWrap(coord.y * f32(size.y), offset.y, size.y, (params.x >> 2u) & 3u));
+  return textureLoad(t, texel, level);
+}
+)",
+        R"(fn ANGLE_integerTexture_4(t : texture_2d_array<i32>, params : vec4<u32>, P : vec3<f32>) -> vec4<i32> {
+  let face = ANGLE_cubeFaceCoords(P, dpdx(P), dpdy(P));
+  let coord = face.st;
+  let size0 = vec2<f32>(textureDimensions(t, 0));
+  let level = ANGLE_integerTextureLevel(params, ANGLE_integerTextureLambda2(face.dstdx * size0, face.dstdy * size0), textureNumLevels(t));
+  let size = vec2<i32>(textureDimensions(t, level));
+  let texel = clamp(vec2<i32>(floor(coord * vec2<f32>(size))), vec2<i32>(0), size - 1);
+  return textureLoad(t, texel, face.layer, level);
+}
+)",
+        R"(fn ANGLE_integerTexture_9(t : texture_3d<u32>, params : vec4<u32>, P : vec4<f32>, dPdx : vec3<f32>, dPdy : vec3<f32>, offset : vec3<i32>) -> vec4<u32> {
+  let coord = P.xyz / P.w;
+  let size0 = vec3<f32>(textureDimensions(t, 0));
+  let level = ANGLE_integerTextureLevel(params, ANGLE_integerTextureLambda3(dPdx.xyz * size0, dPdy.xyz * size0), textureNumLevels(t));
+  let size = vec3<i32>(textureDimensions(t, level));
+  let texel = vec3<i32>(ANGLE_integerTextureWrap(coord.x * f32(size.x), offset.x, size.x, (params.x >> 0u) & 3u), ANGLE_integerTextureWrap(coord.y * f32(size.y), offset.y, size.y, (params.x >> 2u) & 3u), ANGLE_integerTextureWrap(coord.z * f32(size.z), offset.z, size.z, (params.x >> 4u) & 3u));
+  return textureLoad(t, texel, level);
+}
+)",
+        R"(fn ANGLE_integerTexture_10(t : texture_2d_array<u32>, params : vec4<u32>, P : vec3<f32>, dPdx : vec2<f32>, dPdy : vec2<f32>) -> vec4<u32> {
+  let coord = P.xy;
+  let size0 = vec2<f32>(textureDimensions(t, 0));
+  let level = ANGLE_integerTextureLevel(params, ANGLE_integerTextureLambda2(dPdx.xy * size0, dPdy.xy * size0), textureNumLevels(t));
+  let size = vec2<i32>(textureDimensions(t, level));
+  let texel = vec2<i32>(ANGLE_integerTextureWrap(coord.x * f32(size.x), 0, size.x, (params.x >> 0u) & 3u), ANGLE_integerTextureWrap(coord.y * f32(size.y), 0, size.y, (params.x >> 2u) & 3u));
+  let layer = u32(clamp(floor(P.z + 0.5f), 0.0f, f32(textureNumLayers(t) - 1u)));
+  return textureLoad(t, texel, layer, level);
+}
+)"};
+    compile(shaderString);
+    EXPECT_TRUE(foundInCode(declarationsString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(helpersString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(cubeFaceString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    for (const std::string &functionString : functionStrings)
+    {
+        EXPECT_TRUE(foundInCode(functionString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    }
+    EXPECT_FALSE(foundInCode("ANGLE_sampler_i2D")) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the texture functions of the integer samplers with an implicit level of detail in a
+// vertex shader select the level base, without derivatives.
+TEST_F(WGSLVertexOutputTest, IntegerSamplers)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        uniform highp isampler2D i2D;
+        uniform highp usamplerCube uCube;
+        in vec4 p;
+        flat out ivec4 a;
+        flat out uvec4 b;
+
+        void main()
+        {
+            a = texture(i2D, p.xy) + textureOffset(i2D, p.xy, ivec2(3, -3));
+            b = texture(uCube, p.xyz);
+            gl_Position = p;
+        })";
+    const std::vector<std::string> functionStrings = {
+        R"(fn ANGLE_integerTexture_0(t : texture_2d<i32>, params : vec4<u32>, P : vec2<f32>) -> vec4<i32> {
+  let coord = P.xy;
+  let level = 0u;
+  let size = vec2<i32>(textureDimensions(t, level));
+  let texel = vec2<i32>(ANGLE_integerTextureWrap(coord.x * f32(size.x), 0, size.x, (params.x >> 0u) & 3u), ANGLE_integerTextureWrap(coord.y * f32(size.y), 0, size.y, (params.x >> 2u) & 3u));
+  return textureLoad(t, texel, level);
+}
+)",
+        R"(fn ANGLE_integerTexture_2(t : texture_2d_array<u32>, params : vec4<u32>, P : vec3<f32>) -> vec4<u32> {
+  let face = ANGLE_cubeFaceCoords(P, vec3<f32>(0.0f), vec3<f32>(0.0f));
+  let coord = face.st;
+  let level = 0u;
+  let size = vec2<i32>(textureDimensions(t, level));
+  let texel = clamp(vec2<i32>(floor(coord * vec2<f32>(size))), vec2<i32>(0), size - 1);
+  return textureLoad(t, texel, face.layer, level);
+}
+)",
+        R"(  (ANGLE_output_global._ua) = ((ANGLE_integerTexture_0(ANGLE_texture_i2D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_i2D], (ANGLE_input_global._up).xy)) + (ANGLE_integerTexture_1(ANGLE_texture_i2D, ANGLE_integerSamplerParams[ANGLE_samplerIndex_i2D], (ANGLE_input_global._up).xy, vec2<i32>(3i, -3i))));
+  (ANGLE_output_global._ub) = (ANGLE_integerTexture_2(ANGLE_texture_uCube, ANGLE_integerSamplerParams[ANGLE_samplerIndex_uCube], (ANGLE_input_global._up).xyz));
+)"};
+    compile(shaderString);
+    for (const std::string &functionString : functionStrings)
+    {
+        EXPECT_TRUE(foundInCode(functionString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    }
+    EXPECT_FALSE(foundInCode("dpdx")) << outputCode(SH_WGSL_OUTPUT);
+}
+
 // Test that the user uniform blocks, of named and unnamed instances and arrays of instances, are
 // variables of the uniform address space in the bind group of the uniform blocks, with the binding
 // marker of the name of the block, and the elements of the arrays variables of their own.
@@ -4673,15 +4873,52 @@ struct _bBlock
 };
 )";
     const std::string &mainString =
-        R"(  var sbc7 : i32 = ((ANGLE_defaultUniformBlock)._ui);
-  (ANGLE_output_global._ucolor) = (vec4<f32>(((_uf(transpose(ANGLE_Convert_Mat3x2((_ublock)._ua)))) + (vec3<f32>((ANGLE_Convert_Mat3x2((_ublock)._ua)[0i])[clamp((sbc7), 0, 1)], (ANGLE_Convert_Mat3x2((_ublock)._ua)[1i])[clamp((sbc7), 0, 1)], (ANGLE_Convert_Mat3x2((_ublock)._ua)[2i])[clamp((sbc7), 0, 1)]))) + (((_ublock)._ub)[0i]), (ANGLE_Convert_Mat3x2((_ublock)._ua)[2i])[1i]));
-  var sbc8 : i32 = ((ANGLE_defaultUniformBlock)._ui);
-  var sbc9 : i32 = ((ANGLE_defaultUniformBlock)._ui);
-  var sbca : i32 = ((ANGLE_defaultUniformBlock)._ui);
-  var sbcb : i32 = ((ANGLE_defaultUniformBlock)._ui);
-  (ANGLE_output_global._ucolor) += (((vec4<f32>(vec2<f32>(((((_ublock)._us)._um)[0i])[clamp((sbc8), 0, 2)], ((((_ublock)._us)._um)[1i])[clamp((sbc8), 0, 2)]), ((((_ublock)._us)._um)[clamp((sbc9), 0, 1)])[2i], 1.0f)) + (vec4<f32>(((((_ublock)._uc)[clamp((sbca), 0, 1)])[0i])[1i], ((((_ublock)._uc)[clamp((sbca), 0, 1)])[1i])[1i], ((((_ublock)._uc)[clamp((sbca), 0, 1)])[2i])[1i], ((((_ublock)._uc)[clamp((sbca), 0, 1)])[3i])[1i]))) + (vec4<f32>(((((_ublock)._uc)[1i])[0i])[clamp((sbcb), 0, 3)], ((((_ublock)._uc)[1i])[1i])[clamp((sbcb), 0, 3)], ((((_ublock)._uc)[1i])[2i])[clamp((sbcb), 0, 3)], ((((_ublock)._uc)[1i])[3i])[clamp((sbcb), 0, 3)])));
+        R"(  (ANGLE_output_global._ucolor) = (vec4<f32>(((_uf(transpose(ANGLE_Convert_Mat3x2((_ublock)._ua)))) + (vec3<f32>((ANGLE_Convert_Mat3x2((_ublock)._ua)[0i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)], (ANGLE_Convert_Mat3x2((_ublock)._ua)[1i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)], (ANGLE_Convert_Mat3x2((_ublock)._ua)[2i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)]))) + (((_ublock)._ub)[0i]), (ANGLE_Convert_Mat3x2((_ublock)._ua)[2i])[1i]));
+  (ANGLE_output_global._ucolor) += (((vec4<f32>(vec2<f32>(((((_ublock)._us)._um)[0i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 2)], ((((_ublock)._us)._um)[1i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 2)]), ((((_ublock)._us)._um)[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)])[2i], 1.0f)) + (vec4<f32>(((((_ublock)._uc)[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)])[0i])[1i], ((((_ublock)._uc)[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)])[1i])[1i], ((((_ublock)._uc)[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)])[2i])[1i], ((((_ublock)._uc)[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 1)])[3i])[1i]))) + (vec4<f32>(((((_ublock)._uc)[1i])[0i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 3)], ((((_ublock)._uc)[1i])[1i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 3)], ((((_ublock)._uc)[1i])[2i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 3)], ((((_ublock)._uc)[1i])[3i])[clamp(((ANGLE_defaultUniformBlock)._ui), 0, 3)])));
 )";
     compile(shaderString);
     EXPECT_TRUE(foundInCode(structsString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+    EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
+}
+
+// Test that the subscripts with side effects of the expressions that read row-major matrices are
+// evaluated where the expressions are evaluated, here in the condition of a loop and in the right
+// operand of &&, and that the subscripts that read row-major matrices are transformed too.
+TEST_F(WGSLOutputTest, UniformBlockWithRowMajorMatricesInSubscripts)
+{
+    const std::string &shaderString =
+        R"(#version 300 es
+        precision highp float;
+
+        layout(std140, row_major) uniform Block
+        {
+            mat4 m[2];
+            mat4 n[2];
+        } block;
+
+        out vec4 color;
+
+        void main()
+        {
+            color = vec4(0.0);
+            for (int x = 0; x == 0 && block.m[x = 1][1][1] == 5.0;)
+            {
+                color = block.m[int(block.n[1][1][3])][2];
+            }
+        })";
+    const std::string &mainString =
+        R"(  for ((_ux) = (0i); ((_ux) == (0i)) && ((sbc3()) == (5.0f)); )
+  {
+    (ANGLE_output_global._ucolor) = (vec4<f32>(((((_ublock)._um)[clamp((i32(((((_ublock)._un)[1i])[3i])[1i])), 0, 1)])[0i])[2i], ((((_ublock)._um)[clamp((i32(((((_ublock)._un)[1i])[3i])[1i])), 0, 1)])[1i])[2i], ((((_ublock)._um)[clamp((i32(((((_ublock)._un)[1i])[3i])[1i])), 0, 1)])[2i])[2i], ((((_ublock)._um)[clamp((i32(((((_ublock)._un)[1i])[3i])[1i])), 0, 1)])[3i])[2i]));
+  }
+}
+
+fn sbc3() -> f32
+{
+  (sbc0) = (ANGLE_assignPriv_0(&_ux, 1i));
+  return ((((_ublock)._um)[clamp((sbc0), 0, 1)])[1i])[1i];
+}
+)";
+    compile(shaderString);
     EXPECT_TRUE(foundInCode(mainString.c_str())) << outputCode(SH_WGSL_OUTPUT);
 }

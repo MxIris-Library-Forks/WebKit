@@ -32,7 +32,6 @@
 #include "Document.h"
 #include "GraphicsContext.h"
 #include "HTMLCanvasElement.h"
-#include "HTMLNames.h"
 #include "ImageQualityController.h"
 #include "LocalFrame.h"
 #include "LocalFrameView.h"
@@ -42,7 +41,6 @@
 #include "RenderAncestorIterator.h"
 #include "RenderBoxInlines.h"
 #include "RenderBoxModelObjectInlines.h"
-#include "RenderChildIterator.h"
 #include "RenderDescendantIterator.h"
 #include "RenderElementStyleInlines.h"
 #include "RenderLayer.h"
@@ -54,8 +52,6 @@
 #include <wtf/TZoneMallocInlines.h>
 
 namespace WebCore {
-
-using namespace HTMLNames;
 
 WTF_MAKE_TZONE_ALLOCATED_IMPL(RenderHTMLCanvas);
 
@@ -173,8 +169,7 @@ DisplayList::RecorderImpl* RenderHTMLCanvas::canvasDrawableRecorder(RenderBox& r
         return nullptr;
 
     // FIXME: Clearing the recorder should happen only when a repaint or a layout happens.
-    auto initialState = context.state().clone(GraphicsContextState::Purpose::Initial);
-    Ref snapshotRecorder = DisplayList::RecorderImpl::create(initialState, { { }, snapshotSize }, AffineTransform { }, context.colorSpace());
+    Ref snapshotRecorder = DisplayList::RecorderImpl::create(GraphicsContextState::initialIndeterminate(), { { }, snapshotSize }, AffineTransform { }, context.colorSpace());
 
     m_canvasDrawableRecorderMap.set(renderBox, WTF::move(snapshotRecorder));
     return m_canvasDrawableRecorderMap.get(renderBox);

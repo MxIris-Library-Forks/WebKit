@@ -54,7 +54,6 @@
 #include "RemoteFaceDetectorProxy.h"
 #include "RemoteGPUProxy.h"
 #include "RemoteImageBufferProxy.h"
-#include "RemotePlaceholderRenderingContextSource.h"
 #include "RemoteRenderingBackendProxy.h"
 #include "RemoteTextDetectorProxy.h"
 #include "SharedBufferReference.h"
@@ -66,7 +65,7 @@
 #include "WebExtensionControllerProxy.h"
 #include "WebFrame.h"
 #include "WebFullScreenManager.h"
-#include "WebHitTestResultData.h"
+#include "WebHitTestResultDataWebProcess.h"
 #include "WebImage.h"
 #include "WebLocalFrameLoaderClient.h"
 #include "WebOpenPanelResultListener.h"
@@ -1053,7 +1052,7 @@ void WebChromeClient::mouseDidMoveOverElement(const HitTestResult& hitTestResult
         return;
 
     // Notify the UIProcess.
-    WebHitTestResultData webHitTestResultData(hitTestResult, toolTip);
+    auto webHitTestResultData = makeWebHitTestResultData(hitTestResult, toolTip);
     webHitTestResultData.elementBoundingBox = webHitTestResultData.elementBoundingBox.toRectWithExtentsClippedToNumericLimits();
     page->send(Messages::WebPageProxy::MouseDidMoveOverElement(webHitTestResultData, wkModifiers));
 }
@@ -1285,19 +1284,6 @@ RefPtr<WebCore::ImageBuffer> WebChromeClient::createImageBufferFromTransferHandl
         return nullptr;
     return protect(page->ensureRemoteRenderingBackendProxy())->takeTransferredBuffer(handle);
 }
-
-#if ENABLE(OFFSCREEN_CANVAS)
-RefPtr<WebCore::PlaceholderRenderingContextSource> WebChromeClient::createPlaceholderRenderingContextSource(const WebCore::RemotePlaceholderRenderingContextIdentifier& identifier)
-{
-    return RemotePlaceholderRenderingContextSource::create(identifier);
-}
-
-void WebChromeClient::offscreenCanvasPlaceholderLayerChanged(WebCore::PlaceholderRenderingContextIdentifier identifier, std::optional<WebCore::PlatformLayerIdentifier> layerID)
-{
-    if (RefPtr page = m_page.get())
-        page->send(Messages::WebPageProxy::SetOffscreenCanvasPlaceholderLayer(identifier, layerID));
-}
-#endif
 
 #if HAVE(IOSURFACE)
 RefPtr<NativePromise<Ref<WebCore::NativeImage>, void>> WebChromeClient::createDisplayOnlyImage(WebCore::FrameIdentifier rootFrameIdentifier, const WebCore::FloatSize& size, float scale, const WebCore::ColorSpace& colorSpace, NOESCAPE const Function<void(WebCore::GraphicsContext&)>& paint)
@@ -2222,7 +2208,7 @@ RefPtr<API::Object> userDataFromJSONData(JSON::Value& value)
         auto result = API::Dictionary::create();
         RefPtr jsonObject = value.asObject();
         for (auto [key, value] : *jsonObject)
-            result->add(key, userDataFromJSONData(protect(value)));
+            result->add(key.get(), userDataFromJSONData(protect(value)));
         return result;
     }
     case JSON::Value::Type::Array: {

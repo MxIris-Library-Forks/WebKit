@@ -31,35 +31,16 @@
 #include "BorderPainter.h"
 #include "BorderShapePainter.h"
 #include "ContainerNodeInlines.h"
-#include "CSSFilter.h"
-#include "CSSFontSelector.h"
 #include "Document.h"
 #include "EditingInlines.h"
 #include "EventHandler.h"
 #include "FlexFormattingUtils.h"
 #include "FloatQuad.h"
-#include "FloatRoundedRect.h"
-#include "FontBaseline.h"
-#include "GraphicsContext.h"
 #include "HTMLBodyElement.h"
-#include "HTMLButtonElement.h"
-#include "HTMLFieldSetElement.h"
-#include "HTMLFrameOwnerElement.h"
 #include "HTMLHtmlElement.h"
-#include "HTMLImageElement.h"
-#include "HTMLInputElement.h"
-#include "HTMLLegendElement.h"
-#include "HTMLNames.h"
-#include "HTMLSelectElement.h"
-#include "HTMLTableElement.h"
-#include "HTMLTextAreaElement.h"
 #include "HitTestResult.h"
 #include "InlineIteratorBoxInlines.h"
-#include "InlineIteratorInlineBox.h"
-#include "InlineIteratorLineBox.h"
-#include "InlineRunAndOffset.h"
 #include "LayoutIntegrationLineLayout.h"
-#include "LegacyRenderSVGResourceClipper.h"
 #include "LocalFrame.h"
 #include "LocalFrameViewInlines.h"
 #include "NodeName.h"
@@ -88,14 +69,12 @@
 #include "RenderLayoutState.h"
 #include "RenderListItem.h"
 #include "RenderMathMLBlock.h"
-#include "RenderMultiColumnFlow.h"
+#include "RenderMenuList.h"
 #include "RenderObjectInlines.h"
-#include "RenderSVGResourceClipper.h"
 #include "RenderTableCellInlines.h"
 #include "RenderTableCell.h"
 #include "RenderTheme.h"
 #include "RenderView.h"
-#include "ResizeObserverSize.h"
 #include "SVGClipPathElement.h"
 #include "SVGElementTypeHelpers.h"
 #include "ScrollAnimator.h"
@@ -124,7 +103,6 @@
 
 #if ENABLE(SPATIAL_PORTAL)
 #include "ElementAncestorIteratorInlines.h"
-#include "HTMLModelElement.h"
 #include "SpatialPortalController.h"
 #include "StylePortalTransform.h"
 #include "TypedElementDescendantIteratorInlines.h"
@@ -147,8 +125,6 @@ struct SameSizeAsRenderBox : public RenderBoxModelObject {
 };
 
 static_assert(sizeof(RenderBox) == sizeof(SameSizeAsRenderBox), "RenderBox should stay small");
-
-using namespace HTMLNames;
 
 struct RenderBoxOverridingSizes {
     WTF_MAKE_TZONE_ALLOCATED_INLINE(RenderBoxOverridingSizes);
@@ -2870,12 +2846,8 @@ std::optional<LayoutUnit> RenderBox::logicalHeightForSizeContainment() const
     LayoutUnit intrinsicHeight;
     if (auto height = explicitIntrinsicInnerLogicalHeight())
         intrinsicHeight = height.value();
-    else if (isRenderMenuList()) {
-        // RenderMenuList has its own theme, if there isn't explicitIntrinsicInnerLogicalHeight,
-        // as a size containment, it should be treated as if there is no content, and the height
-        // should the original logical height for theme.
-        return { };
-    }
+    else if (CheckedPtr menuList = dynamicDowncast<RenderMenuList>(*this))
+        intrinsicHeight = menuList->lineLogicalHeightWithInternalPadding();
 
     // We need the exact width of border and padding here, yet we can't use borderAndPadding* interfaces.
     // Because these interfaces evetually call borderAfter/Before, and RenderBlock::borderBefore
@@ -3585,7 +3557,7 @@ template<typename SizeType> std::optional<LayoutUnit> RenderBox::computePercenta
     // at the child's computed height.
     auto shouldSubtractBorderAndPadding = [&] {
         if (isRenderTable())
-            return is<HTMLTableElement>(element()) || style().boxSizing() == BoxSizing::BorderBox;
+            return style().boxSizing() == BoxSizing::BorderBox;
         return is<RenderTableCell>(*containingBlock) && !skippedAutoHeightContainingBlock && containingBlock->overridingBorderBoxLogicalHeight() && style().boxSizing() == BoxSizing::ContentBox;
     };
     if (shouldSubtractBorderAndPadding()) {

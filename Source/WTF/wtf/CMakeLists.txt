@@ -392,6 +392,7 @@ set(WTF_PUBLIC_HEADERS
     TypeSwitch.h
     TypeTraits.h
     URL.h
+    URLEscapeSequences.h
     URLHelpers.h
     URLHash.h
     URLParser.h
@@ -631,6 +632,7 @@ set(WTF_SOURCES
     TimeZone.cpp
     TimingScope.cpp
     URL.cpp
+    URLEscapeSequences.cpp
     URLHelpers.cpp
     URLParser.cpp
     UUID.cpp
@@ -825,6 +827,10 @@ if (ATOMICS_REQUIRE_LIBATOMIC)
     list(APPEND WTF_LIBRARIES atomic)
 endif ()
 
+if (USE_OPENSSL)
+    list(APPEND WTF_LIBRARIES OpenSSL::Crypto)
+endif ()
+
 if (COMPILER_IS_GCC_OR_CLANG)
     if (HAVE_STD_EXPERIMENTAL_FILESYSTEM)
         list(APPEND WTF_LIBRARIES stdc++fs)
@@ -884,6 +890,7 @@ if (SWIFT_REQUIRED)
     target_sources(WTF PRIVATE
         ${WTF_DIR}/wtf/Isolated.swift
         ${WTF_DIR}/wtf/WTFCompletionHandler+Extras.swift
+        ${WTF_DIR}/wtf/WTFVector+Extras.swift
         ${WTF_DIR}/wtf/wtf.swift
         ${WTF_DIR}/wtf/text/WTFString+Extras.swift
     )

@@ -2476,7 +2476,7 @@ void RenderLayerCompositor::layerStyleChanged(Style::Difference diff, RenderLaye
         if (layer.isComposited()) {
             bool hitTestingStateChanged = oldStyle && (oldStyle->usedPointerEvents() != newStyle->usedPointerEvents());
             if (is<RenderWidget>(layer.renderer()) || hitTestingStateChanged) {
-                // For RenderWidgets this is necessary to get iframe layers hooked up in response to scheduleInvalidateStyleAndLayerComposition().
+                // For RenderWidgets this is necessary to get iframe layers hooked up in response to contentFrameCompositingChanged().
                 layer.setNeedsCompositingConfigurationUpdate();
             }
             // If we're changing to/from 0 opacity, then we need to reconfigure the layer since we try to
@@ -5212,7 +5212,7 @@ GraphicsLayer* RenderLayerCompositor::updateLayerForTopOverhangImage(bool wantsL
     if (!m_layerForTopOverhangImage) {
         m_layerForTopOverhangImage = GraphicsLayer::create(graphicsLayerFactory(), *this);
         protect(m_layerForTopOverhangImage)->setName(MAKE_STATIC_STRING_IMPL("top overhang (image)"));
-        RefPtr { m_scrolledContentsLayer }->addChildBelow(*m_layerForTopOverhangImage, m_rootContentsLayer.get());
+        RefPtr { m_scrolledContentsLayer }->addChildBelow(*m_layerForTopOverhangImage, protect(m_rootContentsLayer).get());
     }
 
     return m_layerForTopOverhangImage.get();
@@ -5255,7 +5255,7 @@ GraphicsLayer* RenderLayerCompositor::updateLayerForBottomOverhangArea(bool want
         layerForBottomOverhangArea = GraphicsLayer::create(graphicsLayerFactory(), *this);
         m_layerForBottomOverhangArea = layerForBottomOverhangArea;
         layerForBottomOverhangArea->setName(MAKE_STATIC_STRING_IMPL("bottom overhang"));
-        RefPtr { m_scrolledContentsLayer }->addChildBelow(*layerForBottomOverhangArea, m_rootContentsLayer.get());
+        RefPtr { m_scrolledContentsLayer }->addChildBelow(*layerForBottomOverhangArea, protect(m_rootContentsLayer).get());
     }
 
     Ref frameView = m_renderView->frameView();
@@ -5286,7 +5286,7 @@ GraphicsLayer* RenderLayerCompositor::updateLayerForHeader(bool wantsLayer)
         layerForHeader = GraphicsLayer::create(graphicsLayerFactory(), *this);
         m_layerForHeader = layerForHeader;
         layerForHeader->setName(MAKE_STATIC_STRING_IMPL("header"));
-        RefPtr { m_scrolledContentsLayer }->addChildAbove(*layerForHeader, m_rootContentsLayer.get());
+        RefPtr { m_scrolledContentsLayer }->addChildAbove(*layerForHeader, protect(m_rootContentsLayer).get());
     }
 
     Ref frameView = m_renderView->frameView();
@@ -5327,7 +5327,7 @@ GraphicsLayer* RenderLayerCompositor::updateLayerForFooter(bool wantsLayer)
         layerForFooter = GraphicsLayer::create(graphicsLayerFactory(), *this);
         m_layerForFooter = layerForFooter;
         layerForFooter->setName(MAKE_STATIC_STRING_IMPL("footer"));
-        RefPtr { m_scrolledContentsLayer }->addChildAbove(*layerForFooter, m_rootContentsLayer.get());
+        RefPtr { m_scrolledContentsLayer }->addChildAbove(*layerForFooter, protect(m_rootContentsLayer).get());
     }
 
     float totalContentHeight = m_rootContentsLayer->size().height() + frameView->headerHeight() + frameView->footerHeight();
@@ -5545,7 +5545,7 @@ void RenderLayerCompositor::updateOverflowControlsLayers()
             contentShadowLayer->setAnchorPoint(FloatPoint3D());
             contentShadowLayer->setCustomAppearance(GraphicsLayer::CustomAppearance::ScrollingShadow);
 
-            RefPtr { m_scrolledContentsLayer }->addChildBelow(contentShadowLayer.copyRef(), m_rootContentsLayer.get());
+            RefPtr { m_scrolledContentsLayer }->addChildBelow(contentShadowLayer.copyRef(), protect(m_rootContentsLayer).get());
         }
     } else
         GraphicsLayer::unparentAndClear(m_contentShadowLayer);
@@ -5766,7 +5766,7 @@ void RenderLayerCompositor::attachRootLayer(RootLayerAttachment attachment)
             // The layer will get hooked up via RenderLayerBacking::updateConfiguration()
             // for the frame's renderer in the parent document.
             if (RefPtr ownerElement = m_renderView->document().ownerElement()) {
-                ownerElement->scheduleInvalidateStyleAndLayerComposition();
+                ownerElement->contentFrameCompositingChanged();
                 if (CheckedPtr renderer = ownerElement->renderer())
                     renderer->repaint();
             }
@@ -5801,7 +5801,7 @@ void RenderLayerCompositor::detachRootLayer()
             RefPtr { m_rootContentsLayer }->removeFromParent();
 
         if (RefPtr ownerElement = m_renderView->document().ownerElement())
-            ownerElement->scheduleInvalidateStyleAndLayerComposition();
+            ownerElement->contentFrameCompositingChanged();
 
         if (auto frameRootScrollingNodeID = m_renderView->frameView().scrollingNodeID()) {
             if (RefPtr scrollingCoordinator = this->scrollingCoordinator()) {
@@ -5860,7 +5860,7 @@ void RenderLayerCompositor::notifyIFramesOfCompositingChange()
     // Compositing affects the answer to RenderIFrame::requiresAcceleratedCompositing(), so
     // we need to schedule a style recalc in our parent document.
     if (RefPtr ownerElement = m_renderView->document().ownerElement())
-        ownerElement->scheduleInvalidateStyleAndLayerComposition();
+        ownerElement->contentFrameCompositingChanged();
 }
 
 bool RenderLayerCompositor::layerHas3DContent(const RenderLayer& layer) const

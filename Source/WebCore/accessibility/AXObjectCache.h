@@ -35,6 +35,7 @@
 #include <WebCore/StyleChange.h>
 #include <WebCore/Timer.h>
 #include <WebCore/VisibleUnits.h>
+#include <wtf/Borrow.h>
 #include <wtf/CheckedRef.h>
 #include <wtf/Deque.h>
 #include <wtf/HashMap.h>
@@ -129,7 +130,7 @@ struct AXTreeData {
 
     void dumpToStderr() const
     {
-        for (const String& warning : warnings)
+        for (const String& warning : borrow(warnings))
             SAFE_FPRINTF(stderr, "WARNING: %s\n", warning);
         SAFE_FPRINTF(stderr, "==AX Trees (PID %d)==\n%s\n%s\n", getpid(), liveTree, isolatedTree);
     }
@@ -157,7 +158,7 @@ struct PossibleFormValidationErrorData {
 
     String debugDescription() const
     {
-        return makeString("PossibleFormValidationErrorData { unannouncedText: ["_s, makeStringByJoining(unannouncedText, ", "_s),
+        return makeString("PossibleFormValidationErrorData { unannouncedText: ["_s, makeStringByJoining(borrow(unannouncedText).get(), ", "_s),
             "], errorFieldCount: "_s, errorFieldCount, ", targetIsSubmitter: "_s, targetIsSubmitter, " }"_s);
     }
 };
@@ -1238,6 +1239,10 @@ private:
     bool m_performingDeferredCacheUpdate { false };
     // True while remove(AXID) is tearing down an object.
     bool m_isRemovingNode { false };
+    // True while getOrCreate(RenderObject&) is creating and initializing an object for a renderer.
+    // That renderer has to stay alive for the rest of the call, so getOrCreateSlow() skips resolving
+    // style while this is set.
+    bool m_isCreatingObjectForRenderer { false };
     double m_loadingProgress { 0 };
 
     // Tracks focus landing inside an aria-hidden region. After one rendering update

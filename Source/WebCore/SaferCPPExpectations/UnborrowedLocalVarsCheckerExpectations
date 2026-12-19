@@ -1,27 +1,11 @@
+Modules/identity/protocols/openid/ValidatedOpenID4VPRequest.h
+Modules/model-element/SpatialPortalController.cpp
 Modules/webaudio/AudioNode.cpp
-accessibility/AXCoreObject.cpp
-accessibility/AXCoreObject.h
-accessibility/AXCrossProcessSearch.cpp
-accessibility/AXFormActivityMonitor.cpp
-[ macOS ] accessibility/AXGeometryManager.cpp
-accessibility/AXLiveRegionManager.cpp
-[ macOS ] accessibility/AXLogger.cpp
-accessibility/AXObjectCache.cpp
-accessibility/AXObjectCache.h
-accessibility/AXSearchManager.cpp
-[ macOS ] accessibility/AXTreeStore.cpp
-accessibility/AccessibilityNodeObject.cpp
-accessibility/AccessibilityObject.cpp
-accessibility/AccessibilityTableColumn.cpp
-accessibility/AccessibilityTableHeaderContainer.cpp
-[ macOS ] accessibility/cocoa/AXCoreObjectCocoa.mm
-[ iOS ] accessibility/ios/WebAccessibilityObjectWrapperIOS.mm
-[ macOS ] accessibility/isolatedtree/AXIsolatedObject.cpp
-[ macOS ] accessibility/isolatedtree/AXIsolatedTree.cpp
-[ macOS ] accessibility/isolatedtree/AXIsolatedTree.h
-[ macOS ] accessibility/mac/AXObjectCacheMac.mm
-[ macOS ] accessibility/mac/AccessibilityObjectMac.mm
-[ macOS ] accessibility/mac/WebAccessibilityObjectWrapperMac.mm
+Modules/webxr/WebXRBoundedReferenceSpace.cpp
+Modules/webxr/WebXRInputSourceArray.cpp
+Modules/webxr/WebXRSession.cpp
+Modules/webxr/WebXRSystem.cpp
+Modules/webxr/WebXRWebGLSwapchain.cpp
 animation/AnimationTimelinesController.cpp
 animation/BlendingKeyframes.cpp
 animation/DocumentTimeline.cpp
@@ -376,7 +360,7 @@ platform/text/TextFlags.cpp
 platform/video-codecs/cocoa/GPUVideoEncoderVTBH264.mm
 rendering/AutoTableLayout.cpp
 rendering/CSSFilterRenderer.cpp
-[ iOS ] rendering/EventRegion.cpp
+rendering/EventRegion.cpp
 rendering/GridBaselineAlignment.cpp
 rendering/GridTrackSizingAlgorithm.cpp
 rendering/LayerAncestorClippingStack.cpp
@@ -476,6 +460,9 @@ svg/graphics/filters/SVGFilterRenderer.cpp
 svg/properties/SVGAnimatedPropertyAnimator.h
 svg/properties/SVGAnimationAdditiveListFunctionImpl.h
 svg/properties/SVGPropertyList.h
+testing/WebFakeXRDevice.cpp
+testing/WebFakeXRInputController.cpp
+testing/WebXRTest.cpp
 workers/WorkerAnimationController.cpp
 workers/WorkerGlobalScope.cpp
 workers/WorkerMessagingProxy.cpp

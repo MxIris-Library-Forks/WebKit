@@ -13,7 +13,6 @@ list(APPEND WebCore_SOURCES
     platform/graphics/freetype/RefPtrFontconfig.cpp
     platform/graphics/freetype/SimpleFontDataFreeType.cpp
 
-    platform/graphics/harfbuzz/FontDescriptionHarfBuzz.cpp
     platform/graphics/harfbuzz/TextShaperHarfBuzz.cpp
 )
 
@@ -24,12 +23,6 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     platform/graphics/harfbuzz/HbUniquePtr.h
 )
-
-if (USE_CAIRO)
-    list(APPEND WebCore_SOURCES
-        platform/graphics/cairo/FontCairoHarfbuzzNG.cpp
-    )
-endif ()
 
 list(APPEND WebCore_LIBRARIES
     Fontconfig::Fontconfig

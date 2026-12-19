@@ -2803,11 +2803,10 @@ webkit.org/b/327495 http/tests/websocket/tests/hybi/inspector/set-extra-http-hea
 webkit.org/b/327495 webkit.org/b/332480 http/tests/websocket/tests/hybi/inspector/resolveWebSocket.html [ Failure ]
 webkit.org/b/308894 inspector/network/interceptContinue.html [ Failure ]
 webkit.org/b/308894 inspector/network/intercept-aborted-request.html [ Timeout ]
-webkit.org/b/334577 http/tests/inspector/network/clear-non-buffered-resource-data-on-navigate.html [ Failure ]
+webkit.org/b/336804 http/tests/inspector/network/clear-resource-data-on-navigate-disabled-cross-origin-iframe.html [ Failure ]
 webkit.org/b/312828 http/tests/inspector/network/resource-mime-type.html [ Failure Timeout ]
 webkit.org/b/330867 http/tests/inspector/network/set-extra-http-headers.html [ Failure ]
 webkit.org/b/320122 inspector/network/clear-resource-data-on-navigate.html [ Timeout ]
-webkit.org/b/330883 http/tests/inspector/worker/blob-script-with-cross-domain-imported-scripts.html [ Failure Timeout ]
 webkit.org/b/335528 inspector/css/setEmulatedMediaForPrintStyles.html [ Failure ]
 
 webkit.org/b/335732 [ Debug ] webaudio/audioworklet-addmodule-document-stop-crash.html [ Pass Crash ]
@@ -2821,3 +2820,5 @@ webkit.org/b/336282 [ Debug ] webaudio/audioparam-collected-while-rendering-cras
 [ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hev1.1.6.L186.B0,opus [ Pass Failure ]
 [ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hvc1.1.6.L186.B0,mp4a.40.2 [ Pass Failure ]
 [ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hvc1.1.6.L186.B0,opus [ Pass Failure ]
+
+webkit.org/b/336822 [ x86_64 ] fast/webgpu/regression/repro_176812014.html [ Pass Timeout ]

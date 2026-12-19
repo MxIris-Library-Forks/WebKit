@@ -85,6 +85,7 @@
 #import "WebCoreFrameView.h"
 #import <AppKit/NSAccessibilityConstants.h>
 #import <pal/spi/cocoa/NSAccessibilitySPI.h>
+#import <wtf/Borrow.h>
 #import <wtf/HexNumber.h>
 #import <wtf/ObjCRuntimeExtras.h>
 #import <wtf/RuntimeApplicationChecks.h>
@@ -384,7 +385,7 @@ static RetainPtr<id> remoteElementFromToken(const AccessibilityRemoteToken& toke
 {
     if (token.bytes.isEmpty())
         return nil;
-    RetainPtr<NSData> tokenData = adoptNS([[NSData alloc] initWithBytes:token.bytes.span().data() length:token.bytes.size()]);
+    RetainPtr<NSData> tokenData = adoptNS([[NSData alloc] initWithBytes:borrow(token.bytes)->span().data() length:token.bytes.size()]);
     return adoptNS([[NSAccessibilityRemoteUIElement alloc] initWithRemoteToken:tokenData.get()]);
 }
 
@@ -393,7 +394,7 @@ static RetainPtr<id> remoteElementFromToken(const AccessibilityRemoteToken& toke
 static RetainPtr<NSArray> searchResultsToNSArray(const AccessibilitySearchResults& searchResults, unsigned limit)
 {
     RetainPtr<NSMutableArray> result = adoptNS([[NSMutableArray alloc] init]);
-    for (const auto& searchResult : searchResults) {
+    for (const auto& searchResult : borrow(searchResults)) {
         if ([result count] >= limit)
             break;
 
@@ -3237,6 +3238,10 @@ ALLOW_DEPRECATED_IMPLEMENTATIONS_END
 
 - (BOOL)accessibilityReplaceRange:(NSRange)range withText:(NSString *)string
 {
+    // AppKit passes {NSNotFound, 0} for an AXReplacementRange it can't read as a range.
+    if (range.location >= static_cast<NSUInteger>(NSNotFound))
+        return NO;
+
     RefPtr<AXCoreObject> backingObject = self.updateObjectBackingStore;
     return backingObject ? backingObject->replaceTextInRange(String(string), range) : NO;
 }
@@ -3849,7 +3854,7 @@ static id handleSelectTextWithCriteriaAttribute(WebAccessibilityObjectWrapper* w
     }, Accessibility::InteractiveTimeout, Vector<String>());
     AX_ASSERT(result.size() <= 1);
     if (result.size() > 0)
-        return result[0].createNSString().autorelease();
+        return borrow(result)[0].createNSString().autorelease();
     return @"";
 }
 
@@ -4000,6 +4005,32 @@ static id handleMisspellingTextMarkerRangeAttribute(WebAccessibilityObjectWrappe
 static id handleTextMarkerIsValidAttribute(WebAccessibilityObjectWrapper*, AXCoreObject&, const ParameterizedAttributeContext& context)
 {
     return [NSNumber numberWithBool:AXTextMarker(context.textMarker).isValid()];
+}
+
+static id handleReplaceRangeWithTextAttribute(WebAccessibilityObjectWrapper* wrapper, AXCoreObject&, const ParameterizedAttributeContext& context)
+{
+    RetainPtr parameters = context.dictionary;
+    RetainPtr text = dynamic_objc_cast<NSString>([parameters.get() objectForKey:NSAccessibilityReplacementTextKey]);
+    if (!text)
+        text = dynamic_objc_cast<NSString>([parameters.get() objectForKey:NSAccessibilityReplacementStringKey]);
+    id range = [parameters.get() objectForKey:NSAccessibilityReplacementRangeKey];
+    if (!text || !range)
+        return nil;
+
+    if (AXObjectIsTextMarkerRange(range)) {
+        AXTextMarkerRange markerRange { (AXTextMarkerRangeRef)range };
+        bool replaced = Accessibility::retrieveValueFromMainThread<bool>([protectedSelf = retainPtr(wrapper), markerRange = WTF::move(markerRange), text = String(text.get()).isolatedCopy()] {
+            RefPtr object = downcast<AccessibilityObject>(protectedSelf.get().axBackingObject);
+            std::optional simpleRange = markerRange.simpleRange();
+            return object && simpleRange && object->replaceTextInRange(text, *simpleRange);
+        });
+        return @(replaced);
+    }
+
+    RetainPtr rangeValue = dynamic_objc_cast<NSValue>(range);
+    if (!rangeValue || !nsValueHasObjCType<NSRange>(rangeValue.get()))
+        return @NO;
+    return @([wrapper accessibilityReplaceRange:[rangeValue rangeValue] withText:text.get()]);
 }
 
 static id handleIndexForTextMarkerAttribute(WebAccessibilityObjectWrapper*, AXCoreObject&, const ParameterizedAttributeContext& context)
@@ -4427,6 +4458,7 @@ static MemoryCompactLookupOnlyRobinHoodHashMap<String, ParameterizedAttributeHan
         { NSAccessibilityMisspellingTextMarkerRangeAttribute, { handleMisspellingTextMarkerRangeAttribute } },
         { NSAccessibilityTextMarkerIsValidAttribute, { handleTextMarkerIsValidAttribute } },
         { NSAccessibilityIndexForTextMarkerAttribute, { handleIndexForTextMarkerAttribute } },
+        { NSAccessibilityReplaceRangeWithTextParameterizedAttribute, { handleReplaceRangeWithTextAttribute } },
         { NSAccessibilityRelativeIndexForTextMarkerAttribute, { handleRelativeIndexForTextMarkerAttribute } },
         { NSAccessibilityTextMarkerForRelativeIndexAttribute, { handleTextMarkerForRelativeIndexAttribute } },
         { NSAccessibilityTextMarkerForIndexAttribute, { handleTextMarkerForIndexAttribute } },
@@ -4610,7 +4642,7 @@ ALLOW_DEPRECATED_IMPLEMENTATIONS_END
 
     size_t childCount = children.size();
     for (size_t i = 0; i < childCount; i++) {
-        const auto& child = children[i];
+        Ref child = children[i];
         RetainPtr childWrapper = child->wrapper();
         if (childWrapper == targetChild || (child->isAttachment() && [childWrapper attachmentView] == targetChild)
             || (child->isRemoteFrame() && child->remoteFramePlatformElement() == targetChild)) {
@@ -4697,7 +4729,7 @@ ALLOW_DEPRECATED_DECLARATIONS_END
     }
 
     NSMutableArray *subarray = [NSMutableArray arrayWithCapacity:childrenInRange.size()];
-    for (auto& child : childrenInRange) {
+    for (auto& child : borrow(childrenInRange)) {
         RetainPtr<WebAccessibilityObjectWrapper> wrapper = child->wrapper();
         if (!wrapper)
             continue;
@@ -4726,7 +4758,7 @@ ALLOW_DEPRECATED_DECLARATIONS_END
         return nil;
 
     RetainPtr<NSMutableArray<NSAccessibilityCustomAction *>> actions = adoptNS([[NSMutableArray alloc] init]);
-    for (auto& actionData : actionsData) {
+    for (auto& actionData : borrow(actionsData)) {
         auto treeID = actionData.treeID;
         auto targetID = actionData.targetID;
         RetainPtr action = adoptNS([[NSAccessibilityCustomAction alloc] initWithName:actionData.name.createNSString() handler:^BOOL {

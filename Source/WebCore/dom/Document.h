@@ -325,7 +325,7 @@ struct ElementCreationOptions;
 struct FocusOptions;
 struct ImportNodeOptions;
 struct IntersectionObserverData;
-struct LinkComponentHidingPolicy;
+struct DocumentURLMutationPolicy;
 struct NavigationRequester;
 struct OwnerPermissionsPolicyData;
 struct SecurityPolicyViolationEventInit;
@@ -345,7 +345,7 @@ class RTCPeerConnection;
 #endif
 
 enum class CollectionType : uint8_t;
-enum class LinkComponentHidingAudience : uint8_t;
+enum class DocumentURLMutationAudience : uint8_t;
 enum class CSSPropertyID : uint16_t;
 enum class DidUpdateAnyContentRelevancy : bool;
 
@@ -970,7 +970,7 @@ public:
     WEBCORE_EXPORT void setURL(URL&&);
     WEBCORE_EXPORT const URL& urlForBindings();
 
-    OptionSet<LinkComponentHidingAudience> linkComponentHidingAudience();
+    OptionSet<DocumentURLMutationAudience> documentURLMutationAudience();
     // What document.URL is for the scripts that link components are hidden from, whichever script is running.
     const URL& adjustedURLForBindings() LIFETIME_BOUND;
     URL navigationSourceURL() const;
@@ -2198,6 +2198,7 @@ public:
     void stopCanvasRecordingsForPrinting();
     bool isDispatchingBeforePrintEvent() const { return m_isDispatchingBeforePrintEvent; }
     void setIsDispatchingBeforePrintEvent(bool isDispatching) { m_isDispatchingBeforePrintEvent = isDispatching; }
+    bool isInPrintEventCycle() const { return m_isInPrintEventCycle; }
     void dispatchBeforePrintEvent();
     void dispatchAfterPrintEvent();
 
@@ -2388,7 +2389,7 @@ private:
     void updateBaseURL();
     bool isCrossSiteScript();
     bool isKnownTrackingScript();
-    LinkComponentHidingPolicy linkComponentHidingPolicy();
+    DocumentURLMutationPolicy documentURLMutationPolicy();
     bool shouldAdjustURLForBindings();
     URL adjustedURL() const;
     bool shouldAdjustReferrerForBindings(const NavigationRequester&);
@@ -2999,6 +3000,7 @@ private:
     bool m_focusNavigationStartingNodeIsRemoved : 1 { false };
     bool m_printing : 1 { false };
     bool m_isDispatchingBeforePrintEvent : 1 { false };
+    bool m_isInPrintEventCycle : 1 { false };
     bool m_paginatedForScreen : 1 { false };
     bool m_compatibilityModeLocked : 1 { false }; // This is cheaper than making setCompatibilityMode virtual.
 

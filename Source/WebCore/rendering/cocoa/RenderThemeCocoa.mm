@@ -46,7 +46,7 @@
 #import "HTMLOptionElement.h"
 #import "HTMLSelectElement.h"
 #import "ImageBuffer.h"
-#import "LocalizedDateCache.h"
+#import "LocalizedDateWidthCache.h"
 #import "NodeRenderStyle.h"
 #import "Page.h"
 #import "PlatformRenderTheme.h"
@@ -60,6 +60,7 @@
 #import "RenderSlider.h"
 #import "StyleComputedStyle+SettersInlines.h"
 #import "RenderText.h"
+#import "RenderTextControlSingleLine.h"
 #import "Settings.h"
 #import "SpringSolver.h"
 #import "StyleLengthResolution.h"
@@ -3161,26 +3162,6 @@ static void applyCommonButtonPaddingToStyleForVectorBasedControls(Style::Compute
     applyPaddingIfNotExplicitlySet(style, paddingBox);
 }
 
-// FIXME: This is a copy of RenderThemeMeasureTextClient from RenderThemeIOS. Refactor to remove duplicate code.
-class RenderThemeMeasureTextClientForVectorBasedControls : public MeasureTextClient {
-    // Stack-only: holds a reference to a FontCascade that must outlive it.
-    WTF_FORBID_HEAP_ALLOCATION;
-public:
-    RenderThemeMeasureTextClientForVectorBasedControls(const FontCascade& font, const Style::ComputedStyle& style)
-        : m_font(font)
-        , m_style(style)
-    {
-    }
-    float measureText(const String& string) const override
-    {
-        TextRun run = RenderBlock::constructTextRun(string, m_style);
-        return m_font.width(run);
-    }
-private:
-    const FontCascade& m_font;
-    const CheckedRef<const Style::ComputedStyle> m_style;
-};
-
 static void adjustInputElementButtonStyleForVectorBasedControls(Style::ComputedStyle& style, const HTMLInputElement& inputElement)
 {
     // FIXME: This is a copy of adjustInputElementButtonStyle(...) from RenderThemeIOS. Refactor to remove duplicate code.
@@ -3202,9 +3183,7 @@ static void adjustInputElementButtonStyleForVectorBasedControls(Style::ComputedS
 #endif
 
     // Enforce the width and set the box-sizing to content-box to not conflict with the padding.
-    FontCascade font { style.fontCascade() };
-
-    float estimatedMaximumWidth = localizedDateCache().estimatedMaximumWidthForDateType(dateType, font, RenderThemeMeasureTextClientForVectorBasedControls(font, style));
+    float estimatedMaximumWidth = LocalizedDateWidthCache::singleton().estimatedMaximumWidthForDateType(dateType, style);
 
     ASSERT(estimatedMaximumWidth >= 0);
 
@@ -4795,30 +4774,31 @@ FloatSize RenderThemeCocoa::inflateRectForInteractionRegion(const RenderElement&
     return { 0, 0 };
 }
 
-float RenderThemeCocoa::adjustedMaximumLogicalWidthForControl([[maybe_unused]] const Style::ComputedStyle& style, [[maybe_unused]] const Element& element, float maximumLogicalWidth) const
+float RenderThemeCocoa::adjustedMaximumLogicalWidthForControl([[maybe_unused]] const RenderTextControl& renderer, float maximumLogicalWidth) const
 {
 #if PLATFORM(MAC)
-    if (!formControlRefreshEnabled(&element) || !style.hasUsedAppearance() || style.nativeAppearanceDisabled())
+    const CheckedRef<const Style::ComputedStyle> style = renderer.style();
+    if (!formControlRefreshEnabled(renderer) || !style->hasUsedAppearance() || style->nativeAppearanceDisabled())
         return maximumLogicalWidth;
 
-    const auto writingMode = style.writingMode();
+    const auto writingMode = style->writingMode();
 
     const auto inlineEndPaddingExplicitlySet = [&] {
         const auto isInlineFlipped = writingMode.isInlineFlipped();
         if (writingMode.isHorizontal())
-            return isInlineFlipped ? style.hasExplicitlySetPaddingLeft() : style.hasExplicitlySetPaddingRight();
+            return isInlineFlipped ? style->hasExplicitlySetPaddingLeft() : style->hasExplicitlySetPaddingRight();
 
-        return isInlineFlipped ? style.hasExplicitlySetPaddingTop() : style.hasExplicitlySetPaddingBottom();
+        return isInlineFlipped ? style->hasExplicitlySetPaddingTop() : style->hasExplicitlySetPaddingBottom();
     };
 
-    if (RefPtr input = dynamicDowncast<HTMLInputElement>(element); input && input->isNumberField() && !inlineEndPaddingExplicitlySet()) {
-        const auto paddingBox = paddingBoxForNumberField(style);
+    if (CheckedPtr textField = dynamicDowncast<RenderTextControlSingleLine>(renderer); textField && textField->isNumberField() && !inlineEndPaddingExplicitlySet()) {
+        const auto paddingBox = paddingBoxForNumberField(style.get());
         const auto paddingEdgeInlineStart = paddingBox.start(writingMode);
         const auto paddingEdgeInlineEnd = paddingBox.end(writingMode);
 
         if (auto paddingEdgeInlineStartFixed = paddingEdgeInlineStart.tryFixed()) {
             if (auto paddingEdgeInlineEndFixed = paddingEdgeInlineEnd.tryFixed()) {
-                auto usedZoom = style.usedZoomForLength();
+                auto usedZoom = style->usedZoomForLength();
                 maximumLogicalWidth += Style::evaluate<float>(*paddingEdgeInlineStartFixed, usedZoom) - Style::evaluate<float>(*paddingEdgeInlineEndFixed, usedZoom);
             }
         }

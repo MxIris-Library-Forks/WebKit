@@ -946,7 +946,7 @@ void Page::setMainFrameURLAndOrigin(const URL& url, RefPtr<SecurityOrigin>&& ori
     if (!origin)
         RELEASE_ASSERT(!m_topDocumentSyncData->documentSecurityOrigin);
 
-    documentSyncClient().broadcastAllDocumentSyncDataToOtherProcesses(m_topDocumentSyncData.get());
+    documentSyncClient().broadcastAllDocumentSyncDataToOtherProcesses(protect(m_topDocumentSyncData).get());
 }
 
 void Page::setIsClosing()
@@ -1083,6 +1083,7 @@ void Page::updateTopDocumentSyncData(const DocumentSyncSerializationData& data)
     case DocumentSyncDataType::IsClosing:
     case DocumentSyncDataType::LastNavigationWasAppInitiated:
     case DocumentSyncDataType::UserDidInteractWithPage:
+    case DocumentSyncDataType::ViewportScaleLimits:
         protect(m_topDocumentSyncData)->update(data);
         break;
     case DocumentSyncDataType::DocumentURL:
@@ -1385,7 +1386,7 @@ void Page::analyzeImagesForFindInPage(Function<void()>&& callback)
     if (settings().imageAnalysisDuringFindInPageEnabled()) {
         Ref imageAnalysisQueue = this->imageAnalysisQueue();
         imageAnalysisQueue->setDidBecomeEmptyCallback(WTF::move(callback));
-        imageAnalysisQueue->enqueueAllImagesIfNeeded(m_mainFrame.get(), { }, { });
+        imageAnalysisQueue->enqueueAllImagesIfNeeded(protect(m_mainFrame).get(), { }, { });
     }
 }
 #endif
@@ -2111,6 +2112,23 @@ void Page::setInitialScaleIgnoringContentSize(float scale)
     if (settings().siteIsolationEnabled())
         documentSyncClient().broadcastInitialScaleIgnoringContentSizeToOtherProcesses(scale);
 }
+
+#if ENABLE(META_VIEWPORT)
+std::optional<ViewportScaleLimits> Page::viewportScaleLimits() const
+{
+    return m_topDocumentSyncData->viewportScaleLimits;
+}
+
+void Page::setViewportScaleLimits(const ViewportScaleLimits& limits)
+{
+    if (m_topDocumentSyncData->viewportScaleLimits == limits)
+        return;
+
+    m_topDocumentSyncData->viewportScaleLimits = limits;
+    if (settings().siteIsolationEnabled())
+        documentSyncClient().broadcastViewportScaleLimitsToOtherProcesses(limits);
+}
+#endif
 
 void Page::applyTopDocumentInitialScaleIgnoringContentSize()
 {

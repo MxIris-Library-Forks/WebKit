@@ -37,7 +37,7 @@ imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-pop
 # Tests that Text fail #
 ########################
 http/tests/inspector/network/resource-sizes-network.html [ Pass Failure Timeout ]
-webkit.org/b/318430 http/tests/inspector/network/clear-non-buffered-resource-data-on-navigate.html [ Failure ]
+webkit.org/b/336804 http/tests/inspector/network/clear-resource-data-on-navigate-disabled-cross-origin-iframe.html [ Failure ]
 http/tests/media/media-stream/speech-recognition-iframe-allow-attribute.html [ Failure ]
 http/tests/misc/will-send-request-returns-null-on-redirect.html [ Failure ]
 http/tests/navigation/cross-origin-navigation-fires-onload.html [ Failure ]
@@ -67,7 +67,6 @@ imported/w3c/web-platform-tests/webrtc/RTCRtpReceiver-getSynchronizationSources.
 inspector/worker/debugger-shared-breakpoint.html [ Pass ]
 webkit.org/b/334204 inspector/runtime/execution-context-in-frame-with-failed-load.html [ Skip ]
 webkit.org/b/330867 http/tests/inspector/network/set-extra-http-headers.html [ Failure ]
-webkit.org/b/330883 http/tests/inspector/worker/blob-script-with-cross-domain-imported-scripts.html [ Failure ]
 webkit.org/b/333135 http/tests/inspector/target/redirect-chain-for-cross-site-redirect.html [ Failure ]
 webkit.org/b/333135 http/tests/inspector/target/redirect-chain-for-cross-site-redirect-with-two-process-swaps.html [ Failure ]
 webkit.org/b/312828 http/tests/inspector/network/resource-mime-type.html [ Failure Timeout ]

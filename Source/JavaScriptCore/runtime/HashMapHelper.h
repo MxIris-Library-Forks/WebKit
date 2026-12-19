@@ -92,7 +92,7 @@ ALWAYS_INLINE uint32_t jsMapHashImpl(JSGlobalObject* globalObject, VM& vm, JSVal
             RETURN_IF_EXCEPTION(scope, UINT_MAX);
         else
             EXCEPTION_ASSERT_UNUSED(scope, !scope.exception());
-        return wtfString->impl()->hash();
+        return wtfString->get()->hash();
     }
 
     if (value.isHeapBigInt())
@@ -111,12 +111,14 @@ ALWAYS_INLINE uint32_t jsMapHashForAlreadyHashedValue(JSGlobalObject* globalObje
     return jsMapHashImpl<ExceptionExpectation::ShouldNotThrow>(globalObject, vm, value);
 }
 
+inline constexpr unsigned maxConcurrentJSMapHashStringLength = 10 * 1024;
+
 ALWAYS_INLINE std::optional<uint32_t> concurrentJSMapHash(JSValue key)
 {
     key = normalizeMapKey(key);
     if (key.isString()) {
         JSString* string = asString(key);
-        if (string->length() > 10 * 1024)
+        if (string->length() > maxConcurrentJSMapHashStringLength)
             return std::nullopt;
         const StringImpl* impl = string->tryGetValueImpl();
         if (!impl)

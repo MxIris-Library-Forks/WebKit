@@ -1199,6 +1199,14 @@ CSSLineClampEnabled:
   humanReadableDescription: "Enable CSS line-clamp"
   defaultValue: true
 
+CSSLineClampLonghandsEnabled:
+  type: bool
+  status: preview
+  category: css
+  humanReadableName: "CSS continue, max-lines and block-ellipsis"
+  humanReadableDescription: "Enable the CSS continue, max-lines and block-ellipsis properties"
+  defaultValue: false
+
 CSSLineFitEdgeEnabled:
   type: bool
   status: unstable
@@ -2293,6 +2301,17 @@ DocumentPictureInPictureAPIEnabled:
   sharedPreferenceForWebProcess: true
   securityOverridableValues: [ false ]
 
+DocumentURLMutationByDefaultEnabled:
+  type: bool
+  status: internal
+  category: networking
+  humanReadableName: "Document URL Mutation"
+  humanReadableDescription: "Hide matching path, subdomain, fragment, and query components of the document URL from specific scripts"
+  excludeFrom: [ WebKitLegacy ]
+  defaultValue:
+    "ENABLE(LINK_TRACKING_PROTECTION)": true
+    default: false
+
 # FIXME: This is on by default in WebKit2. Perhaps we should consider turning it on for WebKitLegacy as well.
 DownloadAttributeEnabled:
   type: bool
@@ -3200,17 +3219,6 @@ HiddenUntilFoundEnabled:
   humanReadableDescription: "Enable support for hidden=until-found"
   defaultValue: true
 
-HideLinkComponentByDefaultEnabled:
-  type: bool
-  status: internal
-  category: networking
-  humanReadableName: "Hide Link Component"
-  humanReadableDescription: "Hide matching path, subdomain, fragment, and query components of the document URL from specific scripts"
-  excludeFrom: [ WebKitLegacy ]
-  defaultValue:
-    "ENABLE(LINK_TRACKING_PROTECTION)": true
-    default: false
-
 HighlightsFromPointEnabled:
   type: bool
   status: stable
@@ -4114,15 +4122,6 @@ LoadDeferringEnabled:
       PLATFORM(MAC): WebKit::defaultLoadDeferringEnabled()
       default: true
 
-LoadWebArchiveWithEphemeralStorageEnabled:
-  type: bool
-  status: stable
-  category: dom
-  humanReadableName: "Load Web Archive with ephemeral storage"
-  humanReadableDescription: "Enable loading web archive with ephemeral storage"
-  condition: ENABLE(WEB_ARCHIVE)
-  defaultValue: true
-
 # This only suppresses the network load of the image URL. A cached image will still be rendered if requested.
 LoadsImagesAutomatically:
   type: bool
@@ -4522,7 +4521,7 @@ MediaSessionCallToActionEnabled:
   humanReadableName: "MediaSession call-to-action"
   humanReadableDescription: "Enable the MediaSession call-to-action action, shown as a button in Picture-in-Picture"
   condition: ENABLE(MEDIA_SESSION_CALL_TO_ACTION)
-  defaultValue: true
+  defaultValue: false
 
 MediaSessionCaptureToggleAPIEnabled:
   type: bool
@@ -6565,12 +6564,12 @@ SpeakerSelectionRequiresUserGesture:
 
 SpeculationRulesPrefetchEnabled:
   type: bool
-  status: stable
+  status: preview
   category: html
   humanReadableName: "SpeculationRules prefetch"
   humanReadableDescription: "SpeculationRules prefetch"
-  defaultValue: true
-  disableInLockdownMode: true
+  defaultValue: false
+  disableInLockdownMode: false
   sharedPreferenceForWebProcess: true
   richJavaScript: true
   securityOverridableValues: [ false ]
@@ -8215,7 +8214,7 @@ WebRTCVP9Profile2CodecEnabled:
 
 WebRTCWebCoreVideoDecoderEnabled:
   type: bool
-  status: testable
+  status: preview
   category: media
   humanReadableName: "WebRTC decoding with WebCore video decoders"
   humanReadableDescription: "Enable WebRTC video decoding using WebCore VideoDecoder objects"

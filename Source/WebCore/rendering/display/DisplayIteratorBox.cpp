@@ -27,6 +27,7 @@
 #include "DisplayIteratorBox.h"
 
 #include "InlineDisplayBox.h"
+#include "InlineIteratorInlineBox.h"
 #include "LayoutIntegrationInlineContent.h"
 #include "LayoutIntegrationLineLayout.h"
 #include "RenderBlockFlow.h"
@@ -70,15 +71,26 @@ LayoutSize Box::offsetInParent() const
 {
     ASSERT(m_parent);
     CheckedRef parent = *m_parent;
-    CheckedRef renderer = *m_renderer;
     if (CheckedPtr inlineContent = m_inlineContent) {
         auto& inlineBox = inlineContent->displayContent().boxes[m_inlineBoxIndex];
-        auto rect = LayoutRect { Layout::toLayoutPoint(inlineBox.blockStartRelativePhysicalRect().location()), renderer->borderBoxSize() };
+        auto rect = LayoutRect { Layout::toLayoutPoint(inlineBox.blockStartRelativePhysicalRect().location()), borderBoxSize() };
         parent->blockStartRelativeToPhysical(rect);
         return toLayoutSize(rect.location());
     }
     // In the block axis, a box's location is measured from the parent's block-start edge.
+    CheckedRef renderer = renderBox();
     return toLayoutSize(parent->blockStartRelativeToPhysicalForChild(renderer, renderer->location()));
+}
+
+bool Box::isUnfragmentedBox() const
+{
+    return is<RenderBox>(*m_renderer);
+}
+
+const RenderBox& Box::renderBox() const
+{
+    ASSERT(!isInlineBox());
+    return uncheckedDowncast<RenderBox>(*m_renderer);
 }
 
 bool Box::isBlockBox() const
@@ -113,52 +125,67 @@ bool Box::isTableCellBox() const
 
 const RenderBlock& BlockBox::renderer() const
 {
-    return downcast<RenderBlock>(Box::renderer());
+    return downcast<RenderBlock>(UnfragmentedBox::renderer());
 }
 
 const RenderReplaced& ReplacedBox::renderer() const
 {
-    return downcast<RenderReplaced>(Box::renderer());
+    return downcast<RenderReplaced>(UnfragmentedBox::renderer());
 }
 
 const RenderTable& TableBox::renderer() const
 {
-    return downcast<RenderTable>(Box::renderer());
+    return downcast<RenderTable>(UnfragmentedBox::renderer());
 }
 
 const RenderTableSection& TableSectionBox::renderer() const
 {
-    return downcast<RenderTableSection>(Box::renderer());
+    return downcast<RenderTableSection>(UnfragmentedBox::renderer());
 }
 
 const RenderTableRow& TableRowBox::renderer() const
 {
-    return downcast<RenderTableRow>(Box::renderer());
+    return downcast<RenderTableRow>(UnfragmentedBox::renderer());
 }
 
 const RenderTableCell& TableCellBox::renderer() const
 {
-    return downcast<RenderTableCell>(Box::renderer());
+    return downcast<RenderTableCell>(UnfragmentedBox::renderer());
+}
+
+bool Box::isInlineBox() const
+{
+    return m_inlineContent && m_inlineContent->displayContent().boxes[m_inlineBoxIndex].isInlineBox();
 }
 
 LayoutSize Box::borderBoxSize() const
 {
-    return m_renderer->borderBoxSize();
+    if (isInlineBox())
+        return LayoutSize { m_inlineContent->displayContent().boxes[m_inlineBoxIndex].blockStartRelativePhysicalRect().size() };
+    return renderBox().borderBoxSize();
+}
+
+RectEdges<bool> Box::closedEdges() const
+{
+    if (!isInlineBox())
+        return { true };
+    return InlineIterator::InlineBox { *m_inlineContent, m_inlineBoxIndex }.closedEdges();
 }
 
 RectEdges<LayoutUnit> Box::borderWidths() const
 {
-    return protect(*m_renderer)->borderWidths();
+    ASSERT(!isInlineBox());
+    return protect(renderBox())->borderWidths();
 }
 
-LayoutRect Box::contentBoxRect() const
+LayoutRect UnfragmentedBox::contentBoxRect() const
 {
-    return protect(*m_renderer)->contentBoxRect();
+    return protect(renderBox())->contentBoxRect();
 }
 
-LayoutRect Box::visualOverflowRect() const
+LayoutRect UnfragmentedBox::visualOverflowRect() const
 {
-    CheckedRef renderer = *m_renderer;
+    CheckedRef renderer = renderBox();
     auto rect = renderer->visualOverflowRect();
     renderer->blockStartRelativeToPhysical(rect);
     return rect;
@@ -173,7 +200,7 @@ BoxIterator::BoxIterator(const RenderBox& parent)
     }
 }
 
-BoxIterator BoxIterator::withoutSiblings(const RenderBox& parent, const RenderBox& box)
+BoxIterator BoxIterator::withoutSiblings(const RenderBox& parent, const RenderBoxModelObject& box)
 {
     BoxIterator iterator;
     iterator.m_box.m_parent = &parent;
@@ -197,7 +224,7 @@ static bool isPlacedByInlineContent(const RenderBox& box)
     return parent && (parent->isInlineBox() || (is<RenderBox>(parent) && isInlineFormattingContextRoot(downcast<RenderBox>(*parent))));
 }
 
-BoxIterator firstChildFor(const RenderBox& parent)
+UnfragmentedBoxIterator firstChildFor(const RenderBox& parent)
 {
     // The children of an inline formatting context root come from its inline content, which isn't walked yet.
     ASSERT(!isInlineFormattingContextRoot(parent));
@@ -209,7 +236,7 @@ BoxIterator firstChildFor(const RenderBox& parent)
     return iterator;
 }
 
-BoxIterator lastChildFor(const RenderBox& parent)
+UnfragmentedBoxIterator lastChildFor(const RenderBox& parent)
 {
     ASSERT(!isInlineFormattingContextRoot(parent));
     BoxIterator iterator { parent };
@@ -221,7 +248,7 @@ BoxIterator lastChildFor(const RenderBox& parent)
     return iterator;
 }
 
-BoxIterator boxFor(const RenderBox& box)
+UnfragmentedBoxIterator boxFor(const RenderBox& box)
 {
     // An out-of-flow box is placed by its containing block.
     ASSERT(!box.isOutOfFlowPositioned());
@@ -283,7 +310,17 @@ TypedBoxIterator<TableCellBox> boxFor(const RenderTableCell& box)
     return boxFor(static_cast<const RenderBox&>(box));
 }
 
-BoxIterator boxFor(const LayoutIntegration::InlineContent& inlineContent, const InlineDisplay::Box& inlineBox)
+BoxIterator inlineBoxFor(const LayoutIntegration::InlineContent& inlineContent, const InlineDisplay::Box& inlineBox)
+{
+    ASSERT(inlineBox.isInlineBox());
+    CheckedRef renderer = downcast<RenderBoxModelObject>(*inlineBox.layoutBox().rendererForIntegration());
+    auto iterator = BoxIterator::withoutSiblings(inlineContent.formattingContextRoot(), renderer);
+    iterator.m_box.m_inlineContent = &inlineContent;
+    iterator.m_box.m_inlineBoxIndex = inlineContent.indexForBox(inlineBox);
+    return iterator;
+}
+
+UnfragmentedBoxIterator boxFor(const LayoutIntegration::InlineContent& inlineContent, const InlineDisplay::Box& inlineBox)
 {
     ASSERT(inlineBox.isAtomicInlineBox() || inlineBox.isBlockLevelBox());
     CheckedRef renderer = downcast<RenderBox>(*inlineBox.layoutBox().rendererForIntegration());
@@ -296,12 +333,12 @@ BoxIterator boxFor(const LayoutIntegration::InlineContent& inlineContent, const 
     return iterator;
 }
 
-BoxIterator boxInFormattingContextFor(const RenderBlockFlow& root, const RenderBox& box)
+UnfragmentedBoxIterator boxInFormattingContextFor(const RenderBlockFlow& root, const RenderBox& box)
 {
     return BoxIterator::withoutSiblings(root, box);
 }
 
-BoxIterator rootBoxFor(const RenderBox& box)
+UnfragmentedBoxIterator rootBoxFor(const RenderBox& box)
 {
     BoxIterator iterator;
     iterator.m_box.m_renderer = &box;
@@ -344,7 +381,7 @@ BoxIterator& BoxIterator::traverseNextSibling()
     ASSERT(!atEnd());
     switch (m_siblingOrder) {
     case SiblingOrder::Tree:
-        m_box.m_renderer = m_box.m_renderer->nextSiblingBox();
+        m_box.m_renderer = m_box.renderBox().nextSiblingBox();
         break;
     case SiblingOrder::GridOrFlexItems:
         findGridOrFlexItem(m_gridOrFlexItemIndex + 1, Direction::Forward);
@@ -361,7 +398,7 @@ BoxIterator& BoxIterator::traversePreviousSibling()
     ASSERT(!atEnd());
     switch (m_siblingOrder) {
     case SiblingOrder::Tree:
-        m_box.m_renderer = m_box.m_renderer->previousSiblingBox();
+        m_box.m_renderer = m_box.renderBox().previousSiblingBox();
         break;
     case SiblingOrder::GridOrFlexItems:
         if (m_gridOrFlexItemIndex)

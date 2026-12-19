@@ -339,6 +339,26 @@ class TestGitHub(unittest.TestCase):
         self.assertEqual(GitHub.RERUN_EWS_LABEL, 'rerun-ews')
         self.assertIn(GitHub.RERUN_EWS_LABEL, GitHub.LABELS)
 
+    def credentials_env(self, **properties):
+        step = Mock()
+        step.getProperty = lambda name, default=None: properties.get(name, default)
+        with patch.object(GitHub, 'credentials', lambda user=None: (user or 'webkit-ews', 'password')):
+            return GitHub.credentials_env(step)
+
+    def test_credentials_env_default_remote(self):
+        self.assertEqual(self.credentials_env(), {})
+        self.assertEqual(self.credentials_env(remote='origin', buildername='Merge-Queue'), {})
+
+    def test_credentials_env_secret_remote(self):
+        self.assertEqual(
+            self.credentials_env(remote='security', buildername='macOS-Sequoia-Release-Build-EWS'),
+            dict(GIT_USER='webkit-ews', GIT_PASSWORD='password'),
+        )
+        self.assertEqual(
+            self.credentials_env(remote='security', buildername='Merge-Queue'),
+            dict(GIT_USER=GitHub.MERGE_QUEUE_LABEL, GIT_PASSWORD='password'),
+        )
+
 
 class TestGitHubMixin(unittest.TestCase):
     class Response(object):
@@ -8507,6 +8527,9 @@ class TestCheckOutPullRequest(BuildStepMixinAdditions, unittest.TestCase):
     ENV = dict(
         GIT_COMMITTER_NAME='EWS',
         GIT_COMMITTER_EMAIL='ews@webkit.org',
+    )
+    ENV_WITH_CREDENTIALS = dict(
+        ENV,
         GIT_USER='webkit-commit-queue',
         GIT_PASSWORD='password',
     )
@@ -8597,49 +8620,49 @@ class TestCheckOutPullRequest(BuildStepMixinAdditions, unittest.TestCase):
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['git', 'config', 'credential.helper', '!echo_credentials() { sleep 1; echo "username=${GIT_USER}"; echo "password=${GIT_PASSWORD}"; }; echo_credentials'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'git remote add Contributor-apple https://github.com/Contributor/WebKit-apple.git || true'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['git', 'remote', 'set-url', 'Contributor-apple', 'https://github.com/Contributor/WebKit-apple.git'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['git', 'fetch', 'Contributor-apple', 'eng/pull-request-branch'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['git', 'checkout', '--progress', '-B', 'eng/pull-request-branch'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'commits=$(git rev-list --reverse HEAD..remotes/Contributor-apple/eng/pull-request-branch) && for commit in $commits; do git cherry-pick --allow-empty "$commit" || { git rev-parse -q --verify CHERRY_PICK_HEAD && git diff-index --quiet HEAD -- && git cherry-pick --abort; } || exit 1; done'],
             ).exit(0),
             ExpectShell(
                 workdir='wkdir',
                 timeout=600,
                 log_environ=False,
-                env=self.ENV,
+                env=self.ENV_WITH_CREDENTIALS,
                 command=['/bin/bash', '--posix', '-o', 'pipefail', '-c', 'test "$(git rev-parse HEAD)" != "$(git rev-parse remotes/apple/main)"'],
             ).exit(0)
         )
@@ -10183,7 +10206,7 @@ class TestUploadBuiltProduct(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_hidden(False)
         self.expectRemoteCommands(
             Expect('uploadFile', dict(workersrc='WebKitBuild/release.zip', workdir='wkdir',
-                                      blocksize=1024 * 256, maxsize=None, keepstamp=False,
+                                      blocksize=1024 * 256, maxsize=MAX_UPLOAD_SIZE, keepstamp=False,
                                       writer=ExpectRemoteRef(remotetransfer.FileWriter)))
             + Expect.behavior(uploadFileWithContentsOfString('Dummy zip file content.'))
             .exit(0),
@@ -10203,7 +10226,7 @@ class TestUploadBuiltProduct(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_hidden(False)
         self.expectRemoteCommands(
             Expect('uploadFile', dict(workersrc='WebKitBuild/release.zip', workdir='wkdir',
-                                      blocksize=1024 * 256, maxsize=None, keepstamp=False,
+                                      blocksize=1024 * 256, maxsize=MAX_UPLOAD_SIZE, keepstamp=False,
                                       writer=ExpectRemoteRef(remotetransfer.FileWriter)))
             + Expect.behavior(uploadFileWithContentsOfString('Dummy zip file content.'))
             .exit(1),
@@ -12420,7 +12443,7 @@ class TestUploadTestResults(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_hidden(False)
         self.expectRemoteCommands(
             Expect('uploadFile', dict(workersrc='layout-test-results.zip', workdir='wkdir',
-                                      blocksize=1024 * 256, maxsize=None, keepstamp=False,
+                                      blocksize=1024 * 256, maxsize=MAX_UPLOAD_SIZE, keepstamp=False,
                                       writer=ExpectRemoteRef(remotetransfer.FileWriter)))
             + Expect.behavior(uploadFileWithContentsOfString('Dummy zip file content.'))
             .exit(0),
@@ -12441,7 +12464,7 @@ class TestUploadTestResults(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_hidden(False)
         self.expectRemoteCommands(
             Expect('uploadFile', dict(workersrc='layout-test-results.zip', workdir='wkdir',
-                                      blocksize=1024 * 256, maxsize=None, keepstamp=False,
+                                      blocksize=1024 * 256, maxsize=MAX_UPLOAD_SIZE, keepstamp=False,
                                       writer=ExpectRemoteRef(remotetransfer.FileWriter)))
             + Expect.behavior(uploadFileWithContentsOfString('Dummy zip file content.'))
             .exit(0),
@@ -12462,7 +12485,7 @@ class TestUploadTestResults(BuildStepMixinAdditions, unittest.TestCase):
         self.expect_hidden(False)
         self.expectRemoteCommands(
             Expect('uploadFile', dict(workersrc='layout-test-results.zip', workdir='wkdir',
-                                      blocksize=1024 * 256, maxsize=None, keepstamp=False,
+                                      blocksize=1024 * 256, maxsize=MAX_UPLOAD_SIZE, keepstamp=False,
                                       writer=ExpectRemoteRef(remotetransfer.FileWriter)))
             + Expect.behavior(uploadFileWithContentsOfString('Dummy zip file content.'))
             .exit(0),
@@ -12552,11 +12575,9 @@ class TestExtractTestResults(BuildStepMixinAdditions, unittest.TestCase):
         self.setProperty('buildername', 'macOS-Sierra-Release-WK2-Tests-EWS')
         self.setProperty('buildnumber', '12')
         self.expectLocalCommands(
-            ExpectMasterShellCommand(command=['unzip',
-                                              '-q',
-                                              '-o',
+            ExpectMasterShellCommand(command=['python3',
+                                              '../Shared/extract-zip',
                                               'public_html/results/macOS-Sierra-Release-WK2-Tests-EWS/1234-12.zip',
-                                              '-d',
                                               'public_html/results/macOS-Sierra-Release-WK2-Tests-EWS/1234-12',
                                               ])
             .exit(0),
@@ -12573,11 +12594,9 @@ class TestExtractTestResults(BuildStepMixinAdditions, unittest.TestCase):
         self.setProperty('buildername', 'iOS-12-Simulator-WK2-Tests-EWS')
         self.setProperty('buildnumber', '12')
         self.expectLocalCommands(
-            ExpectMasterShellCommand(command=['unzip',
-                                              '-q',
-                                              '-o',
+            ExpectMasterShellCommand(command=['python3',
+                                              '../Shared/extract-zip',
                                               'public_html/results/iOS-12-Simulator-WK2-Tests-EWS/1234-12-rerun.zip',
-                                              '-d',
                                               'public_html/results/iOS-12-Simulator-WK2-Tests-EWS/1234-12-rerun',
                                               ])
             .exit(0),
@@ -12594,11 +12613,9 @@ class TestExtractTestResults(BuildStepMixinAdditions, unittest.TestCase):
         self.setProperty('buildername', 'macOS-Sierra-Release-WK2-Tests-EWS')
         self.setProperty('buildnumber', '12')
         self.expectLocalCommands(
-            ExpectMasterShellCommand(command=['unzip',
-                                              '-q',
-                                              '-o',
+            ExpectMasterShellCommand(command=['python3',
+                                              '../Shared/extract-zip',
                                               'public_html/results/macOS-Sierra-Release-WK2-Tests-EWS/1234-12.zip',
-                                              '-d',
                                               'public_html/results/macOS-Sierra-Release-WK2-Tests-EWS/1234-12',
                                               ])
             .exit(2),
@@ -14546,7 +14563,7 @@ class TestConfigureBuild(BuildStepMixinAdditions, unittest.TestCase):
 
 
 class TestCheckOutSource(BuildStepMixinAdditions, unittest.TestCase):
-    ENV = dict(GIT_USER='webkit-commit-queue', GIT_PASSWORD='password')
+    ENV = dict()
 
     def setUp(self):
         self.longMessage = True

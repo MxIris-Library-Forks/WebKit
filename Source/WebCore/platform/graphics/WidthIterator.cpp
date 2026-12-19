@@ -327,7 +327,7 @@ void WidthIterator::startNewFontRangeIfNeeded(AdvanceInternalState& advanceInter
             if (advanceInternalState.fontChanged())
                 smallCapsState.clear();
             if (smallCapsState.shouldSynthesizeCharacter)
-                smallCapsState.setSmallCapsData(advanceInternalState.font.get(), fontDescription);
+                smallCapsState.setSmallCapsData(protect(advanceInternalState.font).get(), fontDescription);
         }
 
         advanceInternalState.nextRangeFont = fontForRange(advanceInternalState.font.get(), smallCapsState, smallCapsState.isSmallCaps);
@@ -343,7 +343,7 @@ static bool resetFontRangeIfNeeded(AdvanceInternalState& advanceInternalState, S
 
     if (!smallCapsState.synthesizedFont && smallCapsState.shouldSynthesizeCharacter) {
         // Rather than synthesize each character individually, we should synthesize the entire "run" if any character requires synthesis.
-        smallCapsState.setSmallCapsData(advanceInternalState.font.get(), fontDescription);
+        smallCapsState.setSmallCapsData(protect(advanceInternalState.font).get(), fontDescription);
         textIterator.reset(advanceInternalState.indexOfFontTransition);
         resetGlyphBuffer(advanceInternalState.glyphBuffer, advanceInternalState.lastGlyphCount);
         return true;
@@ -515,7 +515,7 @@ auto WidthIterator::calculateAdditionalWidth(GlyphBuffer& glyphBuffer, GlyphBuff
             bool forbidLeftExpansion = isLeftmostCharacter && m_run.expansionBehavior().left == ExpansionBehavior::Behavior::Forbid;
             bool forbidRightExpansion = isRightmostCharacter && m_run.expansionBehavior().right == ExpansionBehavior::Behavior::Forbid;
 
-            bool isIdeograph = FontCascade::canExpandAroundIdeographsInComplexText() && isCJKIdeographOrSymbol(character);
+            bool isIdeograph = TextRenderingPolicies::isExpansionOpportunityIdeograph(character);
 
             if (treatAsSpace || isIdeograph || forceLeftExpansion || forceRightExpansion) {
                 auto [expandLeft, expandRight] = expansionLocation(isIdeograph, treatAsSpace, ltr(), m_isAfterExpansion, forbidLeftExpansion, forbidRightExpansion, forceLeftExpansion, forceRightExpansion);

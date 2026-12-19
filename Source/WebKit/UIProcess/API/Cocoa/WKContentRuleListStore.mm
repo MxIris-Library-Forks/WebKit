@@ -30,7 +30,7 @@
 #import "APIContentRuleListStore.h"
 #import "NetworkCacheFileSystem.h"
 #import "WKErrorInternal.h"
-#import "WebPrivacyHelpers.h"
+#import "WebPrivacyContentRuleListController.h"
 #import <wtf/BlockPtr.h>
 #import <wtf/CompletionHandler.h>
 #import <wtf/MainThread.h>
@@ -235,6 +235,19 @@ WK_OBJECT_DEALLOC_ON_MAIN_THREAD(WKContentRuleListStore);
 #pragma clang diagnostic pop
         } else
             rawHandler(source.createNSString().get());
+    });
+#endif
+}
+
+- (void)_lookUpContentRuleListFileAtURL:(NSURL *)fileURL identifier:(NSString *)identifier cssSelectorsAllowed:(BOOL)cssSelectorsAllowed completionHandler:(void (^)(WKContentRuleList *, NSError *))completionHandler
+{
+#if ENABLE(CONTENT_EXTENSIONS)
+    auto cssSelectorsPolicy = cssSelectorsAllowed ? WebCore::ContentExtensions::CSSSelectorsAllowed::Yes : WebCore::ContentExtensions::CSSSelectorsAllowed::No;
+    protect(*_contentRuleListStore)->lookupContentRuleListFile(fileURL.path, identifier, cssSelectorsPolicy, [completionHandler = makeBlockPtr(completionHandler)](RefPtr<API::ContentRuleList> contentRuleList, std::error_code error) {
+        if (error)
+            return completionHandler(nil, [NSError errorWithDomain:WKErrorDomain code:toWKErrorCode(error) userInfo:nil]);
+
+        completionHandler(wrapper(WTF::move(contentRuleList)).get(), nil);
     });
 #endif
 }

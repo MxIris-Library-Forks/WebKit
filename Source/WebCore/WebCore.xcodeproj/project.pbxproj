@@ -10456,7 +10456,6 @@
 		2D5C9CFE19C7B52E00B3C5C1 /* PageOverlayController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PageOverlayController.h; sourceTree = "<group>"; };
 		2D673E482A9CF2B000E2B4F0 /* CryptoAlgorithmX25519.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = CryptoAlgorithmX25519.cpp; sourceTree = "<group>"; };
 		2D673E492A9CF2B100E2B4F0 /* CryptoAlgorithmX25519.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CryptoAlgorithmX25519.h; sourceTree = "<group>"; };
-		2D6E468217D660F500ECF8BB /* PDFDocumentImageMac.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = PDFDocumentImageMac.mm; sourceTree = "<group>"; };
 		2D6F3E8A1C1ECB1C0061DBD4 /* MockPageOverlay.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MockPageOverlay.cpp; sourceTree = "<group>"; };
 		2D6F3E8B1C1ECB1C0061DBD4 /* MockPageOverlay.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MockPageOverlay.h; sourceTree = "<group>"; };
 		2D6F3E8C1C1ECB1C0061DBD4 /* MockPageOverlay.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = MockPageOverlay.idl; sourceTree = "<group>"; };
@@ -17395,7 +17394,7 @@
 		A146D3201F99CA3E00D29196 /* JSMockPaymentAddress.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = JSMockPaymentAddress.cpp; sourceTree = "<group>"; };
 		A146D3241F99D69800D29196 /* MockPaymentContact.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MockPaymentContact.h; sourceTree = "<group>"; };
 		A14806382EBD276B0034CE8D /* MediaPlayerPrivateWirelessPlayback.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MediaPlayerPrivateWirelessPlayback.h; sourceTree = "<group>"; };
-		A14806392EBD276B0034CE8D /* MediaPlayerPrivateWirelessPlayback.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = MediaPlayerPrivateWirelessPlayback.cpp; sourceTree = "<group>"; };
+		A14806392EBD276B0034CE8D /* MediaPlayerPrivateWirelessPlayback.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = MediaPlayerPrivateWirelessPlayback.mm; sourceTree = "<group>"; };
 		A148328C187F508700DA63A6 /* WAKAppKitStubs.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WAKAppKitStubs.h; sourceTree = "<group>"; };
 		A148328D187F508700DA63A6 /* WAKAppKitStubs.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WAKAppKitStubs.mm; sourceTree = "<group>"; };
 		A148328E187F508700DA63A6 /* WAKClipView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WAKClipView.h; sourceTree = "<group>"; };
@@ -18904,7 +18903,7 @@
 		B27535330B053814002CE64F /* IntRectCG.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = IntRectCG.cpp; sourceTree = "<group>"; };
 		B27535340B053814002CE64F /* IntSizeCG.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = IntSizeCG.cpp; sourceTree = "<group>"; };
 		B27535350B053814002CE64F /* PathCG.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = PathCG.cpp; sourceTree = "<group>"; };
-		B27535360B053814002CE64F /* PDFDocumentImage.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = PDFDocumentImage.cpp; sourceTree = "<group>"; };
+		B27535360B053814002CE64F /* PDFDocumentImage.mm */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.objcpp; path = PDFDocumentImage.mm; sourceTree = "<group>"; };
 		B27535370B053814002CE64F /* PDFDocumentImage.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = PDFDocumentImage.h; sourceTree = "<group>"; };
 		B27535380B053814002CE64F /* Color.cpp */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.cpp.cpp; path = Color.cpp; sourceTree = "<group>"; };
 		B27535390B053814002CE64F /* Color.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = Color.h; sourceTree = "<group>"; };
@@ -37209,8 +37208,6 @@
 				0FE6C76B1FBFB7A60025C053 /* ColorUtilities.cpp */,
 				0FE6C76C1FBFB7A60025C053 /* ColorUtilities.h */,
 				7C9A3E232F1B4C0D00A1B2C3 /* ColorWhitePoint.h */,
-				C2F4E7881E45AEDF006D7105 /* ComplexTextController.cpp */,
-				C2F4E7891E45AEDF006D7105 /* ComplexTextController.h */,
 				1C84BE4126D3939F002D61FC /* ComposedCharacterClusterTextIterator.h */,
 				726516E52C9CB59900647895 /* ContentsFormat.cpp */,
 				726516E42C9BB70E00647895 /* ContentsFormat.h */,
@@ -37268,16 +37265,6 @@
 				BCB92D4E1293550B00C8387F /* FontBaseline.h */,
 				B2C3DA510D006CD600EF6F26 /* FontCache.cpp */,
 				B2C3DA520D006CD600EF6F26 /* FontCache.h */,
-				B2C3DA4F0D006CD600EF6F26 /* FontCascade.cpp */,
-				B2C3DA500D006CD600EF6F26 /* FontCascade.h */,
-				32D3104E274C687B0033AB2F /* FontCascadeCache.cpp */,
-				32EAFB8B274C5EA500650557 /* FontCascadeCache.h */,
-				E4E8B4F0216B8B5F00B8834D /* FontCascadeDescription.cpp */,
-				E4E8B4F2216B8B6000B8834D /* FontCascadeDescription.h */,
-				CD671CA32F5E144F00B387A2 /* FontCascadeEnums.h */,
-				B2C3DA560D006CD600EF6F26 /* FontCascadeFonts.cpp */,
-				B2C3DA570D006CD600EF6F26 /* FontCascadeFonts.h */,
-				CD28D6E92F5F47DA008D8F59 /* FontCascadeInlines.h */,
 				1C26671926FA7F2E00117073 /* FontCreationContext.h */,
 				7A293F5129945A100033D744 /* FontCustomPlatformData.h */,
 				37ACCE620DA2AA960089E602 /* FontDescription.cpp */,
@@ -37303,9 +37290,6 @@
 				371F4FFA0D25E7F300ECE0D5 /* FontRanges.h */,
 				C2AB0AF41E6B3C6C001348C5 /* FontSelectionAlgorithm.cpp */,
 				C2AB0AF51E6B3C6C001348C5 /* FontSelectionAlgorithm.h */,
-				0F376F3F2994C58D004CA2F9 /* FontSelector.cpp */,
-				B2C3DA5A0D006CD600EF6F26 /* FontSelector.h */,
-				E419041E1CC6486B00C35F5D /* FontSelectorClient.h */,
 				5B416B5D29C4F1F3002ECA1B /* FontSizeAdjust.h */,
 				4A6E9FC513C17D570046A7F8 /* FontTaggedSettings.cpp */,
 				4A6E9FC613C17D570046A7F8 /* FontTaggedSettings.h */,
@@ -37447,8 +37431,8 @@
 				F429261725264D4400007898 /* MediaPlayerIdentifier.h */,
 				CD90C0702992D5D6004C21AD /* MediaPlayerPrivate.cpp */,
 				079F5E4B0F3BEBEA005E0782 /* MediaPlayerPrivate.h */,
-				A14806392EBD276B0034CE8D /* MediaPlayerPrivateWirelessPlayback.cpp */,
 				A14806382EBD276B0034CE8D /* MediaPlayerPrivateWirelessPlayback.h */,
+				A14806392EBD276B0034CE8D /* MediaPlayerPrivateWirelessPlayback.mm */,
 				518C1C4C2E212AF700083695 /* MediaReorderQueue.h */,
 				512F29252BA2BD6500F1C326 /* MediaResourceSniffer.cpp */,
 				512F29242BA2BD6500F1C326 /* MediaResourceSniffer.h */,
@@ -37568,8 +37552,6 @@
 				72F7E742279B8F7400D82D2D /* SourceImage.cpp */,
 				72F7E744279B8F7400D82D2D /* SourceImage.h */,
 				7C83DE851D04CBD400FEBCF3 /* SpringSolver.h */,
-				B23540F00D00782E002382FA /* StringTruncator.cpp */,
-				B23540F10D00782E002382FA /* StringTruncator.h */,
 				087558C413B4A57D00F49307 /* SurrogatePairAwareTextIterator.h */,
 				32899FB7274B410C00855A9D /* SystemFallbackFontCache.cpp */,
 				32899FB9274B410C00855A9D /* SystemFallbackFontCache.h */,
@@ -37577,10 +37559,6 @@
 				1C4C77DF284DA83900BD0936 /* SystemFontDatabase.h */,
 				95E9F44427C9A39B00945337 /* SystemImage.h */,
 				3BB6B80F22A7D311003A2A69 /* TabSize.h */,
-				1411DCB0164C39A800D49BC1 /* TextMeasurementCache.h */,
-				376DCCE013B4F966002EBEFC /* TextRun.cpp */,
-				A824B4640E2EF2EA0081A7B7 /* TextRun.h */,
-				321111B6283AE4400067D300 /* TextRunHash.h */,
 				097FAF72C5375C251BA9D114 /* TextShaper.h */,
 				C82BFDFCB327B9DFAD02E838 /* TextShapingResult.cpp */,
 				D1A2C3C4AB73C13710C63CAB /* TextShapingResult.h */,
@@ -37614,8 +37592,6 @@
 				0D54CF5D301D5E6900DEB1E8 /* WebGPUFramePacer.h */,
 				5AB19B9628650168004B5DE2 /* WebMResourceClient.cpp */,
 				5AB19B9728650168004B5DE2 /* WebMResourceClient.h */,
-				939B02EC0EA2DBC400C54570 /* WidthIterator.cpp */,
-				939B02ED0EA2DBC400C54570 /* WidthIterator.h */,
 				501BAAA813950E2C00F7ACEB /* WindRule.h */,
 				379919941200DDF400EA041C /* WOFFFileFormat.cpp */,
 				379919951200DDF400EA041C /* WOFFFileFormat.h */,
@@ -42898,6 +42874,7 @@
 				FD08A879175D3926002CD360 /* shapes */,
 				BC8C8FAA0DDCD2F200B592F4 /* style */,
 				088C2F7412390080003D65CE /* svg */,
+				9D18A8C2AD388E6995A6D282 /* text */,
 				E47C391E1FE6E08C00BBBC6B /* updating */,
 				48B5BF3629CA691700FEBE3B /* AccessibilityRegionContext.cpp */,
 				48B5BF3529CA691700FEBE3B /* AccessibilityRegionContext.h */,
@@ -44707,19 +44684,10 @@
 		09DF9138212191A849283C6A /* pdf */ = {
 			isa = PBXGroup;
 			children = (
-				AE08653CBE1B3B62FE56DB3C /* mac */,
-				B27535360B053814002CE64F /* PDFDocumentImage.cpp */,
 				B27535370B053814002CE64F /* PDFDocumentImage.h */,
+				B27535360B053814002CE64F /* PDFDocumentImage.mm */,
 			);
 			path = pdf;
-			sourceTree = "<group>";
-		};
-		AE08653CBE1B3B62FE56DB3C /* mac */ = {
-			isa = PBXGroup;
-			children = (
-				2D6E468217D660F500ECF8BB /* PDFDocumentImageMac.mm */,
-			);
-			path = mac;
 			sourceTree = "<group>";
 		};
 		9501F5EF37FF705CF7C30324 /* svg */ = {
@@ -44756,6 +44724,36 @@
 				7AFD16D02C63F64200B51D1A /* ImageAdapterCocoa.mm */,
 			);
 			path = cocoa;
+			sourceTree = "<group>";
+		};
+		9D18A8C2AD388E6995A6D282 /* text */ = {
+			isa = PBXGroup;
+			children = (
+				C2F4E7881E45AEDF006D7105 /* ComplexTextController.cpp */,
+				C2F4E7891E45AEDF006D7105 /* ComplexTextController.h */,
+				B2C3DA4F0D006CD600EF6F26 /* FontCascade.cpp */,
+				B2C3DA500D006CD600EF6F26 /* FontCascade.h */,
+				32D3104E274C687B0033AB2F /* FontCascadeCache.cpp */,
+				32EAFB8B274C5EA500650557 /* FontCascadeCache.h */,
+				E4E8B4F0216B8B5F00B8834D /* FontCascadeDescription.cpp */,
+				E4E8B4F2216B8B6000B8834D /* FontCascadeDescription.h */,
+				CD671CA32F5E144F00B387A2 /* FontCascadeEnums.h */,
+				B2C3DA560D006CD600EF6F26 /* FontCascadeFonts.cpp */,
+				B2C3DA570D006CD600EF6F26 /* FontCascadeFonts.h */,
+				CD28D6E92F5F47DA008D8F59 /* FontCascadeInlines.h */,
+				0F376F3F2994C58D004CA2F9 /* FontSelector.cpp */,
+				B2C3DA5A0D006CD600EF6F26 /* FontSelector.h */,
+				E419041E1CC6486B00C35F5D /* FontSelectorClient.h */,
+				B23540F00D00782E002382FA /* StringTruncator.cpp */,
+				B23540F10D00782E002382FA /* StringTruncator.h */,
+				1411DCB0164C39A800D49BC1 /* TextMeasurementCache.h */,
+				376DCCE013B4F966002EBEFC /* TextRun.cpp */,
+				A824B4640E2EF2EA0081A7B7 /* TextRun.h */,
+				321111B6283AE4400067D300 /* TextRunHash.h */,
+				939B02EC0EA2DBC400C54570 /* WidthIterator.cpp */,
+				939B02ED0EA2DBC400C54570 /* WidthIterator.h */,
+			);
+			path = text;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */

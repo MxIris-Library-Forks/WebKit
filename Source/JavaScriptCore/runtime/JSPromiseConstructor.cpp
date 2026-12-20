@@ -42,7 +42,7 @@
 #include "JSPromisePrototype.h"
 #include "Microtask.h"
 #include "MicrotaskQueueInlines.h"
-#include "ObjectConstructor.h"
+#include "ObjectConstructorInlines.h"
 #include "VMInlines.h"
 
 namespace JSC {
@@ -228,43 +228,21 @@ static ALWAYS_INLINE void forEachInKeyedPromiseCombinatorInput(JSGlobalObject* g
         throwTypeError(globalObject, scope, "Keyed promise combinators require that the first argument be an object"_s);
         return;
     }
-    JSObject* object = asObject(promises);
-
-    // FIXME: Add a callback-based API for enumerating own properties, like forEachInIterable, and use it here.
-    PropertyNameArrayBuilder properties(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
-    object->methodTable()->getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Include);
-    RETURN_IF_EXCEPTION(scope, void());
 
     uint64_t index = 0;
-    size_t numProperties = properties.size();
-    for (size_t i = 0; i < numProperties; ++i) {
-        const auto& propertyName = properties[i];
-        ASSERT(!propertyName.isPrivateName());
-
-        PropertySlot slot(object, PropertySlot::InternalMethodType::GetOwnProperty);
-        bool hasProperty = object->methodTable()->getOwnPropertySlot(object, globalObject, propertyName, slot);
-        RETURN_IF_EXCEPTION(scope, void());
-        if (!hasProperty)
-            continue;
-        if (slot.attributes() & PropertyAttribute::DontEnum)
-            continue;
-
-        JSValue value;
-        if (!slot.isTaintedByOpaqueObject()) [[likely]]
-            value = slot.getValue(globalObject, propertyName);
-        else
-            value = object->get(globalObject, propertyName);
-        RETURN_IF_EXCEPTION(scope, void());
+    scope.release();
+    forEachEnumerableOwnProperty(globalObject, asObject(promises), PropertyNameMode::StringsAndSymbols, [&](VM& vm, JSGlobalObject* globalObject, const Identifier& propertyName, JSValue value) {
+        auto scope = DECLARE_THROW_SCOPE(vm);
 
         values->putDirectIndex(globalObject, index, identifierToJSValue(vm, propertyName));
         RETURN_IF_EXCEPTION(scope, void());
         values->putDirectIndex(globalObject, index + 1, jsUndefined());
         RETURN_IF_EXCEPTION(scope, void());
 
+        scope.release();
         callback(vm, globalObject, value, index + 1);
-        RETURN_IF_EXCEPTION(scope, void());
         index += 2;
-    }
+    });
 }
 
 template<PromiseCombinatorMode mode>
@@ -317,21 +295,19 @@ void resolvePromiseCombinator(JSGlobalObject* globalObject, JSPromiseCombinators
     uncheckedDowncast<JSPromise>(globalContext->promise())->resolve(globalObject, vm, result);
 }
 
-static void resolvePromiseCombinatorSlow(JSGlobalObject* globalObject, JSPromiseCombinatorsGlobalContext* globalContext, JSValue resolve)
+static JSValue resolvePromiseCombinatorSlow(JSGlobalObject* globalObject, JSPromiseCombinatorsGlobalContext* globalContext, JSValue resolve)
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     auto* result = promiseCombinatorResult(globalObject, globalContext);
-    RETURN_IF_EXCEPTION(scope, void());
+    RETURN_IF_EXCEPTION(scope, { });
 
     auto resolveArguments = WTF::toArray<EncodedJSValue>({
         JSValue::encode(result),
     });
     auto resolveCallData = getCallDataInline(resolve);
-    scope.release();
-    // FIXME: Return the result of this call from the element functions, as the spec requires. Promise.any has the same issue.
-    call(globalObject, resolve, resolveCallData, jsUndefined(), ArgList { resolveArguments.data(), resolveArguments.size() });
+    RELEASE_AND_RETURN(scope, call(globalObject, resolve, resolveCallData, jsUndefined(), ArgList { resolveArguments.data(), resolveArguments.size() }));
 }
 
 static JSObject* promiseRaceSlow(JSGlobalObject* globalObject, CallFrame* callFrame, JSValue thisValue)
@@ -785,10 +761,8 @@ JSC_DEFINE_HOST_FUNCTION(promiseAllSlowFulfillFunction, (JSGlobalObject* globalO
 
     uint32_t count = globalContext->remainingElementsCount() - 1;
     globalContext->setRemainingElementsCount(count);
-    if (!count) {
-        scope.release();
-        resolvePromiseCombinatorSlow(globalObject, globalContext, resolve);
-    }
+    if (!count)
+        RELEASE_AND_RETURN(scope, JSValue::encode(resolvePromiseCombinatorSlow(globalObject, globalContext, resolve)));
 
     return JSValue::encode(jsUndefined());
 }
@@ -1146,10 +1120,8 @@ JSC_DEFINE_HOST_FUNCTION(promiseAllSettledSlowFulfillFunction, (JSGlobalObject* 
 
     uint32_t count = globalContext->remainingElementsCount() - 1;
     globalContext->setRemainingElementsCount(count);
-    if (!count) {
-        scope.release();
-        resolvePromiseCombinatorSlow(globalObject, globalContext, resolve);
-    }
+    if (!count)
+        RELEASE_AND_RETURN(scope, JSValue::encode(resolvePromiseCombinatorSlow(globalObject, globalContext, resolve)));
 
     return JSValue::encode(jsUndefined());
 }
@@ -1188,10 +1160,8 @@ JSC_DEFINE_HOST_FUNCTION(promiseAllSettledSlowRejectFunction, (JSGlobalObject* g
 
     uint32_t count = globalContext->remainingElementsCount() - 1;
     globalContext->setRemainingElementsCount(count);
-    if (!count) {
-        scope.release();
-        resolvePromiseCombinatorSlow(globalObject, globalContext, resolve);
-    }
+    if (!count)
+        RELEASE_AND_RETURN(scope, JSValue::encode(resolvePromiseCombinatorSlow(globalObject, globalContext, resolve)));
 
     return JSValue::encode(jsUndefined());
 }
@@ -1548,8 +1518,7 @@ JSC_DEFINE_HOST_FUNCTION(promiseAnySlowRejectFunction, (JSGlobalObject* globalOb
             JSValue::encode(aggregateError),
         });
         auto rejectCallData = getCallDataInline(reject);
-        scope.release();
-        call(globalObject, reject, rejectCallData, jsUndefined(), ArgList { rejectArguments.data(), rejectArguments.size() });
+        RELEASE_AND_RETURN(scope, JSValue::encode(call(globalObject, reject, rejectCallData, jsUndefined(), ArgList { rejectArguments.data(), rejectArguments.size() })));
     }
 
     return JSValue::encode(jsUndefined());

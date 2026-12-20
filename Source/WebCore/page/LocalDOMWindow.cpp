@@ -2683,8 +2683,10 @@ void LocalDOMWindow::dispatchEventWithoutDebuggerDeferral(Event& event, EventTar
     }
 
     // FIXME: We should use EventDispatcher everywhere.
-    fireEventListeners(event, EventInvokePhase::Capturing);
-    fireEventListeners(event, EventInvokePhase::Bubbling);
+    if (!event.propagationStopped())
+        fireEventListeners(event, EventInvokePhase::Capturing);
+    if (!event.propagationStopped())
+        fireEventListeners(event, EventInvokePhase::Bubbling);
 
     if (hasListenersForEvent)
         InspectorInstrumentation::didDispatchEventOnWindow(protectedFrame.get(), event);
@@ -3094,7 +3096,7 @@ ExceptionOr<RefPtr<Frame>> LocalDOMWindow::createWindow(const String& urlString,
     }
 
     RefPtr openerDocument = openerFrame.document();
-    if (frameLoadRequest.resourceRequest().url().protocolIsBlob() && !protect(openerDocument->securityOrigin())->isSameOriginAs(protect(openerDocument->topOrigin()))) {
+    if (frameLoadRequest.resourceRequest().url().protocolIsBlob() && !protect(openerDocument->securityOrigin())->isSameSiteAs(protect(openerDocument->topOrigin()))) {
         frameLoadRequest.setFrameName(blankTargetFrameName());
         windowFeatures.noopener = true;
     }

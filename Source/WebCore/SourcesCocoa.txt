@@ -226,8 +226,7 @@ loader/cocoa/PrivateClickMeasurementCocoa.mm @nonARC
 loader/cocoa/ResourceLoaderCocoa.mm @nonARC
 loader/cocoa/SubresourceLoaderCocoa.mm @nonARC
 loader/images/cocoa/ImageAdapterCocoa.mm @nonARC
-loader/images/pdf/PDFDocumentImage.cpp
-loader/images/pdf/mac/PDFDocumentImageMac.mm @nonARC
+loader/images/pdf/PDFDocumentImage.mm @nonARC
 loader/ios/LegacyPreviewLoader.mm @nonARC
 page/CaptionUserPreferencesMediaAF.cpp
 page/cocoa/CaptionUserPreferencesMediaAFCocoa.mm @nonARC
@@ -372,6 +371,7 @@ platform/gamepad/mac/LogitechGamepad.cpp
 platform/gamepad/mac/MultiGamepadProvider.mm @nonARC
 platform/gamepad/mac/StadiaHIDGamepad.cpp
 platform/graphics/MediaPlaybackTargetPicker.cpp
+platform/graphics/MediaPlayerPrivateWirelessPlayback.mm @nonARC
 platform/graphics/avfoundation/AVTrackPrivateAVFObjCImpl.mm @nonARC @no-unify-when(bundle<=8)
 platform/graphics/avfoundation/AudioSourceProviderAVFObjC.mm @nonARC @no-unify-when(bundle<=8)
 platform/graphics/avfoundation/AudioVideoRendererAVFObjC.mm @nonARC

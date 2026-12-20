@@ -696,7 +696,7 @@ void Navigation::rejectFinishedPromise(NavigationAPIMethodTracker* apiMethodTrac
 
     JSC::JSLockHolder locker(globalObject->vm());
     auto exception = Exception(ExceptionCode::AbortError, "Navigation aborted"_s);
-    auto domException = createDOMException(*globalObject, exception.isolatedCopy());
+    auto domException = createDOMException(*globalObject, Exception { exception });
     rejectFinishedPromise(apiMethodTracker, exception, domException);
 }
 
@@ -903,7 +903,7 @@ bool Navigation::documentCanHaveURLRewritten(const Document& document, const URL
     if (!documentOrigin->isSameOriginAs(targetOrigin))
         return false;
 
-    if (!equal(documentURL.user(), targetURL.user()) || !equal(documentURL.password(), targetURL.password()))
+    if (!equal(documentURL.username(), targetURL.username()) || !equal(documentURL.encodedPassword(), targetURL.encodedPassword()))
         return false;
 
     if (targetURL.protocolIsInHTTPFamily())
@@ -1076,7 +1076,7 @@ void Navigation::abortOngoingNavigation(NavigateEvent& event)
 
     JSC::JSLockHolder locker(globalObject->vm());
     auto exception = Exception(ExceptionCode::AbortError, "Navigation aborted"_s);
-    auto domException = createDOMException(*globalObject, exception.isolatedCopy());
+    auto domException = createDOMException(*globalObject, Exception { exception });
 
     auto error = JSC::createError(globalObject, "Navigation aborted"_s);
 

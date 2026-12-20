@@ -97,12 +97,10 @@
 #include "RenderSVGModelObject.h"
 #include "RenderSVGPath.h"
 #include "RenderSVGResourceFilterPrimitive.h"
-#include "RenderSVGResourceGradient.h"
 #include "RenderSVGShape.h"
 #include "RenderSVGText.h"
 #include "RenderScrollbar.h"
 #include "RenderScrollbarPart.h"
-#include "RenderScrollbarTheme.h"
 #include "RenderTable.h"
 #include "RenderTableCell.h"
 #include "RenderTableCol.h"
@@ -128,7 +126,6 @@
 #include "ScrollAnchoringController.h"
 #include "ScrollableArea.h"
 #include "ScrollbarsController.h"
-#include "Settings.h"
 #include "StyleColorResolver.h"
 #include "StyleComputedStyle+GettersInlines.h"
 #include "StyleComputedStyle+InitialInlines.h"
@@ -1816,15 +1813,6 @@ void StyleChangeInvalidation::updateViewRegistrations(const Style::ComputedStyle
     CheckedRef renderView = m_renderer->view();
 
     auto updateRenderViewCounts = [&] {
-        bool hadOutline = oldStyle && oldStyle->hasOutline();
-        bool hasOutline = newStyle->hasOutline();
-        if (hadOutline != hasOutline) {
-            if (hasOutline)
-                renderView->incrementRendersWithOutline();
-            else
-                renderView->decrementRendersWithOutline();
-        }
-
         bool hadNamedPage = oldStyle && oldStyle->pageName().isCustomIdent();
         bool hasNamedPage = newStyle->pageName().isCustomIdent();
         if (hadNamedPage != hasNamedPage) {

@@ -2120,28 +2120,6 @@ void RenderLayer::setBehavesAsFixed(bool behavesAsFixed)
     m_behavesAsFixed = behavesAsFixed;
 }
 
-void RenderLayer::setHasVisibleContent()
-{ 
-    if (m_hasVisibleContent && !m_visibleContentStatusDirty) {
-        ASSERT(!parent() || parent()->m_visibleDescendantStatusDirty || parent()->hasVisibleDescendant());
-        return;
-    }
-
-    m_visibleContentStatusDirty = false; 
-    m_hasVisibleContent = true;
-    computeRepaintRects(renderer().containerForRepaint().renderer.get());
-    setNeedsPositionUpdate();
-    if (!isNormalFlowOnly()) {
-        // We don't collect invisible layers in z-order lists if they are not composited.
-        // As we became visible, we need to dirty our stacking containers ancestors to be properly
-        // collected.
-        dirtyHiddenStackingContextAncestorZOrderLists();
-    }
-
-    if (parent())
-        parent()->dirtyAncestorChainVisibleDescendantStatus();
-}
-
 void RenderLayer::dirtyVisibleContentStatus() 
 { 
     m_visibleContentStatusDirty = true;
@@ -3102,12 +3080,6 @@ static RenderLayer* findCommonAncestor(const RenderLayer& firstLayer, const Rend
 RenderLayer* RenderLayer::commonAncestorWithLayer(const RenderLayer& layer) const
 {
     return findCommonAncestor(*this, layer);
-}
-
-void RenderLayer::convertToPixelSnappedLayerCoords(const RenderLayer* ancestorLayer, IntPoint& roundedLocation, ColumnOffsetAdjustment adjustForColumns) const
-{
-    LayoutPoint location = convertToLayerCoords(ancestorLayer, roundedLocation, adjustForColumns);
-    roundedLocation = roundedIntPoint(location);
 }
 
 // Returns the layer reached on the walk up towards the ancestor.
@@ -4397,6 +4369,17 @@ void RenderLayer::paintLayerByApplyingTransform(GraphicsContext& context, const 
     paintLayerContentsAndReflection(context, scope.transformedPaintingInfo(), paintFlags);
 }
 
+// A LayerList only views the Vector backing one of our paint order lists, so it is invalid once
+// dirtyZOrderLists() clears that Vector. Painting should not mutate the render tree, but resolving a
+// ::highlight() style can complete a font load whose promise runs script that removes a layer.
+// Walking a snapshot of weak pointers keeps the walk on storage it owns and skips destroyed layers.
+auto RenderLayer::snapshotLayerList(const LayerList& list) -> LayerListSnapshot
+{
+    return WTF::map<layerListSnapshotInlineCapacity>(list, [](RenderLayer* layer) {
+        return InlineWeakPtr<RenderLayer> { layer };
+    });
+}
+
 void RenderLayer::paintList(LayerList layerIterator, GraphicsContext& context, const LayerPaintingInfo& paintingInfo, OptionSet<PaintLayerFlag> paintFlags)
 {
     if (layerIterator.begin() == layerIterator.end())
@@ -4405,11 +4388,10 @@ void RenderLayer::paintList(LayerList layerIterator, GraphicsContext& context, c
     if (!hasSelfPaintingLayerDescendant())
         return;
 
-#if ASSERT_ENABLED || ENABLE(SECURITY_ASSERTIONS)
-    LayerListMutationDetector mutationChecker(*this);
-#endif
-
-    for (auto* childLayer : layerIterator) {
+    for (auto& weakChildLayer : snapshotLayerList(layerIterator)) {
+        CheckedPtr childLayer = weakChildLayer.get();
+        if (!childLayer)
+            continue;
         if (paintFlags.contains(PaintLayerFlag::PaintingSkipDescendantViewTransition)) {
             if (childLayer->renderer().effectiveCapturedInViewTransition())
                 continue;
@@ -4986,18 +4968,6 @@ void RenderLayer::establishesTopLayerDidChange()
     }
 }
 
-RenderLayer* RenderLayer::enclosingFragmentedFlowAncestor() const
-{
-    RenderLayer* curr = parent();
-    for (; curr && !curr->isRenderFragmentedFlow(); curr = curr->parent()) {
-        if (curr->isStackingContext() && curr->isComposited()) {
-            // We only adjust the position of the first level of layers.
-            return nullptr;
-        }
-    }
-    return curr;
-}
-
 // Compute the z-offset of the point in the transformState.
 // This is effectively projecting a ray normal to the plane of ancestor, finding where that
 // ray intersects target, and computing the z delta between those two points.
@@ -5084,20 +5054,20 @@ bool RenderLayer::ignoresParentPerspectiveInSpatialPortalScene() const
     return false;
 }
 
-RenderLayer* RenderLayer::enclosingHostedSpatialPortalChildLayer() const
+CheckedPtr<RenderLayer> RenderLayer::enclosingHostedSpatialPortalChildLayer() const
 {
-    auto* promotedChild = RenderLayerCompositor::promotedSpatialPortalChildForLayer(const_cast<RenderLayer&>(*this));
-    if (!promotedChild || !CheckedPtr { promotedChild }->isHostedInSpatialPortalScene())
+    CheckedPtr promotedChild = RenderLayerCompositor::promotedSpatialPortalChildForLayer(const_cast<RenderLayer&>(*this));
+    if (!promotedChild || !promotedChild->isHostedInSpatialPortalScene())
         return nullptr;
     return promotedChild;
 }
 
-RenderLayer* RenderLayer::enclosingSpatialPortalLayerIfHosted() const
+CheckedPtr<RenderLayer> RenderLayer::enclosingSpatialPortalLayerIfHosted() const
 {
     CheckedPtr promotedChild = enclosingHostedSpatialPortalChildLayer();
     if (!promotedChild)
         return nullptr;
-    return const_cast<RenderLayer*>(RenderLayerCompositor::spatialPortalForPromotedChild(*promotedChild));
+    return const_cast<RenderLayer*>(RenderLayerCompositor::spatialPortalForPromotedChild(*promotedChild).get());
 }
 
 static LayoutSize rendererOffsetInPortal(const RenderLayerModelObject& childRenderer, const RenderLayerModelObject& portalRenderer)
@@ -5600,8 +5570,12 @@ RenderLayer::HitLayer RenderLayer::hitTestList(LayerList layerIterator, RenderLa
 
     RefPtr<HitTestingTransformState> flattenedTransformState;
     double unflattenedZOffset = 0;
-    for (auto iter = layerIterator.rbegin(); iter != layerIterator.rend(); ++iter) {
-        CheckedPtr childLayer = *iter;
+    // Walk a snapshot; see snapshotLayerList().
+    auto layers = snapshotLayerList(layerIterator);
+    for (auto iter = layers.rbegin(); iter != layers.rend(); ++iter) {
+        CheckedPtr childLayer = iter->get();
+        if (!childLayer)
+            continue;
 
         // If we're about to cross a flattening boundary, then pass the (lazily-initialized)
         // flattened transfomState to the child layer.
@@ -6379,14 +6353,21 @@ LayoutRect RenderLayer::calculateLayerBounds(const RenderLayer* ancestorLayer, c
         unionBounds.checkedUnite(childBounds);
     };
 
-    for (CheckedPtr childLayer : negativeZOrderLayers())
-        computeLayersUnion(*childLayer);
+    // Walk snapshots; see snapshotLayerList().
+    for (auto& weakChildLayer : snapshotLayerList(negativeZOrderLayers())) {
+        if (CheckedPtr childLayer = weakChildLayer.get())
+            computeLayersUnion(*childLayer);
+    }
 
-    for (CheckedPtr childLayer : positiveZOrderLayers())
-        computeLayersUnion(*childLayer);
+    for (auto& weakChildLayer : snapshotLayerList(positiveZOrderLayers())) {
+        if (CheckedPtr childLayer = weakChildLayer.get())
+            computeLayersUnion(*childLayer);
+    }
 
-    for (CheckedPtr childLayer : normalFlowLayers())
-        computeLayersUnion(*childLayer);
+    for (auto& weakChildLayer : snapshotLayerList(normalFlowLayers())) {
+        if (CheckedPtr childLayer = weakChildLayer.get())
+            computeLayersUnion(*childLayer);
+    }
 
     if (flags.contains(IncludeFilterOutsets) || (flags.contains(IncludePaintedFilterOutsets) && shouldPaintWithFilters(flags & IncludeCompositedDescendants ? PaintBehavior::FlattenCompositingLayers : OptionSet<PaintBehavior>()))) {
         auto outsets = filterOutsets();

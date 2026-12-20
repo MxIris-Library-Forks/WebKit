@@ -478,7 +478,6 @@ imported/w3c/web-platform-tests/css/mediaqueries/display-mode.html [ Pass ]
 
 imported/w3c/web-platform-tests/html/canvas/element/compositing/2d.composite.grid.no_filter.no_shadow.fillRect.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/element/compositing/2d.composite.grid.no_filter.no_shadow.pattern.html [ Pass ]
-imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.global-states.ctx-filter.rotation.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.global-states.no-cxt-filter.rotation.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/compositing/colr-glyph-composition.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-images-to-the-canvas/image-orientation/drawImage-from-bitmap-swap-width-height.tentative.html [ Pass ]
@@ -490,7 +489,6 @@ imported/w3c/web-platform-tests/html/canvas/offscreen/compositing/2d.composite.g
 imported/w3c/web-platform-tests/html/canvas/offscreen/compositing/2d.composite.grid.no_filter.no_shadow.fillRect.w.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/offscreen/compositing/2d.composite.grid.no_filter.no_shadow.pattern.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/offscreen/compositing/2d.composite.grid.no_filter.no_shadow.pattern.w.html [ Pass ]
-imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.global-states.ctx-filter.rotation.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.global-states.ctx-filter.rotation.w.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.global-states.no-cxt-filter.rotation.html [ Pass ]
 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.global-states.no-cxt-filter.rotation.w.html [ Pass ]
@@ -690,6 +688,7 @@ webkit.org/b/329406 imported/w3c/web-platform-tests/media-source/mediasource-see
 
 # MSE in worker requires a thread-safe MediaSource implementation, which the GStreamer ports lack.
 webkit.org/b/329641 imported/w3c/web-platform-tests/media-source/dedicated-worker/managed [ Failure ]
+webkit.org/b/329641 media/media-source/media-source-worker-webm-track-configuration-race.html [ Skip ]
 
 # NOTIFICATION_EVENT tests
 http/tests/workers/service/shownotification-allowed-document.html [ Pass ]
@@ -1014,6 +1013,8 @@ accessibility/mathml-multiscript-odd-postscripts.html [ Skip ]
 
 # AccessibilityUIElementAtspi doesn't implement mathEncloseNotation.
 accessibility/mathml-menclose-notation.html [ Skip ]
+# ATSPI doesn't move accessibility focus to an aria-activedescendant option of a text field.
+accessibility/combobox-text-field-active-descendant-focus.html [ Skip ]
 
 accessibility/dynamic-expanded-text.html [ Failure ]
 
@@ -5474,7 +5475,6 @@ webkit.org/b/331822 webanimations/custom-effect/custom-effect.html [ Pass Failur
 
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-keyboard-scroll.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-root.html [ Skip ]
-imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-single-axis-keyboard.html [ Skip ]
 # The test wheel scrolls the parent much further than the requested 50px, so the scroller of the second case ends up out of view.
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-single-axis.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-without-overflow.html [ Skip ]

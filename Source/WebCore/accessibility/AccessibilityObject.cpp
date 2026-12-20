@@ -1889,7 +1889,7 @@ bool AccessibilityObject::performShowMenuAction()
     // sendContextMenuEvent (which does not dispatch to subframes) hit-tests
     // in the correct frame. This is necessary for elements inside iframes.
     auto point = frameView->contentsToWindow(roundedIntPoint(elementRect().center()));
-    page->contextMenuController().showContextMenuAt(*frame, point);
+    protect(page->contextMenuController())->showContextMenuAt(*frame, point);
     return true;
 #else
     return false;
@@ -4902,6 +4902,10 @@ AXCoreObject::AccessibilityChildrenVector AccessibilityObject::relatedObjects(AX
 
 bool AccessibilityObject::shouldFocusActiveDescendant() const
 {
+    // A text field inside an ARIA 1.1 combobox is a combobox without having the role itself.
+    if (role() == AccessibilityRole::ComboBox)
+        return true;
+
     switch (ariaRoleAttribute()) {
     case AccessibilityRole::ComboBox:
     case AccessibilityRole::Group:

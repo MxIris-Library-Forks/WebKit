@@ -71,11 +71,60 @@ private func createButton(movingTitleAndImageOutOf subelements: inout [Intellige
 }
 #endif
 
+#if canImport(UIIntelligenceSupport, _version: 8429)
+private func createScrollable(for item: WKTextExtractionScrollableItem) -> IntelligenceElement.Scrollable {
+    var scrollableAxes: IntelligenceElement.Axis = []
+    if item.canScrollHorizontally {
+        scrollableAxes.insert(.horizontal)
+    }
+    if item.canScrollVertically {
+        scrollableAxes.insert(.vertical)
+    }
+    return IntelligenceElement.Scrollable(
+        boundsSize: item.visibleSize,
+        contentSize: item.contentSize,
+        contentOffset: item.contentOffset,
+        contentInsets: .zero,
+        scrollableAxes: scrollableAxes
+    )
+}
+#endif
+
+#if canImport(UIIntelligenceSupport.Radar193651939)
+private func createToggleTitle(for checkbox: WKTextExtractionTextFormControlItem) -> IntelligenceElement? {
+    guard !checkbox.label.isEmpty else {
+        return nil
+    }
+    let text = IntelligenceElement.Text(attributedText: AttributedString(checkbox.label), editable: nil)
+    return IntelligenceElement(boundingBox: checkbox.rectInWebView, content: .text(text))
+}
+
+private func createToggle(for checkbox: WKTextExtractionTextFormControlItem) -> IntelligenceElement.Toggle {
+    let state: IntelligenceElement.Toggle.State =
+        if checkbox.isIndeterminate { .mixed } else if checkbox.isChecked { .on } else { .off }
+    return IntelligenceElement.Toggle(
+        title: createToggleTitle(for: checkbox),
+        image: nil,
+        state: state,
+        style: checkbox.isSwitch ? .switch : .checkbox,
+        enablement: checkbox.isDisabled ? .disabled : .enabled
+    )
+}
+#endif
+
 private func createElementContent(for item: WKTextExtractionItem, subelements: inout [IntelligenceElement]) -> IntelligenceElement.Content {
     switch item {
     #if canImport(UIIntelligenceSupport, _version: 9052)
     case let container as WKTextExtractionContainerItem where container.container == .button:
         return .button(createButton(movingTitleAndImageOutOf: &subelements))
+    #endif
+    #if canImport(UIIntelligenceSupport, _version: 8429)
+    case let scrollable as WKTextExtractionScrollableItem where scrollable.canScrollHorizontally || scrollable.canScrollVertically:
+        return .scrollable(createScrollable(for: scrollable))
+    #endif
+    #if canImport(UIIntelligenceSupport.Radar193651939)
+    case let checkbox as WKTextExtractionTextFormControlItem where checkbox.controlType == "checkbox":
+        return .toggle(createToggle(for: checkbox))
     #endif
     case let text as WKTextExtractionTextItem:
         var content = AttributedString(text.content)

@@ -111,8 +111,6 @@ struct FontCachePrewarmInformation {
     Vector<String> fontNamesRequiringSystemFallback;
 
     bool isEmpty() const;
-    FontCachePrewarmInformation isolatedCopy() const & { return { crossThreadCopy(seenFamilies), crossThreadCopy(fontNamesRequiringSystemFallback) }; }
-    FontCachePrewarmInformation isolatedCopy() && { return { crossThreadCopy(WTF::move(seenFamilies)), crossThreadCopy(WTF::move(fontNamesRequiringSystemFallback)) }; }
 };
 
 enum class FontLookupOptions : uint8_t {
@@ -326,6 +324,7 @@ private:
         COMPtr<IDWriteFontCollection> fontCollection;
     };
     static CreateDWriteFactoryResult createDWriteFactory();
+    static AtomString fontSubstituteForFamily(const AtomString&);
 #endif
 
     friend class Font;
@@ -350,3 +349,5 @@ inline bool FontCachePrewarmInformation::isEmpty() const
 }
 
 }
+
+template<> inline constexpr bool WTF::isCrossThreadShareable<WebCore::FontCachePrewarmInformation> = true;

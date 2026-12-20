@@ -514,8 +514,6 @@ public:
     bool everHadLayout() const { return m_stateBitfields.hasFlag(StateFlag::EverHadLayout); }
     std::optional<bool> wasSkippedDuringLastLayoutDueToContentVisibility() const { return everHadLayout() ? std::make_optional(m_stateBitfields.hasFlag(StateFlag::WasSkippedDuringLastLayoutDueToContentVisibility)) : std::nullopt; }
 
-    static ScrollAnchoringController* searchParentChainForScrollAnchoringController(const RenderObject&);
-
     bool childrenInline() const { return m_stateBitfields.hasFlag(StateFlag::ChildrenInline); }
     virtual void setChildrenInline(bool b) { m_stateBitfields.setFlag(StateFlag::ChildrenInline, b); }
 
@@ -890,7 +888,12 @@ public:
         bool fullRepaintIsScheduled { false }; // Either the repaint container or a layer in-between has already been scheduled for full repaint.
         CheckedPtr<const RenderLayerModelObject> renderer { nullptr };
     };
+
+    // The repaint container used when this renderer moves or resizes.
     RepaintContainerStatus containerForRepaint() const;
+    // The repaint container used when the contents of this renderer change; renderers with pixel-moving filters act as a repaint container in this case.
+    RepaintContainerStatus containerForContentRepaint() const;
+
     // Actually do the repaint of rect r for this object which has been computed in the coordinate space
     // of repaintContainer. If repaintContainer is nullptr, repaint via the view.
     enum class ClipRepaintToLayer : bool { No, Yes };
@@ -1179,6 +1182,9 @@ protected:
     BoxDecorationState boxDecorationState() const { return m_stateBitfields.boxDecorationState(); }
 
 private:
+    enum class IncludeOwnFilterLayer : bool { No, Yes };
+    RepaintContainerStatus containerForRepaint(IncludeOwnFilterLayer) const;
+
     virtual RepaintRects localRectsForRepaint(RepaintOutlineBounds) const;
 
     void addAbsoluteRectForLayer(LayoutRect& result, RespectTransforms = RespectTransforms::No);

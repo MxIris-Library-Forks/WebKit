@@ -918,7 +918,7 @@ Internals::Internals(Document& document)
 
 #if ENABLE(WIRELESS_PLAYBACK_MEDIA_PLAYER)
     if (RefPtr mockMediaDeviceRouteController = m_mockMediaDeviceRouteController) {
-        m_mockMediaDeviceRouteController->setEnabled(false);
+        mockMediaDeviceRouteController->setEnabled(false);
         m_mockMediaDeviceRouteController = nullptr;
     }
 #endif
@@ -1593,8 +1593,8 @@ double Internals::animationsInterval() const
     if (!document)
         return INFINITY;
 
-    if (RefPtr timeline = document->existingTimeline())
-        return timeline->animationInterval().seconds();
+    if (CheckedPtr timelinesController = document->timelinesController())
+        return timelinesController->animationInterval().seconds();
     return INFINITY;
 }
 
@@ -1672,7 +1672,10 @@ Vector<Internals::AcceleratedAnimation> Internals::acceleratedAnimationsForEleme
 unsigned Internals::numberOfAnimationTimelineInvalidations() const
 {
     RefPtr localFrame = frame();
-    return localFrame ? protect(localFrame->document())->timeline().numberOfAnimationTimelineInvalidationsForTesting() : 0;
+    if (!localFrame)
+        return 0;
+    CheckedPtr timelinesController = protect(localFrame->document())->timelinesController();
+    return timelinesController ? timelinesController->numberOfAnimationTimelineInvalidationsForTesting() : 0;
 }
 
 double Internals::timeToNextAnimationTick(WebAnimation& animation) const

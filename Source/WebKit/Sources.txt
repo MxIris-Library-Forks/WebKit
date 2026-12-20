@@ -291,7 +291,6 @@ Shared/API/APIURLRequest.cpp
 Shared/API/c/WKArray.cpp
 Shared/API/c/WKContextMenuItem.cpp
 Shared/API/c/WKData.cpp
-Shared/API/c/WKDeprecatedFunctions.cpp
 Shared/API/c/WKDictionary.cpp
 Shared/API/c/WKErrorRef.cpp
 Shared/API/c/WKGeometry.cpp
@@ -346,6 +345,7 @@ UIProcess/FrameProcess.cpp
 UIProcess/GeolocationPermissionRequestManagerProxy.cpp @cost:3
 UIProcess/GeolocationPermissionRequestProxy.cpp
 UIProcess/GlobalPreferenceOverridesController.cpp
+UIProcess/JavaScriptEvaluationResultUIProcess.cpp
 UIProcess/LegacyGlobalSettings.cpp
 UIProcess/MediaKeySystemPermissionRequestManagerProxy.cpp @cost:4
 UIProcess/MediaKeySystemPermissionRequestProxy.cpp
@@ -550,6 +550,7 @@ UIProcess/Extensions/WebExtensionControllerConfiguration.cpp
 UIProcess/Extensions/WebExtensionDataRecord.cpp
 UIProcess/Extensions/WebExtensionDeclarativeNetRequestSQLiteStore.cpp
 UIProcess/Extensions/WebExtensionDynamicScripts.cpp
+UIProcess/Extensions/WebExtensionLocalizationUIProcess.cpp
 UIProcess/Extensions/WebExtensionMatchPattern.cpp
 UIProcess/Extensions/WebExtensionStorageSQLiteStore.cpp
 
@@ -565,7 +566,7 @@ UIProcess/Launcher/ProcessLauncher.cpp @no-unify-when(bundle<=8)
 
 UIProcess/Network/NetworkProcessProxy.cpp @cost:7
 
-UIProcess/GPU/GPUProcessPreferences.cpp
+UIProcess/GPU/GPUProcessPreferencesUIProcess.cpp
 UIProcess/GPU/GPUProcessProxy.cpp @cost:4
 
 UIProcess/Model/ModelProcessProxy.cpp
@@ -654,6 +655,8 @@ WebProcess/EncryptedMedia/MediaKeySystemPermissionRequestManager.cpp
 
 WebProcess/Extensions/WebExtensionContextProxy.cpp
 WebProcess/Extensions/WebExtensionControllerProxy.cpp
+WebProcess/Extensions/WebExtensionFrameIdentifierWebProcess.cpp
+WebProcess/Extensions/WebExtensionUtilitiesWebProcess.cpp
 
 WebProcess/Extensions/API/WebExtensionAPIAlarms.cpp
 WebProcess/Extensions/API/WebExtensionAPIEvent.cpp
@@ -903,6 +906,7 @@ WebProcess/WebPage/EventDispatcher.cpp @cost:3
 WebProcess/WebPage/FindIndicator.cpp
 WebProcess/WebPage/FindController.cpp @cost:3
 WebProcess/WebPage/IPCTestingAPI.cpp
+WebProcess/WebPage/JavaScriptEvaluationResultWebProcess.cpp
 WebProcess/WebPage/MomentumEventDispatcher.cpp
 WebProcess/WebPage/PageBanner.cpp
 WebProcess/WebPage/VisitedLinkTableController.cpp

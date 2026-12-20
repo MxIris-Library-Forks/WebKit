@@ -1,11 +1,4 @@
-Modules/identity/protocols/openid/ValidatedOpenID4VPRequest.h
-Modules/model-element/SpatialPortalController.cpp
 Modules/webaudio/AudioNode.cpp
-Modules/webxr/WebXRBoundedReferenceSpace.cpp
-Modules/webxr/WebXRInputSourceArray.cpp
-Modules/webxr/WebXRSession.cpp
-Modules/webxr/WebXRSystem.cpp
-Modules/webxr/WebXRWebGLSwapchain.cpp
 animation/AnimationTimelinesController.cpp
 animation/BlendingKeyframes.cpp
 animation/DocumentTimeline.cpp
@@ -256,13 +249,11 @@ platform/encryptedmedia/CDMProxy.h
 [ macOS ] platform/gamepad/mac/LogitechGamepad.cpp
 [ macOS ] platform/gamepad/mac/StadiaHIDGamepad.cpp
 platform/graphics/BezierUtilities.cpp
-platform/graphics/ComplexTextController.cpp
 platform/graphics/CornerShapeUtilities.cpp
 platform/graphics/FloatPointGraph.cpp
 platform/graphics/FloatPolygon.cpp
 platform/graphics/FloatSegment.h
 platform/graphics/FontCache.cpp
-platform/graphics/FontCascadeFonts.cpp
 platform/graphics/FontFeatureValues.cpp
 platform/graphics/FontInlines.h
 platform/graphics/FontPalette.cpp
@@ -282,7 +273,6 @@ platform/graphics/PlatformTimeRanges.cpp
 platform/graphics/SourceBufferPrivate.cpp
 platform/graphics/TrackPrivateBase.cpp
 platform/graphics/TransparencyLayerContextSwitcher.cpp
-platform/graphics/WidthIterator.cpp
 platform/graphics/avfoundation/CDMFairPlayStreaming.cpp
 platform/graphics/avfoundation/FormatDescriptionUtilities.cpp
 platform/graphics/avfoundation/ISOFairPlayStreamingPsshBox.cpp
@@ -360,7 +350,7 @@ platform/text/TextFlags.cpp
 platform/video-codecs/cocoa/GPUVideoEncoderVTBH264.mm
 rendering/AutoTableLayout.cpp
 rendering/CSSFilterRenderer.cpp
-rendering/EventRegion.cpp
+[ iOS ] rendering/EventRegion.cpp
 rendering/GridBaselineAlignment.cpp
 rendering/GridTrackSizingAlgorithm.cpp
 rendering/LayerAncestorClippingStack.cpp
@@ -407,6 +397,9 @@ rendering/svg/SVGTextLayoutAlgorithm.cpp
 rendering/svg/SVGTextQuery.cpp
 rendering/svg/legacy/LegacyRenderSVGPath.cpp
 rendering/svg/legacy/LegacyRenderSVGResourceContainer.cpp
+rendering/text/ComplexTextController.cpp
+rendering/text/FontCascadeFonts.cpp
+rendering/text/WidthIterator.cpp
 rendering/updating/RenderTreeBuilder.cpp
 rendering/updating/RenderTreeBuilderMultiColumn.cpp
 rendering/updating/RenderTreeUpdater.cpp
@@ -460,9 +453,6 @@ svg/graphics/filters/SVGFilterRenderer.cpp
 svg/properties/SVGAnimatedPropertyAnimator.h
 svg/properties/SVGAnimationAdditiveListFunctionImpl.h
 svg/properties/SVGPropertyList.h
-testing/WebFakeXRDevice.cpp
-testing/WebFakeXRInputController.cpp
-testing/WebXRTest.cpp
 workers/WorkerAnimationController.cpp
 workers/WorkerGlobalScope.cpp
 workers/WorkerMessagingProxy.cpp

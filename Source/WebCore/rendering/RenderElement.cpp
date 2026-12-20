@@ -1072,8 +1072,6 @@ void RenderElement::clearViewRegistrations()
     if (!hasInitializedStyle())
         return;
 
-    if (style->hasOutline())
-        renderView->decrementRendersWithOutline();
     if (style->filter().hasFilterThatMovesPixels())
         renderView->decrementRenderersWithPixelMovingFilter();
     if (style->pageName().isCustomIdent())
@@ -2038,7 +2036,7 @@ MarginRect RenderElement::absoluteAnchorRectWithScrollMargin(bool* insideFixed) 
 
 void RenderElement::issueRepaintForOutlineAuto(float outlineSize)
 {
-    auto focusRingRects = Paint::OutlinePainter::collectFocusRingRects(*this, LayoutPoint(), containerForRepaint().renderer.get());
+    auto focusRingRects = Paint::OutlinePainter::collectFocusRingRects(*this, LayoutPoint(), containerForContentRepaint().renderer.get());
 
     LayoutRect repaintRect;
     for (auto rect : focusRingRects) {
@@ -2349,18 +2347,6 @@ void RenderElement::updateReferencedSVGResources()
 bool RenderElement::addReferencedSVGResourceIfNeeded(SVGElement& targetElement, const AtomString& targetID)
 {
     return ensureReferencedSVGResources().addReferencedSVGResourceIfNeeded(targetElement, targetID);
-}
-
-void RenderElement::repaintRendererOrClientsOfReferencedSVGResources() const
-{
-    CheckedPtr enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first();
-    if (!enclosingResourceContainer) {
-        repaintOldAndNewPositionsForSVGRenderer();
-        return;
-    }
-
-    // This implicitly checks if LBSE is activated. If not, no 'RenderSVGResourceContainer' objects are present in the render tree.
-    enclosingResourceContainer->repaintAllClients();
 }
 
 void RenderElement::repaintClientsOfEnclosingSVGResourceContainer()

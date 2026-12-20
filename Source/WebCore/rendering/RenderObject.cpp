@@ -801,10 +801,10 @@ RenderBlock* RenderObject::containingBlock() const
     return containingBlockForRenderer(downcast<RenderElement>(*this));
 }
 
-// This function is similar in spirit to RenderText::absoluteRectsForRange, but returns rectangles
+// This function is similar in spirit to RenderText::absoluteQuadsForRange, but returns rectangles
 // which are annotated with additional state which helps iOS draw selections in its unique way.
 // No annotations are added in this class.
-// FIXME: Move to RenderText with absoluteRectsForRange()?
+// FIXME: Move to RenderText with absoluteQuadsForRange()?
 void RenderObject::collectSelectionGeometries(Vector<SelectionGeometry>& geometries, unsigned start, unsigned end)
 {
     Vector<FloatQuad> quads;
@@ -894,6 +894,16 @@ LayoutRect RenderObject::subtreePaintRootRect(LayoutRect& topLevelRect, RespectT
 
 RenderObject::RepaintContainerStatus RenderObject::containerForRepaint() const
 {
+    return containerForRepaint(IncludeOwnFilterLayer::No);
+}
+
+RenderObject::RepaintContainerStatus RenderObject::containerForContentRepaint() const
+{
+    return containerForRepaint(IncludeOwnFilterLayer::Yes);
+}
+
+RenderObject::RepaintContainerStatus RenderObject::containerForRepaint(IncludeOwnFilterLayer includeOwnFilterLayer) const
+{
     CheckedPtr<const RenderLayerModelObject> repaintContainer;
     auto fullRepaintAlreadyScheduled = false;
 
@@ -910,7 +920,8 @@ RenderObject::RepaintContainerStatus RenderObject::containerForRepaint() const
             }
             if (hasRenderersWithPixelMovingFilter) {
                 // A filter painted into an ancestor backing is not applied to the content of a composited descendant.
-                CheckedPtr pixelMovingFilterLayer = enclosingLayer->enclosingPixelMovingFilterLayer();
+                bool excludeSelf = includeOwnFilterLayer == IncludeOwnFilterLayer::No && &enclosingLayer->renderer() == this;
+                CheckedPtr pixelMovingFilterLayer = enclosingLayer->enclosingPixelMovingFilterLayer(excludeSelf ? ExcludeSelf : IncludeSelf);
                 if (pixelMovingFilterLayer && (!repaintContainer || pixelMovingFilterLayer->enclosingRepaintTargetLayer() == repaintContainer->layer())) {
                     fullRepaintAlreadyScheduled = enclosingLayer->scheduledFullRepaintCoversContentPaintedBy(*enclosingLayer);
                     return { fullRepaintAlreadyScheduled, &pixelMovingFilterLayer->renderer() };
@@ -1048,7 +1059,7 @@ NODELETE static inline bool fullRepaintIsScheduled(const RenderObject& renderer)
 
 void RenderObject::issueRepaint(std::optional<LayoutRect> partialRepaintRect, ClipRepaintToLayer clipRepaintToLayer, ForceRepaint forceRepaint, std::optional<LayoutBoxExtent> additionalRepaintOutsets) const
 {
-    auto repaintContainer = containerForRepaint();
+    auto repaintContainer = containerForContentRepaint();
     if (!repaintContainer.renderer)
         repaintContainer = { fullRepaintIsScheduled(*this), &view() };
 
@@ -1108,7 +1119,7 @@ void RenderObject::repaintSlowRepaintObject() const
     if (documentState().printing)
         return;
 
-    CheckedPtr repaintContainer = containerForRepaint().renderer;
+    CheckedPtr repaintContainer = containerForContentRepaint().renderer;
 
     auto clipRepaintToLayer = ClipRepaintToLayer::Yes;
     IntRect repaintRect;
@@ -2549,25 +2560,6 @@ Vector<FloatRect> RenderObject::clientBorderAndTextRects(const SimpleRange& rang
 Vector<FloatRect> RenderObject::clientTextRects(const SimpleRange& range)
 {
     return borderAndTextRects(range, CoordinateSpace::Client, { }, TextOnly::Yes);
-}
-
-ScrollAnchoringController* RenderObject::searchParentChainForScrollAnchoringController(const RenderObject& renderer)
-{
-    if (renderer.hasLayer()) {
-        if (CheckedPtr scrollableArea = downcast<RenderLayerModelObject>(renderer).layer()->scrollableArea()) {
-            auto* controller = scrollableArea->scrollAnchoringController();
-            if (controller && controller->hasAnchorElement())
-                return controller;
-        }
-    }
-    for (CheckedPtr enclosingLayer = renderer.enclosingLayer(); enclosingLayer; enclosingLayer = enclosingLayer->parent()) {
-        if (CheckedPtr scrollableArea = enclosingLayer->scrollableArea()) {
-            auto* controller = scrollableArea->scrollAnchoringController();
-            if (controller && controller->hasAnchorElement())
-                return controller;
-        }
-    }
-    return protect(renderer.view().frameView())->scrollAnchoringController();
 }
 
 void RenderObject::RepaintRects::transform(const TransformationMatrix& matrix)

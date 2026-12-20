@@ -56,7 +56,7 @@
 #include "InjectedBundle.h"
 #include "InjectedBundleHitTestResult.h"
 #include "InjectedBundleScriptWorld.h"
-#include "JavaScriptEvaluationResult.h"
+#include "JavaScriptEvaluationResultWebProcess.h"
 #include "LibWebRTCCodecs.h"
 #include "LibWebRTCProvider.h"
 #include "LoadParameters.h"
@@ -4293,7 +4293,7 @@ RefPtr<WebContextMenu> WebPage::contextMenuAtPointInWindow(FrameIdentifier frame
     if (!coreFrame)
         return nullptr;
 
-    corePage()->contextMenuController().clearContextMenu();
+    protect(corePage()->contextMenuController())->clearContextMenu();
 
     // Simulate a mouse click to generate the correct menu.
     PlatformMouseEvent mousePressEvent(point, point, MouseButton::Right, PlatformEvent::Type::MousePressed, 1, { }, MonotonicTime::now(), WebCore::ForceAtClick, WebCore::SyntheticClickType::NoTap, MouseEventInputSource::Default);
@@ -4482,7 +4482,7 @@ private:
 
 void WebPage::didDismissContextMenu()
 {
-    corePage()->contextMenuController().didDismissContextMenu();
+    protect(corePage()->contextMenuController())->didDismissContextMenu();
 }
 
 void WebPage::showContextMenuFromFrame(const FrameInfoData& frameInfo, const ContextMenuContextData& contextMenuContextData, const UserData& userData)
@@ -4499,7 +4499,7 @@ void WebPage::showContextMenuFromFrame(const FrameInfoData& frameInfo, const Con
 void WebPage::contextMenuForKeyEvent()
 {
 #if ENABLE(CONTEXT_MENUS)
-    corePage()->contextMenuController().clearContextMenu();
+    protect(corePage()->contextMenuController())->clearContextMenu();
 #endif
 
     RefPtr frame = corePage()->focusController().focusedOrMainFrame();
@@ -4527,7 +4527,7 @@ void WebPage::requestContextMenuForDrag(std::optional<FrameIdentifier> frameID, 
         return completionHandler();
 
     // No mouse press is sent, since it would reset the drag in progress.
-    corePage()->contextMenuController().clearContextMenu();
+    protect(corePage()->contextMenuController())->clearContextMenu();
 
     // WebContextMenu::show() stamps this into the menu.
     SetForScope requestIDForScope { m_contextMenuForDragRequestID, requestID };
@@ -5226,7 +5226,7 @@ void WebPage::setObscuredContentInsets(const FloatBoxExtent& obscuredContentInse
 #if HAVE(NSREFRESHCONTROLLER)
 void WebPage::setHasRefreshController(bool hasRefreshController)
 {
-    m_page->setHasRefreshController(hasRefreshController);
+    protect(m_page)->setHasRefreshController(hasRefreshController);
 }
 #endif
 
@@ -5622,7 +5622,7 @@ void WebPage::runJavaScript(WebFrame* frame, RunJavaScriptParameters&& parameter
 
         JSGlobalContextRef context = frame->jsContextForWorld(world.ptr());
         JSValueRef jsValue = toRef(protect(coreFrame->script())->globalObject(Ref { world->coreWorld() }), result.value());
-        if (auto result = JavaScriptEvaluationResult::extract(context, jsValue))
+        if (auto result = extractJavaScriptEvaluationResult(context, jsValue))
             return completionHandler(WTF::move(*result));
         return completionHandler(makeUnexpected(std::nullopt));
     };

@@ -2635,6 +2635,7 @@ accessibility/checkbox-mixed-value.html [ Pass Timeout ] # rdar://178168616
 accessibility/clip-path-bounding-box.html [ Pass Failure Timeout ] # rdar://177742349, rdar://179387348
 accessibility/clipped-text-under-element.html [ Pass ]
 accessibility/color-picker-press.html [ Pass ]
+accessibility/combobox-text-field-active-descendant-focus.html [ Pass ]
 accessibility/combobox/combobox-value.html [ Pass ]
 accessibility/container-node-delete-causes-crash.html [ Pass ]
 accessibility/content-changed-notification-causes-crash.html [ Pass ]
@@ -2913,6 +2914,7 @@ accessibility/selected-state-changed-notifications.html [ Pass ]
 accessibility/element-line-rects-and-text.html [ Pass ]
 accessibility/modal-dialog-hides-control-parts.html [ Pass ]
 accessibility/focusable-image-in-link-name.html [ Pass ]
+accessibility/section-region-after-label-change.html [ Pass ]
 accessibility/svg-font-face.html [ Pass ]
 accessibility/announcement-notification.html [ Pass Timeout ]
 

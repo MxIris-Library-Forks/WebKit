@@ -30,7 +30,7 @@
 #include "FrameInfoData.h"
 #include "InjectUserScriptImmediately.h"
 #include "InjectedBundleScriptWorld.h"
-#include "JavaScriptEvaluationResult.h"
+#include "JavaScriptEvaluationResultWebProcess.h"
 #include "Logging.h"
 #include "ScriptMessageHandlerIdentifier.h"
 #include "SharedMemoryJSBuffer.h"
@@ -357,7 +357,7 @@ private:
             return;
 
         JSRetainPtr context { JSContextGetGlobalContext(toRef(&globalObject)) };
-        auto message = JavaScriptEvaluationResult::extract(context.get(), toRef(&globalObject, jsMessage));
+        auto message = extractJavaScriptEvaluationResult(context.get(), toRef(&globalObject, jsMessage));
         if (!message)
             return;
 
@@ -386,7 +386,7 @@ private:
             return JSC::jsUndefined();
 
         JSRetainPtr context { JSContextGetGlobalContext(toRef(&globalObject)) };
-        auto message = JavaScriptEvaluationResult::extract(context.get(), toRef(&globalObject, jsMessage));
+        auto message = extractJavaScriptEvaluationResult(context.get(), toRef(&globalObject, jsMessage));
         if (!message)
             return JSC::jsUndefined();
 
@@ -695,7 +695,7 @@ void WebUserContentController::removeAllUserContent()
 
 void WebUserContentController::forEachUserScript(NOESCAPE const Function<void(WebCore::DOMWrapperWorld&, const WebCore::UserScript&)>& functor) const
 {
-    for (const auto& worldAndUserScriptVector : borrow(m_userScripts)) {
+    for (const auto& worldAndUserScriptVector : copyToVector(m_userScripts)) {
         Ref key = worldAndUserScriptVector.key;
         Ref world = key->coreWorld();
         for (const auto& identifierUserScriptPair : borrow(worldAndUserScriptVector.value))

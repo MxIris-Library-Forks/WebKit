@@ -204,11 +204,6 @@ framework module WebKit_Private [system] {
     export *
   }
 
-  explicit module WKBundleFileHandleRef {
-    header "WKBundleFileHandleRef.h"
-    export *
-  }
-
   explicit module WKBundleFrame {
     header "WKBundleFrame.h"
     export *
@@ -236,11 +231,6 @@ framework module WebKit_Private [system] {
 
   explicit module WKBundleNavigationAction {
     header "WKBundleNavigationAction.h"
-    export *
-  }
-
-  explicit module WKBundleNavigationActionPrivate {
-    header "WKBundleNavigationActionPrivate.h"
     export *
   }
 

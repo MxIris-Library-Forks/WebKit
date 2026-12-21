@@ -3014,6 +3014,9 @@ bool Document::updateStyleIfNeeded()
     }
 
     resolveStyle();
+
+    updateRenderTreesForDescendantFrames();
+
     return true;
 }
 
@@ -3490,12 +3493,74 @@ bool Document::isInStyleInterleavedLayoutForSelfOrAncestor() const
     return false;
 }
 
+bool Document::ownerElementGeneratesBox() const
+{
+    CheckedPtr ownerElement = this->ownerElement();
+    if (!ownerElement) {
+        ASSERT_NOT_REACHED();
+        return false;
+    }
+
+    if (ownerElement->renderer())
+        return true;
+
+    if (ownerElement->needsStyleRecalc())
+        return true;
+
+    Ref ownerElementDocument = ownerElement->document();
+
+    if (ownerElementDocument->renderTreeState() != RenderTreeState::Built)
+        return !ownerElementDocument->ownerElement() || ownerElementDocument->ownerElementGeneratesBox();
+
+    return false;
+}
+
+void Document::updateRenderTreeForOwnerElementBox()
+{
+    if (!ownerElement())
+        return;
+
+    auto needsRenderTree = ownerElementGeneratesBox() || printing() || isPluginDocument();
+    if (needsRenderTree && renderTreeState() == RenderTreeState::NotBuilt) {
+        createRenderTree();
+        return;
+    }
+
+    if (!needsRenderTree && renderTreeState() == RenderTreeState::Built)
+        destroyRenderTree(DocumentIsGoingAway::No);
+}
+
+void Document::updateRenderTreesForDescendantFrames()
+{
+    RefPtr frame = m_frame;
+    if (!frame) {
+        ASSERT_NOT_REACHED();
+        return;
+    }
+
+    Vector<Ref<Document>> contentDocuments;
+    for (RefPtr descendant = frame->tree().firstChild(); descendant; descendant = descendant->tree().traverseNext(frame.get())) {
+        RefPtr localFrame = dynamicDowncast<LocalFrame>(descendant);
+        if (RefPtr contentDocument = localFrame ? localFrame->document() : nullptr)
+            contentDocuments.append(contentDocument.releaseNonNull());
+    }
+
+    for (auto& contentDocument : contentDocuments) {
+        if (contentDocument->frame() && contentDocument->frame()->document() == contentDocument.ptr())
+            contentDocument->updateRenderTreeForOwnerElementBox();
+    }
+}
+
 void Document::createRenderTree()
 {
     ASSERT(!renderView());
     ASSERT(m_backForwardCacheState != InBackForwardCache);
 
     if (m_isNonRenderedPlaceholder)
+        return;
+
+    auto needsRenderTree = !ownerElement() || ownerElementGeneratesBox() || printing() || isPluginDocument();
+    if (!needsRenderTree)
         return;
 
     // FIXME: It would be better if we could pass the resolved document style directly here.
@@ -3619,20 +3684,29 @@ void Document::detachFromCachedFrame(CachedFrameBase& cachedFrame)
 
 void Document::destroyRenderTree()
 {
-    ASSERT(renderTreeState() == RenderTreeState::Built);
     ASSERT(frame());
     ASSERT(frame()->document() == this);
     ASSERT(page());
+
+    destroyRenderTree(DocumentIsGoingAway::Yes);
+}
+
+void Document::destroyRenderTree(DocumentIsGoingAway documentIsGoingAway)
+{
+    ASSERT(renderTreeState() == RenderTreeState::Built);
 
     // Prevent Widget tree changes from committing until the RenderView is dead and gone.
     WidgetHierarchyUpdatesSuspensionScope suspendWidgetHierarchyUpdates;
 
     auto scope = SetForScope { m_renderTreeState, RenderTreeState::BeingDestroyed, RenderTreeState::NotBuilt };
 
-    if (isTopDocument())
-        clearAXObjectCache();
+    if (documentIsGoingAway == DocumentIsGoingAway::Yes) {
+        if (isTopDocument())
+            clearAXObjectCache();
 
-    documentWillBecomeInactive();
+        documentWillBecomeInactive();
+    } else
+        CheckedRef { *m_renderView }->setIsInWindow(false);
 
     if (RefPtr view = this->view())
         view->willDestroyRenderTree();
@@ -3640,8 +3714,12 @@ void Document::destroyRenderTree()
     m_pendingRenderTreeUpdate = { };
     m_initialContainingBlockStyle = { };
 
-    if (RefPtr documentElement = m_documentElement)
-        RenderTreeUpdater::tearDownRenderers(*documentElement);
+    if (RefPtr documentElement = m_documentElement) {
+        if (documentIsGoingAway == DocumentIsGoingAway::Yes)
+            RenderTreeUpdater::tearDownRenderers(*documentElement);
+        else
+            RenderTreeUpdater::tearDownRenderersForDisplayNoneFrame(*documentElement);
+    }
 
     clearChildNeedsStyleRecalc();
 
@@ -3784,7 +3862,7 @@ void Document::willBeRemovedFromFrame()
         editor->clear();
     detachFromFrame();
 
-    for (auto& scope : m_paintWorkletGlobalScopes.values())
+    for (Ref scope : m_paintWorkletGlobalScopes.values())
         scope->prepareForDestruction();
     m_paintWorkletGlobalScopes.clear();
 
@@ -4038,14 +4116,15 @@ AppHighlightStorage& Document::appHighlightStorage()
 void Document::collectHighlightRangesFromRegister(Vector<WeakPtr<HighlightRange>>& highlightRanges, const HighlightRegistry& highlightRegistry)
 {
     for (auto& highlight : highlightRegistry.map()) {
-        for (auto& highlightRange : highlight.value->highlightRanges()) {
-            if (highlightRange->startPosition().isNotNull() && highlightRange->endPosition().isNotNull() && !highlightRange->range().isLiveRange())
+        for (Ref highlightRange : highlight.value->highlightRanges()) {
+            Ref range = highlightRange->range();
+            if (highlightRange->startPosition().isNotNull() && highlightRange->endPosition().isNotNull() && !range->isLiveRange())
                 continue;
 
             if (auto* liveRange = dynamicDowncast<Range>(highlightRange->range()); liveRange && !liveRange->didChangeForHighlight() && !highlightRange->needsPositionUpdate())
                 continue;
 
-            auto simpleRange = makeSimpleRange(highlightRange->range());
+            auto simpleRange = makeSimpleRange(range);
             if (&simpleRange.startContainer().treeScope() != &simpleRange.endContainer().treeScope())
                 continue;
             highlightRanges.append(highlightRange.get());
@@ -4602,6 +4681,9 @@ void Document::enqueuePaintTimingEntryIfNeeded()
     if (!window || !view)
         return;
 
+    if (renderTreeState() != RenderTreeState::Built)
+        return;
+
     // To make sure we don't report paint while the layer tree is still frozen.
     if (!view->isVisuallyNonEmpty() || view->needsLayout())
         return;
@@ -4859,7 +4941,7 @@ URL Document::navigationSourceURL() const
     if (!documentLoader)
         return { };
 
-    URL referrer { documentLoader->originalRequest().httpReferrer().impl() };
+    URL referrer { documentLoader->originalRequest().httpReferrer().releaseImpl() };
 
     // These loads record the frame's current document as their requester, including across a process swap, but that
     // document didn't navigate to this one, so only the referrer can identify the source:
@@ -4964,7 +5046,7 @@ DocumentURLMutationPolicy Document::documentURLMutationPolicy()
         return policy;
 
     // Only apply navigational protections following a cross-origin navigation.
-    auto preNavigationURL = URL { documentLoader->originalRequest().httpReferrer().impl() };
+    auto preNavigationURL = URL { documentLoader->originalRequest().httpReferrer().releaseImpl() };
     if (preNavigationURL.isEmpty() || RegistrableDomain { preNavigationURL }.matches(securityOrigin().data()))
         return policy;
 
@@ -6531,7 +6613,7 @@ bool Document::isCapturing() const
 MediaProducerMediaStateFlags Document::computeCaptureState() const
 {
     MediaProducerMediaStateFlags state;
-    for (auto& source : m_captureSources)
+    for (Ref source : m_captureSources)
         state.add(MediaStreamTrack::captureState(source.get()));
     return state;
 }
@@ -6776,7 +6858,7 @@ void Document::updateCaptureAccordingToMutedState()
         return;
 
     m_isUpdatingCaptureAccordingToMutedState = true;
-    for (auto& source : m_captureSources)
+    for (Ref source : m_captureSources)
         updateCaptureSourceToPageMutedState(*this, *page, source.get());
     m_isUpdatingCaptureAccordingToMutedState = false;
 
@@ -7930,7 +8012,7 @@ String Document::referrerForBindings()
 {
     bool shouldHideFromBindings = [&] {
         RefPtr loader = this->loader();
-        if (!loader || RegistrableDomain { URL { protect(frame()->loader())->referrer().impl() } }.matches(securityOrigin().data()))
+        if (!loader || RegistrableDomain { URL { protect(frame()->loader())->referrer().releaseImpl() } }.matches(securityOrigin().data()))
             return false;
 
         auto policies = loader->navigationalAdvancedPrivacyProtections();
@@ -10703,12 +10785,12 @@ void Document::updateHoverActiveState(const HitTestRequest& request, Element* in
         // root one more at the top of each lower scope it crosses so a slotted subtree is invalidated in
         // the scope whose stylesheet has the rule.
         Vector<Style::PseudoClassChangeInvalidation> descendantStyleInvalidations;
-        for (auto& element : elements) {
+        for (auto& element : borrow(elements)) {
             if (hasShadowRootParent(element) || element->assignedSlot())
-                descendantStyleInvalidations.append({ element, pseudoClass, value, Style::InvalidationScope::Descendants });
+                descendantStyleInvalidations.append({ protect(element), pseudoClass, value, Style::InvalidationScope::Descendants });
         }
 
-        for (auto& element : elements)
+        for (Ref element : elements)
             setter(element.get());
     };
 
@@ -11589,7 +11671,7 @@ void Document::updateVideoCaptureStateForMicrophoneInterruption(bool isMicrophon
         Ref protectedDocument = document.get();
         if (page.get() != document->page())
             continue;
-        for (auto& captureSource : document->m_captureSources) {
+        for (Ref captureSource : document->m_captureSources) {
             if (!captureSource->isEnded() && captureSource->deviceType() == CaptureDevice::DeviceType::Camera)
                 captureSource->setMuted(isMicrophoneInterrupted);
         }
@@ -11765,7 +11847,7 @@ void Document::wasLoadedWithDataTransferFromPrevalentResource()
 
 void Document::downgradeReferrerToRegistrableDomain()
 {
-    URL referrerURL { referrer().impl() };
+    URL referrerURL { referrer().releaseImpl() };
     if (referrerURL.isEmpty())
         return;
 
@@ -12519,7 +12601,7 @@ bool Document::hitTest(const HitTestRequest& request, const HitTestLocation& loc
 {
     Ref protectedThis { *this };
 
-    if (!renderView())
+    if (renderTreeState() != RenderTreeState::Built)
         return false;
 
     Ref frameView = renderView()->frameView();
@@ -12530,6 +12612,9 @@ bool Document::hitTest(const HitTestRequest& request, const HitTestLocation& loc
         frameView->updateLayoutAndStyleIfNeededRecursive();
     else
         updateLayout();
+
+    if (renderTreeState() != RenderTreeState::Built)
+        return false;
 
 #if ASSERT_ENABLED
     SetForScope hitTestRestorer { m_inHitTesting, true };

@@ -1153,7 +1153,7 @@ AXCoreObject::AccessibilityChildrenVector AXCoreObject::selectedRows()
     }
 
     auto rowsIteration = [&](const auto& rows) {
-        for (auto& row : borrow(rows)) {
+        for (Ref row : borrow(rows)) {
             if (row->isSelected() || row->isActiveDescendantOfFocusedContainer()) {
                 result.append(row);
                 if (!isMulti)
@@ -2100,8 +2100,10 @@ void AXCoreObject::appendRadioButtonDescendants(AXCoreObject& parent, Accessibil
     for (const auto& child : borrow(childrenCopy)) {
         if (child->isRadioButton())
             linkedUIElements.append(child);
-        else
+        else if (child->role() != AccessibilityRole::RadioGroup) {
+            // The radios of a nested radiogroup belong to that group, not this one.
             appendRadioButtonDescendants(child.get(), linkedUIElements);
+        }
     }
 }
 
@@ -2110,18 +2112,25 @@ void AXCoreObject::appendRadioButtonGroupMembers(AccessibilityChildrenVector& li
     if (!isRadioButton())
         return;
 
+    AccessibilityChildrenVector radioSiblings;
     if (isRadioInput()) {
-        for (auto& radioSibling : radioButtonGroup())
-            linkedUIElements.append(radioSibling);
-    } else {
-        // If we didn't find any radio button siblings with the traditional naming, lets search for a radio group role and find its children.
-        for (RefPtr parent = parentObject(); parent; parent = parent->parentObject()) {
-            if (parent->role() == AccessibilityRole::RadioGroup) {
-                appendRadioButtonDescendants(*parent, linkedUIElements);
-                break;
-            }
+        radioSiblings = radioButtonGroup();
+        // If we got multiple elements in the radio group, return them. If not, fall back on searching for other children of a radio group role, even for native radio inputs.
+        if (radioSiblings.size() > 1) {
+            linkedUIElements.appendVector(WTF::move(radioSiblings));
+            return;
         }
     }
+
+    // If we didn't find any radio button siblings with the traditional naming, lets search for a radio group role and find its children.
+    for (RefPtr parent = parentObject(); parent; parent = parent->parentObject()) {
+        if (parent->role() == AccessibilityRole::RadioGroup) {
+            appendRadioButtonDescendants(*parent, linkedUIElements);
+            return;
+        }
+    }
+
+    linkedUIElements.appendVector(WTF::move(radioSiblings));
 }
 
 AXCoreObject* AXCoreObject::roleSpecificUnignoredParent() const

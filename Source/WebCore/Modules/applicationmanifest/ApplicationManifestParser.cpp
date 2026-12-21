@@ -147,7 +147,7 @@ void ApplicationManifestParser::logManifestPropertyInvalidURL(const String& prop
 void ApplicationManifestParser::logDeveloperWarning(const String& message)
 {
     if (m_document)
-        m_document->addConsoleMessage(makeUnique<Inspector::ConsoleMessage>(JSC::MessageSource::Other, JSC::MessageType::Log, JSC::MessageLevel::Warning, makeString("Parsing application manifest "_s, protect(m_manifestURL.string()), ": "_s, message)));
+        m_document->addConsoleMessage(makeUnique<Inspector::ConsoleMessage>(JSC::MessageSource::Other, JSC::MessageType::Log, JSC::MessageLevel::Warning, makeString("Parsing application manifest "_s, protect(m_manifestURL.string()), ": "_s, message).releaseImpl()));
 }
 
 URL ApplicationManifestParser::parseStartURL(const JSON::Object& manifest, const URL& documentURL)
@@ -332,7 +332,7 @@ Vector<ApplicationManifest::Icon> ApplicationManifestParser::parseIcons(const JS
         return imageResources;
     }
 
-    for (const auto& iconValue : *manifestIconsArray) {
+    for (Ref iconValue : *manifestIconsArray) {
         ApplicationManifest::Icon currentIcon;
         RefPtr iconJSON = iconValue->asObject();
         if (!iconJSON)
@@ -405,7 +405,7 @@ Vector<ApplicationManifest::Shortcut> ApplicationManifestParser::parseShortcuts(
         return shortcutResources;
     }
 
-    for (const auto& shortcutValue : *manifestShortcutsArray) {
+    for (Ref shortcutValue : *manifestShortcutsArray) {
         ApplicationManifest::Shortcut currentShortcut;
         RefPtr shortcutJSON = shortcutValue->asObject();
         if (!shortcutJSON)

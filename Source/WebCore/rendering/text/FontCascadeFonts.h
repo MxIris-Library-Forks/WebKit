@@ -56,6 +56,7 @@ class GraphicsContext;
 class IntRect;
 class MixedFontGlyphPage;
 
+struct TextShapingResult;
 struct TextShapingResultAndDisplayList;
 
 struct GlyphOverflow {
@@ -123,7 +124,13 @@ public:
 
     bool isForPlatformFont() const { return m_isForPlatformFont; }
 
-    GlyphData glyphDataForCharacter(char32_t, const FontCascadeDescription&, FontSelector*, FontVariant, ResolvedEmojiPolicy);
+    GlyphData glyphDataForCharacter(char32_t, bool mirror, const FontCascadeDescription&, FontSelector*, FontVariant, std::optional<ResolvedEmojiPolicy> = std::nullopt);
+    std::optional<char32_t> capitalForSynthesizedSmallCaps(char32_t, const FontCascadeDescription&, FontSelector*);
+
+    RefPtr<const Font> fontForCombiningCharacterSequence(StringView, const FontCascadeDescription&, FontSelector*, std::optional<char32_t>& matchedPrecomposedCharacter);
+
+    std::optional<GlyphData> getEmphasisMarkGlyphData(const AtomString&, const FontCascadeDescription&, FontSelector*);
+    const Font* fontForEmphasisMark(const AtomString&, const FontCascadeDescription&, FontSelector*);
 
     bool isFixedPitch(const FontCascadeDescription&, FontSelector*);
 
@@ -154,8 +161,10 @@ public:
     >;
     ShapedTextCache& shapedTextCache() LIFETIME_BOUND { return m_shapedTextCache; }
     const ShapedTextCache& shapedTextCache() const LIFETIME_BOUND { return m_shapedTextCache; }
+    void clearShapedTextCache();
 
-    TextShapingResultAndDisplayList* getOrCreateCachedShapedText(const TextRun&, const FontCascade&, unsigned from, std::optional<unsigned> to, ForTextEmphasis);
+    const TextShapingResult* getOrCreateCachedShapedText(const TextRun&, const FontCascade&, unsigned from, unsigned to, ForTextEmphasis);
+    TextShapingResultAndDisplayList* getOrCreateCachedShapedTextAndDisplayList(const TextRun&, const FontCascade&);
 
     using CharacterAdvancesCache = TextMeasurementCache<
         CharacterAdvancesCacheEntry,
@@ -185,6 +194,9 @@ private:
     FontCascadeFonts();
     FontCascadeFonts(const FontPlatformData&);
 
+    static ResolvedEmojiPolicy resolveEmojiPolicy(FontVariantEmoji, char32_t);
+
+    GlyphData glyphDataForCharacter(char32_t, const FontCascadeDescription&, FontSelector*, FontVariant, ResolvedEmojiPolicy);
     GlyphData glyphDataForSystemFallback(char32_t, const FontCascadeDescription&, FontSelector*, FontVariant, ResolvedEmojiPolicy, bool systemFallbackShouldBeInvisible);
     GlyphData glyphDataForVariant(char32_t, const FontCascadeDescription&, FontSelector*, FontVariant, ResolvedEmojiPolicy, unsigned fallbackIndex = 0);
 

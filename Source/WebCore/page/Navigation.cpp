@@ -53,6 +53,7 @@
 #include "JSDOMPromiseDeferred.h"
 #include "JSNavigationHistoryEntry.h"
 #include "JSValueInWrappedObjectInlines.h"
+#include "LegacySchemeRegistry.h"
 #include "LocalFrameInlines.h"
 #include "Logging.h"
 #include "MessagePort.h"
@@ -243,7 +244,7 @@ void Navigation::initializeForNewWindow(std::optional<NavigationNavigationType> 
         }();
 
         if (shouldProcessPreviousNavigationEntries) {
-            for (auto& entry : borrow(previousNavigation->m_entries))
+            for (Ref entry : borrow(previousNavigation->m_entries))
                 m_entries.append(NavigationHistoryEntry::create(*this, entry.get()));
 
             RELEASE_ASSERT(m_entries.size() > previousNavigation->m_currentEntryIndex);
@@ -894,25 +895,28 @@ void Navigation::updateForReactivation(Vector<Ref<HistoryItem>>&& newHistoryItem
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#can-have-its-url-rewritten
-bool Navigation::documentCanHaveURLRewritten(const Document& document, const URL& targetURL)
+std::optional<URLRewritingRestriction> Navigation::urlRewritingRestriction(const Document& document, const URL& targetURL)
 {
     const URL& documentURL = document.url();
-    Ref documentOrigin = document.securityOrigin();
-    auto targetOrigin = SecurityOrigin::create(targetURL);
-
-    if (!documentOrigin->isSameOriginAs(targetOrigin))
-        return false;
-
-    if (!equal(documentURL.username(), targetURL.username()) || !equal(documentURL.encodedPassword(), targetURL.encodedPassword()))
-        return false;
+    if (!protocolHostAndPortAreEqual(documentURL, targetURL) || !equal(documentURL.username(), targetURL.username()) || !equal(documentURL.password(), targetURL.password()))
+        return URLRewritingRestriction::SchemeUsernamePasswordHostOrPort;
 
     if (targetURL.protocolIsInHTTPFamily())
-        return true;
+        return std::nullopt;
 
-    if (targetURL.protocolIsFile() && !isEqualIgnoringQueryAndFragments(documentURL, targetURL))
-        return false;
+    if (targetURL.protocolIsFile()) {
+        if (documentURL.path() != targetURL.path())
+            return URLRewritingRestriction::Path;
+        return std::nullopt;
+    }
 
-    return equalIgnoringFragmentIdentifier(documentURL, targetURL);
+    // Apps route within their own schemes, which WebKit otherwise treats like HTTP(S) as well.
+    if (!targetURL.hasFetchScheme() && LegacySchemeRegistry::schemeIsHandledBySchemeHandler(targetURL.protocol()))
+        return std::nullopt;
+
+    if (documentURL.path() != targetURL.path() || documentURL.query() != targetURL.query())
+        return URLRewritingRestriction::PathOrQuery;
+    return std::nullopt;
 }
 
 void Navigation::MethodTrackerRegistry::setUpcomingNonTraverse(Ref<NavigationAPIMethodTracker>&& tracker)
@@ -1181,7 +1185,7 @@ private:
         ASSERT(!m_totalPromises);
         ASSERT(!m_settled);
 
-        for (const auto& promise : borrow(promises)) {
+        for (Ref promise : borrow(promises)) {
             if (registerPromise(promise))
                 m_totalPromises++;
         }
@@ -1267,7 +1271,7 @@ std::optional<NavigateEventDispatchResult> Navigation::handleSameDocumentNavigat
 {
     Vector<Ref<DOMPromise>> promiseList;
 
-    for (auto& handler : event.handlers()) {
+    for (Ref handler : event.handlers()) {
         auto callbackResult = handler->invoke();
         if (callbackResult.type() == CallbackResultType::Success) {
             Ref promise = callbackResult.releaseReturnValue();
@@ -1369,7 +1373,7 @@ void Navigation::runNavigatePrecommitHandlers(NavigateEvent& event, NavigationAP
     Ref precommitController = NavigationPrecommitController::create(event);
 
     Vector<Ref<DOMPromise>> promiseList;
-    for (auto& handler : event.precommitHandlers()) {
+    for (Ref handler : event.precommitHandlers()) {
         auto callbackResult = handler->invoke(precommitController.get());
         if (callbackResult.type() == CallbackResultType::Success) {
             Ref promise = callbackResult.releaseReturnValue();

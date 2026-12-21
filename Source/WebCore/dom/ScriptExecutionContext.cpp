@@ -622,9 +622,9 @@ void ScriptExecutionContext::reportUnhandledPromiseRejection(JSC::JSGlobalObject
 
     std::unique_ptr<Inspector::ConsoleMessage> message;
     if (callStack)
-        message = makeUnique<Inspector::ConsoleMessage>(MessageSource::JS, MessageType::Log, MessageLevel::Error, errorMessage, callStack.releaseNonNull());
+        message = makeUnique<Inspector::ConsoleMessage>(MessageSource::JS, MessageType::Log, MessageLevel::Error, errorMessage.releaseImpl(), callStack.releaseNonNull());
     else
-        message = makeUnique<Inspector::ConsoleMessage>(MessageSource::JS, MessageType::Log, MessageLevel::Error, errorMessage);
+        message = makeUnique<Inspector::ConsoleMessage>(MessageSource::JS, MessageType::Log, MessageLevel::Error, errorMessage.releaseImpl());
     addConsoleMessage(WTF::move(message));
 }
 
@@ -673,7 +673,7 @@ PublicURLManager& ScriptExecutionContext::publicURLManager()
 void ScriptExecutionContext::adjustMinimumDOMTimerInterval(Seconds oldMinimumTimerInterval)
 {
     if (minimumDOMTimerInterval() != oldMinimumTimerInterval) {
-        for (auto& timer : m_timeouts.values())
+        for (Ref timer : m_timeouts.values())
             timer->updateTimerIntervalIfNecessary();
     }
 }

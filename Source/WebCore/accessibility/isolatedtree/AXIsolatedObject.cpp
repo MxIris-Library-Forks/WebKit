@@ -263,7 +263,7 @@ void AXIsolatedObject::detachRemoteParts(AccessibilityDetachmentType)
 {
     AX_ASSERT(!isMainThread());
 
-    for (const auto& child : borrow(m_children))
+    for (Ref child : borrow(m_children))
         child->detachFromParent();
 
     for (const auto& childID : m_unresolvedChildrenIDs) {
@@ -388,7 +388,7 @@ size_t AXIsolatedObject::stitchedUnignoredChildrenCount()
             ++count;
             continue;
         }
-        std::optional stitchedIntoID = child->stitchedIntoID();
+        std::optional stitchedIntoID = protect(child)->stitchedIntoID();
         if (!stitchedIntoID || *stitchedIntoID == child->objectID())
             ++count;
     }
@@ -452,7 +452,7 @@ AXCoreObject::AccessibilityChildrenVector AXIsolatedObject::crossFrameUnignoredC
     size_t stitchedIndex = 0;
     for (const auto& child : borrow(entry.children)) {
         if (child->hasStitchableRole()) {
-            std::optional stitchedIntoID = child->stitchedIntoID();
+            std::optional stitchedIntoID = protect(child)->stitchedIntoID();
             if (stitchedIntoID && *stitchedIntoID != child->objectID())
                 continue;
         }
@@ -672,7 +672,7 @@ bool AXIsolatedObject::setValue(const String& value)
 
 void AXIsolatedObject::setValueIgnoringResult(const String& value)
 {
-    performFunctionOnMainThread([value = value.isolatedCopy()] (auto* object) {
+    performFunctionOnMainThread([value](auto* object) {
         object->setValueIgnoringResult(value);
     });
 }
@@ -716,7 +716,7 @@ String AXIsolatedObject::selectedText() const
 
 void AXIsolatedObject::setSelectedText(const String& value)
 {
-    performFunctionOnMainThread([value = value.isolatedCopy()] (auto* object) {
+    performFunctionOnMainThread([value](auto* object) {
         object->setSelectedText(value);
     });
 }
@@ -793,7 +793,7 @@ RefPtr<AXCoreObject> AXIsolatedObject::accessibilityHitTestForScreenPoint(const 
                 bool shouldCache = true;
                 if (RefPtr element = hitTestResult->element()) {
                     if (auto* animations = element->animations(std::nullopt)) {
-                        for (auto& animation : *animations) {
+                        for (Ref animation : *animations) {
                             if (animation->playState() == WebAnimation::PlayState::Running) {
                                 shouldCache = false;
                                 break;
@@ -1468,10 +1468,10 @@ T AXIsolatedObject::getOrRetrievePropertyValue(AXProperty property)
 
         switch (property) {
         case AXProperty::InnerHTML:
-            value = axObject->innerHTML().isolatedCopy();
+            value = axObject->innerHTML();
             break;
         case AXProperty::OuterHTML:
-            value = axObject->outerHTML().isolatedCopy();
+            value = axObject->outerHTML();
             break;
         default:
             break;
@@ -1730,7 +1730,7 @@ FloatRect AXIsolatedObject::relativeFrame() const
             // For controls, we can try to use the frame of any associated labels.
             // Prefer ARIA labels first, fall back to native labels if none provide geometry.
             auto uniteLabelsIntoRect = [&rectFromLabels](const AccessibilityChildrenVector& labels) {
-                for (const auto& label : borrow(labels)) {
+                for (Ref label : borrow(labels)) {
                     std::optional frame = downcast<AXIsolatedObject>(label).cachedRelativeFrame();
                     if (!frame)
                         continue;
@@ -1832,7 +1832,7 @@ FloatRect AXIsolatedObject::convertFrameToSpace(const FloatRect& rect, Accessibi
 
 bool AXIsolatedObject::replaceTextInRange(const String& replacementText, const CharacterRange& textRange)
 {
-    return Accessibility::retrieveValueFromMainThreadWithTimeoutAndDefault([text = replacementText.isolatedCopy(), &textRange, context = mainThreadContext()] () -> bool {
+    return Accessibility::retrieveValueFromMainThreadWithTimeoutAndDefault([text = replacementText, &textRange, context = mainThreadContext()] -> bool {
         if (RefPtr axObject = context.axObjectOnMainThread())
             return axObject->replaceTextInRange(text, textRange);
         return false;
@@ -1845,7 +1845,7 @@ bool AXIsolatedObject::insertText(const String& text)
 
     // Dispatch to the main thread without waiting since AXObject::insertText waits for the UI process that can be waiting resulting in a deadlock. That is the case when running LayoutTests.
     // The return value of insertText is not used, so not waiting does not result in any loss of functionality.
-    performFunctionOnMainThread([text = text.isolatedCopy()] (auto* axObject) {
+    performFunctionOnMainThread([text](auto* axObject) {
         axObject->insertText(text);
     });
     return true;
@@ -1953,7 +1953,7 @@ String AXIsolatedObject::identifierAttribute() const
 
     return Accessibility::retrieveValueFromMainThreadWithTimeoutAndDefault([context = mainThreadContext()] () -> String {
         if (RefPtr object = context.axObjectOnMainThread())
-            return object->identifierAttribute().isolatedCopy();
+            return object->identifierAttribute();
         return { };
     }, Accessibility::GeneralPropertyTimeout, emptyString());
 }
@@ -2270,7 +2270,7 @@ String AXIsolatedObject::linkRelValue() const
 {
     return Accessibility::retrieveValueFromMainThreadWithTimeoutAndDefault([context = mainThreadContext()] () -> String {
         if (RefPtr object = context.axObjectOnMainThread())
-            return object->linkRelValue().isolatedCopy();
+            return object->linkRelValue();
         return { };
     }, Accessibility::GeneralPropertyTimeout, String { });
 }

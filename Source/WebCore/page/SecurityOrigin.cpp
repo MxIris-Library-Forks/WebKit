@@ -157,8 +157,8 @@ SecurityOrigin::SecurityOrigin()
 
 SecurityOrigin::SecurityOrigin(const SecurityOrigin* other)
     : m_data { other->m_data }
-    , m_domain { other->m_domain.isolatedCopy() }
-    , m_filePath { other->m_filePath.isolatedCopy() }
+    , m_domain { other->m_domain }
+    , m_filePath { other->m_filePath }
     , m_universalAccess { other->m_universalAccess }
     , m_domainWasSetInDOM { other->m_domainWasSetInDOM }
     , m_canLoadLocalResources { other->m_canLoadLocalResources }
@@ -205,7 +205,7 @@ Ref<SecurityOrigin> SecurityOrigin::createForBlobURL(const URL& url)
     if (auto origin = getCachedOrigin(url))
         return origin.releaseNonNull();
 
-    URL pathURL { url.path().toString().impl() };
+    URL pathURL { url.path().toString().releaseImpl() };
     if (isSafelistedBlobProtocol(pathURL))
         return adoptRef(*new SecurityOrigin(pathURL));
 

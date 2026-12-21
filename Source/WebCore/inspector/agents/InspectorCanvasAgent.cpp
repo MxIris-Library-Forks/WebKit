@@ -294,7 +294,7 @@ Inspector::Protocol::ErrorStringOr<Ref<Inspector::Protocol::Runtime::RemoteObjec
         return makeUnexpected("Internal error: unknown context of canvas for given canvasId"_s);
     }
 
-    auto result = injectedScript.wrapObject(value, objectGroup);
+    auto result = injectedScript.wrapObject(value, objectGroup.impl());
     if (!result)
         return makeUnexpected("Internal error: unable to cast Context"_s);
 
@@ -1019,7 +1019,7 @@ void InspectorCanvasAgent::programDestroyedTimerFired()
 
 void InspectorCanvasAgent::reset()
 {
-    for (auto& inspectorCanvas : m_identifierToInspectorCanvas.values()) {
+    for (Ref inspectorCanvas : m_identifierToInspectorCanvas.values()) {
         inspectorCanvas->setHasActiveInspectorCanvasCallTracer(false);
 
         if (RefPtr context = inspectorCanvas->canvasContext())

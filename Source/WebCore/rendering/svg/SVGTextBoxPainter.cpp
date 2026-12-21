@@ -27,6 +27,7 @@
 #include "SVGTextBoxPainter.h"
 
 #include "FontCascadeInlines.h"
+#include "GlyphPainter.h"
 #include "GraphicsContext.h"
 #include "GraphicsContextStateSaver.h"
 #include "LegacyRenderSVGResourceSolidColor.h"
@@ -597,7 +598,7 @@ void SVGTextBoxPainter::paintTextWithShadows(const Style::ComputedStyle& style, 
             } else
                 adjustPaintServerForTextScale(*usedContext, scalingFactor);
 
-            scaledFont.drawText(*usedContext, textRun, textOrigin + shadowApplier.extraOffset(), startPosition, endPosition);
+            GlyphPainter::drawText(*usedContext, scaledFont, textRun, textOrigin + shadowApplier.extraOffset(), startPosition, endPosition);
 
             if (!shadowApplier.didSaveContext())
                 usedContext->restore();
@@ -655,12 +656,7 @@ void SVGTextBoxPainter::paintText(const Style::ComputedStyle& style, const Style
 
 TextRun constructTextRun(StringView text, TextDirection direction, const Style::ComputedStyle& style)
 {
-    TextRun run(text,
-        0, /* xPos, only relevant with allowTabs=true */
-        0, /* padding, only relevant for justified text, not relevant for SVG */
-        ExpansionBehavior::allowRightOnly(),
-        direction,
-        style.rtlOrdering() == Order::Visual /* directionalOverride */);
+    TextRun run { text, { .direction = direction, .directionalOverride = style.rtlOrdering() == Order::Visual } };
 
     // We handle letter & word spacing ourselves.
     run.disableSpacing();

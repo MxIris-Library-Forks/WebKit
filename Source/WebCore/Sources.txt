@@ -2737,6 +2737,7 @@ platform/graphics/FontCache.cpp
 platform/graphics/FontDescription.cpp
 platform/graphics/FontDescriptionKey.cpp
 platform/graphics/FontFamilySpecificationNull.cpp
+platform/graphics/FontFeatureResolution.cpp
 platform/graphics/FontFeatureValues.cpp
 platform/graphics/FontGenericFamilies.cpp
 platform/graphics/FontPlatformData.cpp
@@ -3304,7 +3305,9 @@ rendering/text/FontCascadeCache.cpp
 rendering/text/FontCascadeDescription.cpp
 rendering/text/FontCascadeFonts.cpp
 rendering/text/FontSelector.cpp
+rendering/text/GlyphPainter.cpp
 rendering/text/StringTruncator.cpp
+rendering/text/TextExpansion.cpp
 rendering/text/TextRun.cpp
 rendering/text/WidthIterator.cpp
 rendering/updating/RenderTreeBuilder.cpp @header:RenderStyleGetters

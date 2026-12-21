@@ -2135,7 +2135,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/ContextMenu.h
     platform/ContextMenuItem.h
     platform/Cookie.h
-    platform/CountedUserActivity.h
     platform/Cursor.h
     platform/DataListSuggestionPicker.h
     platform/DataListSuggestionsClient.h
@@ -2456,6 +2455,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/FontDescription.h
     platform/graphics/FontDescriptionKey.h
     platform/graphics/FontFamilySpecificationNull.h
+    platform/graphics/FontFeatureResolution.h
     platform/graphics/FontFeatureValues.h
     platform/graphics/FontGenericFamilies.h
     platform/graphics/FontMetrics.h
@@ -3069,7 +3069,9 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/text/FontCascadeInlines.h
     rendering/text/FontSelector.h
     rendering/text/FontSelectorClient.h
+    rendering/text/GlyphPainter.h
     rendering/text/StringTruncator.h
+    rendering/text/TextExpansion.h
     rendering/text/TextMeasurementCache.h
     rendering/text/TextRun.h
     rendering/text/WidthIterator.h

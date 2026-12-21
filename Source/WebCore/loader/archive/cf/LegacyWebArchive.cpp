@@ -224,7 +224,7 @@ RetainPtr<CFDictionaryRef> LegacyWebArchive::createPropertyListRepresentation(Ar
     CFDictionarySetValue(propertyList.get(), LegacyWebArchiveMainResourceKey, mainResourceDict.get());
 
     auto subresourcesArray = adoptCF(CFArrayCreateMutable(0, archive.subresources().size(), &kCFTypeArrayCallBacks));
-    for (auto& resource : archive.subresources()) {
+    for (Ref resource : archive.subresources()) {
         if (auto subresource = createPropertyListRepresentation(resource.ptr(), Subresource))
             CFArrayAppendValue(subresourcesArray.get(), subresource.get());
         else
@@ -234,7 +234,7 @@ RetainPtr<CFDictionaryRef> LegacyWebArchive::createPropertyListRepresentation(Ar
         CFDictionarySetValue(propertyList.get(), LegacyWebArchiveSubresourcesKey, subresourcesArray.get());
 
     auto subframesArray = adoptCF(CFArrayCreateMutable(0, archive.subframeArchives().size(), &kCFTypeArrayCallBacks));
-    for (auto& subframe : archive.subframeArchives()) {
+    for (Ref subframe : archive.subframeArchives()) {
         if (auto subframeArchive = createPropertyListRepresentation(subframe.get()))
             CFArrayAppendValue(subframesArray.get(), subframeArchive.get());
         else
@@ -691,7 +691,7 @@ static HashMap<Ref<CSSStyleSheet>, String> addSubresourcesForCSSStyleSheetsIfNec
 
     for (auto& [cssStyleSheet, path]  : borrow(uniqueCSSStyleSheets)) {
         auto contentString = protect(cssStyleSheet)->cssText(serializationContext);
-        if (auto newResource = ArchiveResource::create(utf8Buffer(contentString), URL { cssStyleSheet->href().impl() }, "text/css"_s, "UTF-8"_s, frameName, ResourceResponse(), path))
+        if (auto newResource = ArchiveResource::create(utf8Buffer(contentString), URL { cssStyleSheet->href().releaseImpl() }, "text/css"_s, "UTF-8"_s, frameName, ResourceResponse(), path))
             subresources.append(newResource.releaseNonNull());
     }
 

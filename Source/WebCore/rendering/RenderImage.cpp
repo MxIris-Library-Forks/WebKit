@@ -41,6 +41,7 @@
 #include "FrameSelection.h"
 #include "FrameSnapshotting.h"
 #include "GeometryUtilities.h"
+#include "GlyphPainter.h"
 #include "GraphicsContext.h"
 #include "HTMLImageElement.h"
 #include "HitTestResult.h"
@@ -789,7 +790,7 @@ void RenderImage::paintMissingImageState(PaintInfo& paintInfo, const LayoutPoint
     auto& fontMetrics = fontCascade.metricsOfPrimaryFont();
     auto isHorizontal = writingMode().isHorizontal();
     auto encodedDisplayString = protect(document())->displayStringModifiedByEncoding(altText);
-    auto textRun = RenderBlock::constructTextRun(encodedDisplayString, style, ExpansionBehavior::defaultBehavior(), RespectDirection | RespectDirectionOverride);
+    auto textRun = RenderBlock::constructTextRun(encodedDisplayString, style, RespectDirection | RespectDirectionOverride);
     auto textWidth = LayoutUnit { fontCascade.width(textRun) };
 
     auto hasRoomForAltText = [&] {
@@ -816,7 +817,7 @@ void RenderImage::paintMissingImageState(PaintInfo& paintInfo, const LayoutPoint
         };
         auto textOrigin = altTextLocation();
         textOrigin.setY(roundToDevicePixel(LayoutUnit { textOrigin.y() }, documentState().deviceScaleFactor));
-        fontCascade.drawBidiText(context, textRun, textOrigin);
+        GlyphPainter::drawBidiText(context, fontCascade, textRun, textOrigin);
     } else {
         // FIXME: TextBoxPainter has this logic already, maybe we should transition to some painter class.
         auto contentLogicalHeight = fontMetrics.height();
@@ -834,7 +835,7 @@ void RenderImage::paintMissingImageState(PaintInfo& paintInfo, const LayoutPoint
         auto rotationRect = LayoutRect { visualLeft, adjustedPaintOffset.y(), textWidth, contentLogicalHeight };
         context.concatCTM(Paint::rotation(rotationRect, RotationDirection::Clockwise));
         auto textOrigin = LayoutPoint { visualLeft, adjustedPaintOffset.y() + fontCascade.metricsOfPrimaryFont().ascent() };
-        fontCascade.drawBidiText(context, textRun, roundPointToDevicePixels(textOrigin, documentState().deviceScaleFactor));
+        GlyphPainter::drawBidiText(context, fontCascade, textRun, roundPointToDevicePixels(textOrigin, documentState().deviceScaleFactor));
         context.concatCTM(Paint::rotation(rotationRect, RotationDirection::Counterclockwise));
     }
 }
@@ -1208,7 +1209,7 @@ FloatSize RenderImage::preferredAspectRatioAsSize() const
     };
 
     if (isShowingAltText()) {
-        if (style().aspectRatio().isRatio() && style().display() != Style::DisplayType::InlineFlow)
+        if (style().aspectRatio().hasRatio() && style().display() != Style::DisplayType::InlineFlow)
             return ratioFromStyle();
         return { };
     }

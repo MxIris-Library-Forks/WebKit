@@ -35,6 +35,7 @@
 #include "FileList.h"
 #include "FontCascadeInlines.h"
 #include "FrameSelection.h"
+#include "GlyphPainter.h"
 #include "GraphicsContext.h"
 #include "HTMLInputElement.h"
 #include "HTMLSelectElement.h"
@@ -182,7 +183,7 @@ void FormControlPainter::paintListBoxItemForeground(const RenderListBox& listBox
 
     paintInfo.context().setFillColor(textColor);
 
-    TextRun textRun(itemText, 0, 0, ExpansionBehavior::allowRightOnly(), item.writingMode.bidiDirection(), item.hasBidiOverride, true);
+    TextRun textRun { itemText, { .direction = item.writingMode.bidiDirection(), .directionalOverride = item.hasBidiOverride } };
     FontCascade itemFont { style->fontCascade() };
     LayoutRect r = listBox.itemBoundingBoxRect(paintOffset, listIndex);
     r.move(listBoxItemOffsetForAlignment(textRun, style, item, itemFont, r, RenderListBox::optionsSpacingInlineStart));
@@ -206,7 +207,7 @@ void FormControlPainter::paintListBoxItemForeground(const RenderListBox& listBox
     }
 
     // Draw the item text
-    itemFont.drawBidiText(paintInfo.context(), textRun, roundedIntPoint(isHorizontalWritingMode ? r.location() : r.maxXMinYCorner()));
+    GlyphPainter::drawBidiText(paintInfo.context(), itemFont, textRun, roundedIntPoint(isHorizontalWritingMode ? r.location() : r.maxXMinYCorner()));
 }
 
 void FormControlPainter::paintListBoxItemBackground(const RenderListBox& listBox, PaintInfo& paintInfo, const LayoutPoint& paintOffset, int listIndex)
@@ -266,7 +267,7 @@ void FormControlPainter::paintFileUploadControl(const DisplayIterator::BlockBox&
         const String& displayedFilename = control->fileTextValue();
         CheckedRef style = control->style();
         auto& font = style->fontCascade();
-        TextRun textRun = RenderBlock::constructTextRun(displayedFilename, style, ExpansionBehavior::allowRightOnly(), RespectDirection | RespectDirectionOverride);
+        TextRun textRun = RenderBlock::constructTextRun(displayedFilename, style, RespectDirection | RespectDirectionOverride);
 #if PLATFORM(COCOA)
         int iconLogicalHeight = RenderFileUploadControl::nodeLogicalHeight(control->uploadButton());
         int iconLogicalWidth = iconLogicalHeight;
@@ -347,7 +348,7 @@ void FormControlPainter::paintFileUploadControl(const DisplayIterator::BlockBox&
                 paintInfo.context().translate(-textOrigin);
             }
 
-            font.drawBidiText(paintInfo.context(), textRun, textOrigin);
+            GlyphPainter::drawBidiText(paintInfo.context(), font, textRun, textOrigin);
         }
 
         if (control->inputElement().icon()) {

@@ -3232,6 +3232,9 @@
 		7C5222991E1DAE1C002CB8F7 /* ActiveDOMCallback.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C5222981E1DAE16002CB8F7 /* ActiveDOMCallback.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		7C5266981F1B0302000F068B /* StringAdaptors.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C5266961F1B02FC000F068B /* StringAdaptors.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		7C57BFE71EDE2F6100534A48 /* JSDOMAbstractOperations.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C57BFE61EDE2F5B00534A48 /* JSDOMAbstractOperations.h */; };
+		7C5F0A132EF4A10000FEA701 /* FontFeatureResolution.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C5F0A112EF4A10000FEA701 /* FontFeatureResolution.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		7C5E10032F9A4D1100E3B0A1 /* TextExpansion.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C5E10022F9A4D1100E3B0A1 /* TextExpansion.h */; settings = {ATTRIBUTES = (Private, ); }; };
+		7C5E10062F9A4D1100E3B0A1 /* GlyphPainter.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C5E10052F9A4D1100E3B0A1 /* GlyphPainter.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		7C5F28FC1A827D8400C0F31F /* HTMLAttachmentElement.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C5F28FA1A827D8400C0F31F /* HTMLAttachmentElement.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		7C6522EF1E00A4C700677F22 /* ApplePayPaymentMethod.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C6522EC1E00A4C700677F22 /* ApplePayPaymentMethod.h */; };
 		7C6522F51E00A51700677F22 /* ApplePayPaymentPass.h in Headers */ = {isa = PBXBuildFile; fileRef = 7C6522F21E00A51700677F22 /* ApplePayPaymentPass.h */; };
@@ -3583,7 +3586,6 @@
 		854FE7370A2297BE0058D7AD /* Traversal.h in Headers */ = {isa = PBXBuildFile; fileRef = 854FE72D0A2297BE0058D7AD /* Traversal.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		854FE7390A2297BE0058D7AD /* TreeWalker.h in Headers */ = {isa = PBXBuildFile; fileRef = 854FE72F0A2297BE0058D7AD /* TreeWalker.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		861FC9E12992A1F600DFDF6D /* RTCDataChannelLocalIdentifier.h in Headers */ = {isa = PBXBuildFile; fileRef = 861FC9E02992A1F500DFDF6D /* RTCDataChannelLocalIdentifier.h */; settings = {ATTRIBUTES = (Private, ); }; };
-		862F129E18C1576F005C54AF /* CountedUserActivity.h in Headers */ = {isa = PBXBuildFile; fileRef = 862F129D18C1572C005C54AF /* CountedUserActivity.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		86512EDF154A2AEF00A90426 /* PerformanceResourceTiming.h in Headers */ = {isa = PBXBuildFile; fileRef = 86512EDC154A2AEF00A90426 /* PerformanceResourceTiming.h */; };
 		8680543167AA1BE30F5AFA0F /* X.svg in Copy Modern Media Controls Images */ = {isa = PBXBuildFile; fileRef = A3090DB0BB2CE66CCA6D7D6E /* X.svg */; platformFilters = (macos, ); };
 		868160D618766A130021E79D /* UserActivity.h in Headers */ = {isa = PBXBuildFile; fileRef = 868160D2187669C40021E79D /* UserActivity.h */; settings = {ATTRIBUTES = (Private, ); }; };
@@ -15319,6 +15321,12 @@
 		7C5BEA3A1E9EE77100CC517B /* NavigatorID.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = NavigatorID.idl; sourceTree = "<group>"; };
 		7C5BEA3B1E9EE77100CC517B /* NavigatorLanguage.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = NavigatorLanguage.idl; sourceTree = "<group>"; };
 		7C5BEA3C1E9EE77100CC517B /* NavigatorOnLine.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = NavigatorOnLine.idl; sourceTree = "<group>"; };
+		7C5F0A112EF4A10000FEA701 /* FontFeatureResolution.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FontFeatureResolution.h; sourceTree = "<group>"; };
+		7C5F0A122EF4A10000FEA701 /* FontFeatureResolution.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = FontFeatureResolution.cpp; sourceTree = "<group>"; };
+		7C5E10012F9A4D1100E3B0A1 /* TextExpansion.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = TextExpansion.cpp; sourceTree = "<group>"; };
+		7C5E10022F9A4D1100E3B0A1 /* TextExpansion.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TextExpansion.h; sourceTree = "<group>"; };
+		7C5E10042F9A4D1100E3B0A1 /* GlyphPainter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GlyphPainter.cpp; sourceTree = "<group>"; };
+		7C5E10052F9A4D1100E3B0A1 /* GlyphPainter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GlyphPainter.h; sourceTree = "<group>"; };
 		7C5F28F91A827D8400C0F31F /* HTMLAttachmentElement.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = HTMLAttachmentElement.cpp; sourceTree = "<group>"; };
 		7C5F28FA1A827D8400C0F31F /* HTMLAttachmentElement.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = HTMLAttachmentElement.h; sourceTree = "<group>"; };
 		7C60128060078BB70E367A95 /* DNSResolveQueue.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DNSResolveQueue.cpp; sourceTree = "<group>"; };
@@ -16095,7 +16103,6 @@
 		85DF2F690AA3C74300AD64C5 /* HTMLCollection.idl */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text; path = HTMLCollection.idl; sourceTree = "<group>"; };
 		85DF2F920AA3C9B600AD64C5 /* HTMLOptionsCollection.idl */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text; path = HTMLOptionsCollection.idl; sourceTree = "<group>"; };
 		861FC9E02992A1F500DFDF6D /* RTCDataChannelLocalIdentifier.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = RTCDataChannelLocalIdentifier.h; sourceTree = "<group>"; };
-		862F129D18C1572C005C54AF /* CountedUserActivity.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CountedUserActivity.h; sourceTree = "<group>"; };
 		86512EDB154A2AEE00A90426 /* PerformanceResourceTiming.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PerformanceResourceTiming.cpp; sourceTree = "<group>"; };
 		86512EDC154A2AEF00A90426 /* PerformanceResourceTiming.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PerformanceResourceTiming.h; sourceTree = "<group>"; };
 		86512EDD154A2AEF00A90426 /* PerformanceResourceTiming.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = PerformanceResourceTiming.idl; sourceTree = "<group>"; };
@@ -37273,6 +37280,8 @@
 				E5416374E6960E7F3906C73B /* FontDescriptionKey.h */,
 				C280B3FD1EF4608900D35135 /* FontFamilySpecificationNull.cpp */,
 				C2C2CF551EF3761A004281A8 /* FontFamilySpecificationNull.h */,
+				7C5F0A122EF4A10000FEA701 /* FontFeatureResolution.cpp */,
+				7C5F0A112EF4A10000FEA701 /* FontFeatureResolution.h */,
 				BE4662C128F853D10050A5D3 /* FontFeatureValues.h */,
 				E44EE3A617576E5500EEE8CF /* FontGenericFamilies.cpp */,
 				E44EE3A717576E5500EEE8CF /* FontGenericFamilies.h */,
@@ -40186,7 +40195,6 @@
 				1AB40EE01BF4271E00BA81BE /* ContextMenuItem.cpp */,
 				06027CAC0B1CBFC000884B2D /* ContextMenuItem.h */,
 				D8B6152E1032495100C8554A /* Cookie.h */,
-				862F129D18C1572C005C54AF /* CountedUserActivity.h */,
 				46C696CA1E7205E400597937 /* CPUMonitor.cpp */,
 				46C696C91E7205E400597937 /* CPUMonitor.h */,
 				E11AF15011B9A1A300805103 /* Cursor.cpp */,
@@ -44744,8 +44752,12 @@
 				0F376F3F2994C58D004CA2F9 /* FontSelector.cpp */,
 				B2C3DA5A0D006CD600EF6F26 /* FontSelector.h */,
 				E419041E1CC6486B00C35F5D /* FontSelectorClient.h */,
+				7C5E10012F9A4D1100E3B0A1 /* TextExpansion.cpp */,
+				7C5E10022F9A4D1100E3B0A1 /* TextExpansion.h */,
 				B23540F00D00782E002382FA /* StringTruncator.cpp */,
 				B23540F10D00782E002382FA /* StringTruncator.h */,
+				7C5E10042F9A4D1100E3B0A1 /* GlyphPainter.cpp */,
+				7C5E10052F9A4D1100E3B0A1 /* GlyphPainter.h */,
 				1411DCB0164C39A800D49BC1 /* TextMeasurementCache.h */,
 				376DCCE013B4F966002EBEFC /* TextRun.cpp */,
 				A824B4640E2EF2EA0081A7B7 /* TextRun.h */,
@@ -45585,7 +45597,6 @@
 				22441CD42FEB275500BD3B41 /* CornerShapeUtilities.h in Headers */,
 				46C3C1FE28CBCB9400C3DA78 /* CORPViolationReportBody.h in Headers */,
 				94925CE92B320BCC001C62B8 /* CorrectionIndicator.h in Headers */,
-				862F129E18C1576F005C54AF /* CountedUserActivity.h in Headers */,
 				BC5EB9510E82056B00B25965 /* CounterDirectives.h in Headers */,
 				9392F14C0AD1861B00691BD4 /* CounterNode.h in Headers */,
 				46C696CB1E7205F700597937 /* CPUMonitor.h in Headers */,
@@ -46499,6 +46510,7 @@
 				1C24EEA51C729CE40080F8FC /* FontFaceSet.h in Headers */,
 				1C12AC2B1EE778AE0079E0A0 /* FontFamilySpecificationCoreText.h in Headers */,
 				3294ECFA274EFA57006BE8C8 /* FontFamilySpecificationCoreTextCache.h in Headers */,
+				7C5F0A132EF4A10000FEA701 /* FontFeatureResolution.h in Headers */,
 				BE88176C28FF5C3E001AF304 /* FontFeatureValues.h in Headers */,
 				E42EE3A717576E5500EEE8CF /* FontGenericFamilies.h in Headers */,
 				0C6B52D0EB74C9FC2A56BF0A /* FontInlines.h in Headers */,
@@ -46637,6 +46649,7 @@
 				320377E72B5C78BF003DB3A2 /* GlyphDisplayListCacheRemoval.h in Headers */,
 				C5D4AA7A116BAFB60069CA93 /* GlyphMetricsMap.h in Headers */,
 				0873B86B136064EA00A522C2 /* GlyphPage.h in Headers */,
+				7C5E10062F9A4D1100E3B0A1 /* GlyphPainter.h in Headers */,
 				0DACE1F42E7C99E400CDA0DC /* GPU.h in Headers */,
 				311518FC1E78C15F00EC514A /* GPUBasedCanvasRenderingContext.h in Headers */,
 				0DA042522E417B4800683D92 /* GPUIntegralTypes.h in Headers */,
@@ -50551,6 +50564,7 @@
 				448DF9DC2F60EFA700F068C3 /* TextEffectController.h in Headers */,
 				933A14300B7D188600A53FFD /* TextEvent.h in Headers */,
 				A77B41A012E675A90054343D /* TextEventInputType.h in Headers */,
+				7C5E10032F9A4D1100E3B0A1 /* TextExpansion.h in Headers */,
 				F457F4C32F156C5D00E97771 /* TextExtraction.h in Headers */,
 				F457F4D22F156C5D00E97771 /* TextExtractionScriptFiltering.h in Headers */,
 				F457F4C42F156C5D00E97771 /* TextExtractionTypes.h in Headers */,

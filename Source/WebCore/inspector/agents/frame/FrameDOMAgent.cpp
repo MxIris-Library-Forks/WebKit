@@ -1177,7 +1177,7 @@ Inspector::CommandResult<Ref<JSON::ArrayOf<int>>> FrameDOMAgent::getSearchResult
 
     auto nodeIds = JSON::ArrayOf<Inspector::Protocol::DOM::NodeId>::create();
     for (int i = fromIndex; i < toIndex; ++i)
-        nodeIds->addItem(pushNodePathToFrontend((it->value)[i].get()));
+        nodeIds->addItem(pushNodePathToFrontend(protect((it->value)[i]).get()));
     return nodeIds;
 }
 
@@ -1846,16 +1846,16 @@ RefPtr<Inspector::Protocol::Runtime::RemoteObject> FrameDOMAgent::resolveNodeInt
     if (injectedScript.hasNoValue())
         return nullptr;
 
-    return injectedScript.wrapObject(InspectorDOMAgent::nodeAsScriptValue(globalObject, node), objectGroup);
+    return injectedScript.wrapObject(InspectorDOMAgent::nodeAsScriptValue(globalObject, node), objectGroup.impl());
 }
 
 RefPtr<Node> FrameDOMAgent::nodeForObjectId(const Inspector::Protocol::Runtime::RemoteObjectId& objectId)
 {
-    auto injectedScript = m_injectedScriptManager->injectedScriptForObjectId(objectId);
+    auto injectedScript = m_injectedScriptManager->injectedScriptForObjectId(objectId.impl());
     if (injectedScript.hasNoValue())
         return nullptr;
 
-    return InspectorDOMAgent::scriptValueAsNode(injectedScript.findObjectById(objectId));
+    return InspectorDOMAgent::scriptValueAsNode(injectedScript.findObjectById(objectId.impl()));
 }
 
 Inspector::CommandResult<Ref<Inspector::Protocol::Runtime::RemoteObject>> FrameDOMAgent::resolveNode(int nodeId, const String& objectGroup)

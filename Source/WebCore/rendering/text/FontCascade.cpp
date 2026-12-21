@@ -25,8 +25,6 @@
 #include "FontCascade.h"
 
 #include "ComplexTextController.h"
-#include "DisplayList.h"
-#include "DisplayListRecorderImpl.h"
 #include "FloatRect.h"
 #include "FontCache.h"
 #include "FontCascadeCache.h"
@@ -36,9 +34,7 @@
 #include "GraphicsContext.h"
 #include "LayoutRect.h"
 #include "TextRun.h"
-#include "TextShapingResultAndDisplayList.h"
 #include "WidthIterator.h"
-#include <ranges>
 #include <unicode/uchar.h>
 #include <wtf/MainThread.h>
 #include <wtf/MathExtras.h>
@@ -197,90 +193,13 @@ TextShapingResult FontCascade::layoutText(CodePath codePathToUse, const TextRun&
 {
     if (RefPtr fonts = this->fonts()) {
         if (auto* cached = fonts->getOrCreateCachedShapedText(run, *this, from, to, forTextEmphasis))
-            return cached->textShapingResult;
+            return *cached;
     }
 
     if (shouldUseComplexTextController(codePathToUse))
         return layoutComplexText(run, from, to, forTextEmphasis);
 
     return layoutSimpleText(run, from, to, forTextEmphasis);
-}
-
-FloatSize FontCascade::drawText(GraphicsContext& context, const TextRun& run, const FloatPoint& point, unsigned from, std::optional<unsigned> to, CustomFontNotReadyAction customFontNotReadyAction) const
-{
-    if (!context.drawsText())
-        return { };
-
-    unsigned destination = to.value_or(run.length());
-    auto glyphBuffer = layoutText(codePath(run, from, to), run, from, destination).glyphBuffer;
-    glyphBuffer.flatten();
-
-    context.willDrawGlyphsForText(run.text(), glyphBuffer, from, destination, customFontNotReadyAction == CustomFontNotReadyAction::UseFallbackIfFontNotReady);
-
-    if (glyphBuffer.isEmpty())
-        return FloatSize();
-
-    FloatPoint startPoint = point + WebCore::size(glyphBuffer.initialAdvance());
-    drawGlyphBuffer(context, glyphBuffer, startPoint, customFontNotReadyAction);
-    return startPoint - point;
-}
-
-void FontCascade::drawBidiText(GraphicsContext& context, const TextRun& run, const FloatPoint& point, CustomFontNotReadyAction customFontNotReadyAction) const
-{
-    auto currentPoint = point;
-    for (auto& subrun : run.visuallyOrderedSubruns())
-        currentPoint.move(drawText(context, subrun, currentPoint, 0, std::nullopt, customFontNotReadyAction));
-}
-
-void FontCascade::drawEmphasisMarks(GraphicsContext& context, const TextRun& run, const AtomString& mark, const FloatPoint& point, unsigned from, std::optional<unsigned> to) const
-{
-    if (context.paintingDisabled() || isLoadingCustomFonts())
-        return;
-
-    unsigned destination = to.value_or(run.length());
-
-    auto glyphBuffer = layoutText(codePath(run, from, to), run, from, destination, ForTextEmphasis::Yes).glyphBuffer;
-    glyphBuffer.flatten();
-
-    if (glyphBuffer.isEmpty())
-        return;
-
-    FloatPoint startPoint = point + WebCore::size(glyphBuffer.initialAdvance());
-    drawEmphasisMarks(context, glyphBuffer, mark, startPoint);
-}
-
-RefPtr<const DisplayList::DisplayList> FontCascade::displayListForTextRun(GraphicsContext& context, const TextRun& run, unsigned from, std::optional<unsigned> to, CustomFontNotReadyAction customFontNotReadyAction) const
-{
-    ASSERT(!context.paintingDisabled());
-    unsigned destination = to.value_or(run.length());
-
-    // FIXME: Use the fast code path once it handles partial runs with kerning and ligatures. See http://webkit.org/b/100050
-    CodePath codePathToUse = codePath(run);
-    if (codePathToUse != CodePath::Complex && !canHandleRunAsSimpleText(run, from, destination))
-        codePathToUse = CodePath::Complex;
-
-    auto glyphBuffer = layoutText(codePathToUse, run, from, destination).glyphBuffer;
-    glyphBuffer.flatten();
-
-    return displayListForGlyphBuffer(context, glyphBuffer, customFontNotReadyAction);
-}
-
-RefPtr<const DisplayList::DisplayList> FontCascade::displayListForGlyphBuffer(GraphicsContext& context, const GlyphBuffer& glyphBuffer,  CustomFontNotReadyAction customFontNotReadyAction) const
-{
-    ASSERT(!context.paintingDisabled());
-
-    if (glyphBuffer.isEmpty())
-        return nullptr;
-
-    auto drawGlyphsMode = DisplayList::Recorder::drawGlyphsModeForGlyphDisplayList(context);
-
-    Ref recordingContext = DisplayList::RecorderImpl::create(context.state().clone(GraphicsContextState::Purpose::Initial), { },
-        context.getCTM(GraphicsContext::DefinitelyIncludeDeviceScale), context.colorSpace(), drawGlyphsMode);
-
-    FloatPoint startPoint = toFloatPoint(WebCore::size(glyphBuffer.initialAdvance()));
-    drawGlyphBuffer(recordingContext, glyphBuffer, startPoint, customFontNotReadyAction);
-
-    return recordingContext->takeDisplayList();
 }
 
 float FontCascade::widthOfTextRange(const TextRun& run, unsigned from, unsigned to, float& outWidthBeforeRange, float& outWidthAfterRange) const
@@ -392,7 +311,11 @@ NEVER_INLINE float FontCascade::widthForSimpleTextSlow(StringView text, TextDire
 {
     float result = 0;
     if (!primaryFontCanApplyTransforms()) {
-        TextRun run { text, 0, 0, ExpansionBehavior::defaultBehavior(), textDirection, directionalOverride == DirectionalOverride::Yes, false };
+        TextRun run { text, {
+            .direction = textDirection,
+            .directionalOverride = directionalOverride == DirectionalOverride::Yes,
+            .characterScanForCodePath = false,
+        } };
         result = width(CodePath::Simple, run);
     } else {
         // Like WidthIterator, the simple path shapes by direction alone.
@@ -465,43 +388,22 @@ std::optional<float> FontCascade::zeroWidth() const
 
 std::optional<float> FontCascade::ideogramWidth() const
 {
-    return protect(m_fonts)->ideogramWidth(m_fontDescription, protect(fontSelector()).get());
+    return protect(m_fonts)->ideogramWidth(m_fontDescription, protect(fontSelector()));
 }
 
 GlyphData FontCascade::glyphDataForCharacter(char32_t c, bool mirror, FontVariant variant, std::optional<ResolvedEmojiPolicy> resolvedEmojiPolicy) const
 {
-    if (variant == FontVariant::Auto) {
-        if (auto capital = capitalForSynthesizedSmallCaps(c)) {
-            c = *capital;
-            variant = FontVariant::SmallCaps;
-        } else
-            variant = FontVariant::Normal;
-    }
+    return protect(m_fonts)->glyphDataForCharacter(c, mirror, m_fontDescription, protect(fontSelector()), variant, resolvedEmojiPolicy);
+}
 
-    if (mirror)
-        c = u_charMirror(c);
-
-    auto emojiPolicy = resolvedEmojiPolicy.value_or(resolveEmojiPolicy(m_fontDescription.variantEmoji(), c));
-
-    Ref fonts = *this->fonts();
-    SUPPRESS_UNCOUNTED_ARG return fonts->glyphDataForCharacter(c, m_fontDescription, fontSelector(), variant, emojiPolicy);
+RefPtr<const Font> FontCascade::fontForCombiningCharacterSequence(StringView stringView, std::optional<char32_t>& matchedPrecomposedCharacter) const
+{
+    return protect(m_fonts)->fontForCombiningCharacterSequence(stringView, m_fontDescription, protect(fontSelector()), matchedPrecomposedCharacter);
 }
 
 std::optional<char32_t> FontCascade::capitalForSynthesizedSmallCaps(char32_t character) const
 {
-    if (!isSmallCaps())
-        return std::nullopt;
-
-    char32_t capital = u_toupper(character);
-    if (capital == character)
-        return std::nullopt;
-
-    // A small-caps face already has small capitals: it draws the character itself, not its capital.
-    RefPtr font = glyphDataForCharacter(character, false, FontVariant::Normal).font;
-    if (font && font->isSmallCapsFace())
-        return std::nullopt;
-
-    return capital;
+    return protect(m_fonts)->capitalForSynthesizedSmallCaps(character, m_fontDescription, protect(fontSelector()));
 }
 
 bool FontCascade::canUseSimplifiedTextMeasuring(char32_t character, FontVariant fontVariant, bool whitespaceIsCollapsed, const Font& primaryFont) const
@@ -940,113 +842,6 @@ FontCascade::CodePath FontCascade::characterRangeCodePath(std::span<const char16
     return result;
 }
 
-std::pair<unsigned, bool> FontCascade::expansionOpportunityCountInternal(std::span<const Latin1Character> characters, TextDirection direction, ExpansionBehavior expansionBehavior)
-{
-    unsigned count = 0;
-    bool isAfterExpansion = expansionBehavior.left == ExpansionBehavior::Behavior::Forbid;
-    if (expansionBehavior.left == ExpansionBehavior::Behavior::Force) {
-        ++count;
-        isAfterExpansion = true;
-    }
-    auto handleExpansionsForCharacters = [&](const auto& range) {
-        for (auto character : range) {
-            if (TextRenderingPolicies::treatAsSpace(character)) {
-                ++count;
-                isAfterExpansion = true;
-            } else
-                isAfterExpansion = false;
-        }
-    };
-
-    if (direction == TextDirection::LTR)
-        handleExpansionsForCharacters(characters);
-    else
-        handleExpansionsForCharacters(characters | std::views::reverse);
-
-    if (!isAfterExpansion && expansionBehavior.right == ExpansionBehavior::Behavior::Force) {
-        ++count;
-        isAfterExpansion = true;
-    } else if (isAfterExpansion && expansionBehavior.right == ExpansionBehavior::Behavior::Forbid) {
-        ASSERT(count);
-        --count;
-        isAfterExpansion = false;
-    }
-    return std::make_pair(count, isAfterExpansion);
-}
-
-std::pair<unsigned, bool> FontCascade::expansionOpportunityCountInternal(std::span<const char16_t> characters, TextDirection direction, ExpansionBehavior expansionBehavior)
-{
-    unsigned count = 0;
-    bool isAfterExpansion = expansionBehavior.left == ExpansionBehavior::Behavior::Forbid;
-    if (expansionBehavior.left == ExpansionBehavior::Behavior::Force) {
-        ++count;
-        isAfterExpansion = true;
-    }
-    if (direction == TextDirection::LTR) {
-        for (size_t i = 0; i < characters.size(); ++i) {
-            char32_t character = characters[i];
-            if (TextRenderingPolicies::treatAsSpace(character)) {
-                ++count;
-                isAfterExpansion = true;
-                continue;
-            }
-            if (U16_IS_LEAD(character) && i + 1 < characters.size() && U16_IS_TRAIL(characters[i + 1])) {
-                character = U16_GET_SUPPLEMENTARY(character, characters[i + 1]);
-                ++i;
-            }
-            if (TextRenderingPolicies::isExpansionOpportunityIdeograph(character)) {
-                if (!isAfterExpansion)
-                    ++count;
-                ++count;
-                isAfterExpansion = true;
-                continue;
-            }
-            isAfterExpansion = false;
-        }
-    } else {
-        for (size_t i = characters.size(); i > 0; --i) {
-            char32_t character = characters[i - 1];
-            if (TextRenderingPolicies::treatAsSpace(character)) {
-                ++count;
-                isAfterExpansion = true;
-                continue;
-            }
-            if (U16_IS_TRAIL(character) && i > 1 && U16_IS_LEAD(characters[i - 2])) {
-                character = U16_GET_SUPPLEMENTARY(characters[i - 2], character);
-                --i;
-            }
-            if (TextRenderingPolicies::isExpansionOpportunityIdeograph(character)) {
-                if (!isAfterExpansion)
-                    ++count;
-                ++count;
-                isAfterExpansion = true;
-                continue;
-            }
-            isAfterExpansion = false;
-        }
-    }
-    if (!isAfterExpansion && expansionBehavior.right == ExpansionBehavior::Behavior::Force) {
-        ++count;
-        isAfterExpansion = true;
-    } else if (isAfterExpansion && expansionBehavior.right == ExpansionBehavior::Behavior::Forbid) {
-        ASSERT(count);
-        --count;
-        isAfterExpansion = false;
-    }
-    return std::make_pair(count, isAfterExpansion);
-}
-
-std::pair<unsigned, bool> FontCascade::expansionOpportunityCount(StringView stringView, TextDirection direction, ExpansionBehavior expansionBehavior)
-{
-    // For each character, iterating from left to right:
-    //   If it is recognized as a space, insert an opportunity after it
-    //   If it is an ideograph, insert one opportunity before it and one opportunity after it
-    // Do this such a way so that there are not two opportunities next to each other.
-    if (stringView.is8Bit())
-        return expansionOpportunityCountInternal(stringView.span8(), direction, expansionBehavior);
-    return expansionOpportunityCountInternal(stringView.span16(), direction, expansionBehavior);
-}
-
 // https://www.w3.org/TR/css-text-decor-3/#text-emphasis-style-property
 bool FontCascade::canReceiveTextEmphasis(char32_t c)
 {
@@ -1165,24 +960,9 @@ static GlyphUnderlineType computeUnderlineType(const TextRun& textRun, const Gly
     }
 }
 
-// FIXME: This function may not work if the emphasis mark uses a complex script, but none of the
-// standard emphasis marks do so.
 std::optional<GlyphData> FontCascade::getEmphasisMarkGlyphData(const AtomString& mark) const
 {
-    if (mark.isEmpty())
-        return std::nullopt;
-
-    char32_t character;
-    if (!mark.is8Bit()) {
-        size_t i = 0;
-        auto span = mark.span16();
-        U16_NEXT(span, i, span.size(), character);
-        ASSERT(U16_IS_SINGLE(character)); // The CSS parser replaces unpaired surrogates with the object replacement character.
-    } else
-        character = mark[0];
-
-    std::optional<GlyphData> glyphData(glyphDataForCharacter(character, false, FontVariant::EmphasisMark));
-    return glyphData.value().isValid() ? glyphData : std::nullopt;
+    return protect(m_fonts)->getEmphasisMarkGlyphData(mark, m_fontDescription, protect(fontSelector()));
 }
 
 int FontCascade::emphasisMarkAscent(const AtomString& mark) const
@@ -1215,12 +995,7 @@ int FontCascade::emphasisMarkDescent(const AtomString& mark) const
 
 const Font* FontCascade::fontForEmphasisMark(const AtomString& mark) const
 {
-    auto markGlyphData = getEmphasisMarkGlyphData(mark);
-    if (!markGlyphData)
-        return { };
-
-    ASSERT(markGlyphData->font);
-    return markGlyphData->font.get();
+    return protect(m_fonts)->fontForEmphasisMark(mark, m_fontDescription, protect(fontSelector()));
 }
 
 float FontCascade::floatEmphasisMarkHeight(const AtomString& mark) const
@@ -1302,102 +1077,6 @@ TextShapingResult FontCascade::layoutComplexText(const TextRun& run, unsigned fr
     }
 
     return result;
-}
-
-NODELETE inline bool shouldDrawIfLoading(const Font& font, FontCascade::CustomFontNotReadyAction customFontNotReadyAction)
-{
-    // Don't draw anything while we are using custom fonts that are in the process of loading,
-    // except if the 'customFontNotReadyAction' argument is set to UseFallbackIfFontNotReady
-    // (in which case "font" will be a fallback font).
-    return !font.isInterstitial() || font.visibility() == Font::Visibility::Visible || customFontNotReadyAction == FontCascade::CustomFontNotReadyAction::UseFallbackIfFontNotReady;
-}
-
-// This function assumes the GlyphBuffer's initial advance has already been incorporated into the start point.
-void FontCascade::drawGlyphBuffer(GraphicsContext& context, const GlyphBuffer& glyphBuffer, FloatPoint& point, CustomFontNotReadyAction customFontNotReadyAction) const
-{
-    ASSERT(glyphBuffer.isFlattened());
-    Ref fontData = glyphBuffer.fontAt(0);
-    FloatPoint startPoint = point;
-    float nextX = startPoint.x() + WebCore::width(glyphBuffer.advanceAt(0));
-    float nextY = startPoint.y() + height(glyphBuffer.advanceAt(0));
-    unsigned lastFrom = 0;
-    unsigned nextGlyph = 1;
-    while (nextGlyph < glyphBuffer.size()) {
-        Ref nextFontData = glyphBuffer.fontAt(nextGlyph);
-
-        if (nextFontData != fontData) {
-            if (shouldDrawIfLoading(fontData.get(), customFontNotReadyAction)) {
-                size_t glyphCount = nextGlyph - lastFrom;
-                context.drawGlyphs(fontData.get(), glyphBuffer.glyphs(lastFrom, glyphCount), glyphBuffer.advances(lastFrom, glyphCount), startPoint, m_fontDescription.usedFontSmoothing());
-            }
-            lastFrom = nextGlyph;
-            fontData = WTF::move(nextFontData);
-            startPoint.setX(nextX);
-            startPoint.setY(nextY);
-        }
-        nextX += WebCore::width(glyphBuffer.advanceAt(nextGlyph));
-        nextY += height(glyphBuffer.advanceAt(nextGlyph));
-        nextGlyph++;
-    }
-
-    if (shouldDrawIfLoading(fontData.get(), customFontNotReadyAction)) {
-        size_t glyphCount = nextGlyph - lastFrom;
-        context.drawGlyphs(fontData.get(), glyphBuffer.glyphs(lastFrom, glyphCount), glyphBuffer.advances(lastFrom, glyphCount), startPoint, m_fontDescription.usedFontSmoothing());
-    }
-    point.setX(nextX);
-}
-
-inline static float offsetToMiddleOfGlyph(const Font& fontData, Glyph glyph)
-{
-    if (fontData.platformData().orientation() == FontOrientation::Horizontal) {
-        FloatRect bounds = fontData.boundsForGlyph(glyph);
-        return bounds.x() + bounds.width() / 2;
-    }
-    // FIXME: Use glyph bounds once they make sense for vertical fonts.
-    return fontData.widthForGlyph(glyph) / 2;
-}
-
-inline static float offsetToMiddleOfGlyphAtIndex(const GlyphBuffer& glyphBuffer, unsigned i)
-{
-    return offsetToMiddleOfGlyph(protect(glyphBuffer.fontAt(i)), glyphBuffer.glyphAt(i));
-}
-
-void FontCascade::drawEmphasisMarks(GraphicsContext& context, const GlyphBuffer& glyphBuffer, const AtomString& mark, const FloatPoint& point) const
-{
-    ASSERT(glyphBuffer.isFlattened());
-    std::optional<GlyphData> markGlyphData = getEmphasisMarkGlyphData(mark);
-    if (!markGlyphData)
-        return;
-
-    RefPtr markFontData = markGlyphData.value().font.get();
-    ASSERT(markFontData);
-    if (!markFontData)
-        return;
-
-    Glyph markGlyph = markGlyphData.value().glyph;
-    Glyph spaceGlyph = markFontData->spaceGlyph();
-
-    // FIXME: This needs to take the initial advance into account.
-    // The problem might actually be harder for complex text, though.
-    // Putting a mark over every glyph probably isn't great in complex scripts.
-    float middleOfLastGlyph = offsetToMiddleOfGlyphAtIndex(glyphBuffer, 0);
-    FloatPoint startPoint(point.x() + middleOfLastGlyph - offsetToMiddleOfGlyph(*markFontData, markGlyph), point.y());
-
-    GlyphBuffer markBuffer;
-    auto glyphForMarker = [&](unsigned index) {
-        auto glyph = glyphBuffer.glyphAt(index);
-        return (glyph && glyph != deletedGlyph) ? markGlyph : spaceGlyph;
-    };
-
-    for (unsigned i = 0; i + 1 < glyphBuffer.size(); ++i) {
-        float middleOfNextGlyph = offsetToMiddleOfGlyphAtIndex(glyphBuffer, i + 1);
-        float advance = WebCore::width(glyphBuffer.advanceAt(i)) - middleOfLastGlyph + middleOfNextGlyph;
-        markBuffer.add(glyphForMarker(i), *markFontData, advance);
-        middleOfLastGlyph = middleOfNextGlyph;
-    }
-    markBuffer.add(glyphForMarker(glyphBuffer.size() - 1), *markFontData, 0);
-
-    drawGlyphBuffer(context, markBuffer, startPoint, CustomFontNotReadyAction::DoNotPaintIfFontNotReady);
 }
 
 void FontCascade::adjustSelectionRectForSimpleText(const TextRun& run, LayoutRect& selectionRect, unsigned from, unsigned to) const
@@ -1497,225 +1176,6 @@ int FontCascade::offsetForPositionForComplexText(const TextRun& run, float x, bo
 {
     ComplexTextController controller(*this, run);
     return controller.offsetForPosition(x, includePartialGlyphs);
-}
-
-ResolvedEmojiPolicy FontCascade::resolveEmojiPolicy(FontVariantEmoji fontVariantEmoji, char32_t character)
-{
-    switch (fontVariantEmoji) {
-    case FontVariantEmoji::Normal:
-        // https://www.unicode.org/reports/tr51/#Presentation_Style
-        // There had been no clear line for implementers between three categories of Unicode characters:
-        // 1. emoji-default: those expected to have an emoji presentation by default, but can also have a text presentation
-        // 2. text-default: those expected to have a text presentation by default, but could also have an emoji presentation
-        // 3. text-only: those that should only have a text presentation
-        // These categories can be distinguished using properties listed in Annex A: Emoji Properties and Data Files.
-        // The first category are characters with Emoji=Yes and Emoji_Presentation=Yes.
-        // The second category are characters with Emoji=Yes and Emoji_Presentation=No.
-        // The third category are characters with Emoji=No.
-        if (isEmojiWithPresentationByDefault(character))
-            return ResolvedEmojiPolicy::RequireEmoji;
-#if ENABLE(EMOJI_POLICY_CHECKS_EMOJI_PROPERTIES)
-        if (isEmojiModifierBase(character) || isEmojiFitzpatrickModifier(character))
-            return ResolvedEmojiPolicy::RequireEmoji;
-#endif
-        return ResolvedEmojiPolicy::NoPreference;
-    case FontVariantEmoji::Unicode:
-        if (isEmojiWithPresentationByDefault(character))
-            return ResolvedEmojiPolicy::RequireEmoji;
-#if ENABLE(EMOJI_POLICY_CHECKS_EMOJI_PROPERTIES)
-        if (u_hasBinaryProperty(character, UCHAR_EMOJI))
-            return ResolvedEmojiPolicy::RequireText;
-#endif
-        return ResolvedEmojiPolicy::NoPreference;
-    case FontVariantEmoji::Text:
-        return ResolvedEmojiPolicy::RequireText;
-    case FontVariantEmoji::Emoji:
-#if ENABLE(EMOJI_POLICY_CHECKS_EMOJI_PROPERTIES)
-        if (!u_hasBinaryProperty(character, UCHAR_EMOJI))
-            return ResolvedEmojiPolicy::NoPreference;
-#endif
-        return ResolvedEmojiPolicy::RequireEmoji;
-    }
-
-    ASSERT_NOT_REACHED();
-    return ResolvedEmojiPolicy::NoPreference;
-}
-
-#if ENABLE(VERTICAL_ORIENTATION_FONT_MATCHING)
-static RefPtr<const Font> fontForOrientation(const Font& font, char32_t character, Glyph glyph, NonCJKGlyphOrientation nonCJKGlyphOrientation)
-{
-    if (font.platformData().orientation() != FontOrientation::Vertical)
-        return &font;
-    if (isCJKIdeographOrSymbol(character)) {
-        if (!font.hasVerticalGlyphs())
-            return &font.brokenIdeographFont();
-    } else if (nonCJKGlyphOrientation == NonCJKGlyphOrientation::Mixed) {
-        Ref verticalRightFont = font.verticalRightOrientationFont();
-        Glyph verticalRightGlyph = verticalRightFont->glyphForCharacter(character);
-        if (verticalRightGlyph == glyph)
-            return verticalRightFont.ptr();
-    } else {
-        Ref uprightFont = font.uprightOrientationFont();
-        Glyph uprightGlyph = uprightFont->glyphForCharacter(character);
-        if (uprightGlyph != glyph)
-            return uprightFont.ptr();
-    }
-    return &font;
-}
-#endif
-
-RefPtr<const Font> FontCascade::fontForCombiningCharacterSequence(StringView stringView, std::optional<char32_t>& matchedPrecomposedCharacter) const
-{
-    matchedPrecomposedCharacter = std::nullopt;
-    Ref fonts = *this->fonts();
-    auto codePoints = stringView.codePoints();
-    auto codePointsIterator = codePoints.begin();
-
-    ASSERT(!stringView.isEmpty());
-    char32_t baseCharacter = *codePointsIterator;
-    ++codePointsIterator;
-    bool isOnlySingleCodePoint = codePointsIterator == codePoints.end();
-
-    auto [emojiPolicy, shouldForceEmojiFont] = [&] -> std::pair<ResolvedEmojiPolicy, bool> {
-#if ENABLE(EMOJI_POLICY_FONT_MATCHING)
-        if (!isOnlySingleCodePoint) {
-            if (*codePointsIterator == emojiVariationSelector)
-                return { ResolvedEmojiPolicy::RequireEmoji, true };
-
-            if (*codePointsIterator == textVariationSelector)
-                return { ResolvedEmojiPolicy::RequireText, false };
-        }
-
-        auto emojiPolicy = resolveEmojiPolicy(m_fontDescription.variantEmoji(), baseCharacter);
-        return { emojiPolicy, emojiPolicy == ResolvedEmojiPolicy::RequireEmoji && m_fontDescription.variantEmoji() == FontVariantEmoji::Emoji };
-#else
-        return { resolveEmojiPolicy(m_fontDescription.variantEmoji(), baseCharacter), false };
-#endif
-    }();
-
-    char32_t baseCharacterForBaseFont = baseCharacter;
-    if (shouldForceEmojiFont) {
-        // System fallback doesn't support character sequences, so here we override
-        // the base character with the cat emoji to try to force an emoji font.
-        baseCharacterForBaseFont = emojiCat;
-    }
-
-    GlyphData baseCharacterGlyphData = glyphDataForCharacter(baseCharacterForBaseFont, false, FontVariant::Normal, emojiPolicy);
-    if (!baseCharacterGlyphData.glyph)
-        return nullptr;
-
-    auto fontMatchesEmojiPolicy = [&](const Font* font) {
-#if ENABLE(EMOJI_POLICY_FONT_MATCHING)
-        if (!font)
-            return false;
-
-        switch (emojiPolicy) {
-        case ResolvedEmojiPolicy::RequireEmoji:
-            return font->platformData().isColorBitmapFont();
-        case ResolvedEmojiPolicy::RequireText:
-            return !font->platformData().isColorBitmapFont();
-        case ResolvedEmojiPolicy::NoPreference:
-            break;
-        }
-#else
-        UNUSED_PARAM(font);
-#endif
-        return true;
-    };
-
-    if (isOnlySingleCodePoint && !shouldForceEmojiFont && fontMatchesEmojiPolicy(baseCharacterGlyphData.font.get()))
-        return baseCharacterGlyphData.font.get();
-
-    // Computed once, and only when a font fails the first rule, because most clusters never need it.
-    std::optional<std::optional<char32_t>> cachedPrecomposedCharacter;
-    auto clusterPrecomposedCharacter = [&] {
-        if (!cachedPrecomposedCharacter)
-            cachedPrecomposedCharacter = stringView.precomposedCharacter();
-        return *cachedPrecomposedCharacter;
-    };
-
-    // https://drafts.csswg.org/css-fonts-4/#cluster-matching: "If a sequence of multiple codepoints is canonically equivalent to a single character and the font supports that character, select this font for the sequence".
-    auto fontForPrecomposedCharacter = [&](const FontRanges& fontRanges, char32_t character) -> RefPtr<const Font> {
-        RefPtr font = fontRanges.fontForCharacter(character);
-        if (!font || !fontMatchesEmojiPolicy(font.get()))
-            return nullptr;
-#if ENABLE(VERTICAL_ORIENTATION_FONT_MATCHING)
-        if (font->platformData().orientation() == FontOrientation::Vertical)
-            font = fontForOrientation(*font, character, glyphDataForCharacter(character, false, FontVariant::Normal).glyph, m_fontDescription.nonCJKGlyphOrientation());
-#endif
-        if (!font->supportsCodePoint(character))
-            return nullptr;
-        return font;
-    };
-
-    bool triedBaseCharacterFont = false;
-    for (unsigned fallbackIndex = 0; ; ++fallbackIndex) {
-        auto& fontRanges = fallbackRangesAt(fonts, fallbackIndex);
-        if (fontRanges.isNull())
-            break;
-        if (fontRanges.isGenericFontFamily() && isPrivateUseAreaCharacter(baseCharacter))
-            continue;
-        RefPtr font = fontRanges.fontForCharacter(baseCharacter);
-        if (!font)
-            continue;
-        if (baseCharacter >= 0x0600 && baseCharacter <= 0x06ff && font->shouldNotBeUsedForArabic())
-            continue;
-        if (!fontMatchesEmojiPolicy(font.get()))
-            continue;
-#if ENABLE(VERTICAL_ORIENTATION_FONT_MATCHING)
-        font = fontForOrientation(*font, baseCharacter, baseCharacterGlyphData.glyph, m_fontDescription.nonCJKGlyphOrientation());
-#endif
-
-        if (font == baseCharacterGlyphData.font.get())
-            triedBaseCharacterFont = true;
-
-        if (font->canRenderCombiningCharacterSequence(stringView))
-            return font;
-
-        if (auto character = clusterPrecomposedCharacter()) {
-            if (RefPtr precomposedCharacterFont = fontForPrecomposedCharacter(fontRanges, *character)) {
-                matchedPrecomposedCharacter = character;
-                return precomposedCharacterFont;
-            }
-        }
-    }
-
-    if (RefPtr font = baseCharacterGlyphData.font; font && !triedBaseCharacterFont) {
-        if (font->canRenderCombiningCharacterSequence(stringView))
-            return font;
-        if (auto character = clusterPrecomposedCharacter(); character && font->supportsCodePoint(*character)) {
-            matchedPrecomposedCharacter = character;
-            return font;
-        }
-    }
-
-#if ENABLE(SYSTEM_FONT_FALLBACK_DURING_SHAPING)
-    return Font::createSystemFallbackFontPlaceholder();
-#else
-    bool clusterContainsOtherNonDefaultIgnorableCodePoints = [&] {
-        if (isOnlySingleCodePoint)
-            return false;
-
-        do {
-            if (!isDefaultIgnorableCodePoint(*codePointsIterator))
-                return true;
-            ++codePointsIterator;
-        } while (codePointsIterator != codePoints.end());
-
-        return false;
-    }();
-
-    // Try a system fallback for the whole cluster if needed.
-    if (clusterContainsOtherNonDefaultIgnorableCodePoints) {
-        auto preferColoredFont = emojiPolicy == ResolvedEmojiPolicy::RequireEmoji ? FontCache::PreferColoredFont::Yes : FontCache::PreferColoredFont::No;
-        if (RefPtr systemFallback = FontCache::forCurrentThread().systemFallbackForCharacterCluster(m_fontDescription, fallbackRangesAt(fonts, 0).fontForFirstRange(), IsForPlatformFont::No, preferColoredFont, stringView)) {
-            if (systemFallback->canRenderCombiningCharacterSequence(stringView))
-                return systemFallback;
-        }
-    }
-
-    return baseCharacterGlyphData.font.get();
-#endif
 }
 
 struct GlyphIterationState {

@@ -10085,7 +10085,7 @@ static void addOriginalURLs(const Archive& archive, JSON::Object& originalURLs)
     for (auto& subresource : archive.subresources())
         originalURLs.setString(subresource->relativeFilePath().impl(), subresource->url().string());
 
-    for (auto& subframeArchive : archive.subframeArchives())
+    for (Ref subframeArchive : archive.subframeArchives())
         addOriginalURLs(subframeArchive, originalURLs);
 }
 
@@ -10116,7 +10116,7 @@ static bool hasValidRelativeFilePaths(const Archive& archive, const String& main
             return false;
     }
 
-    for (auto& subframeArchive : archive.subframeArchives()) {
+    for (Ref subframeArchive : archive.subframeArchives()) {
         if (!hasValidRelativeFilePaths(subframeArchive, mainResourceName, subresourcesDirectoryPrefix, false))
             return false;
     }
@@ -10164,7 +10164,7 @@ void WebPageProxy::saveResources(WebFrameProxy* frame, const Vector<WebCore::Mar
         if (!data)
             return completionHandler(makeUnexpected(WebCore::ArchiveError::SerializationFailure));
 
-        sharedFileQueueSingleton().dispatch([directory = directory.isolatedCopy(), mainResourceName = mainResourceName.isolatedCopy(), originalURLsFileName = originalURLsFileName.isolatedCopy(), buffer = SharedBuffer::create(data.get()), completionHandler = WTF::move(completionHandler)] mutable {
+        sharedFileQueueSingleton().dispatch([directory, mainResourceName, originalURLsFileName, buffer = SharedBuffer::create(data.get()), completionHandler = WTF::move(completionHandler)] mutable {
             RefPtr archive = LegacyWebArchive::create(buffer);
             std::optional<WebCore::ArchiveError> error;
             if (!archive)
@@ -11370,7 +11370,7 @@ static OptionSet<CrossSiteNavigationDataTransfer::Flag> checkIfNavigationContain
     if (!currentURL.query().isEmpty() || !currentURL.fragmentIdentifier().isEmpty())
         navigationDataTransfer.add(CrossSiteNavigationDataTransfer::Flag::DestinationLinkDecoration);
 
-    URL referrerURL { currentRequest.httpReferrer().impl() };
+    URL referrerURL { currentRequest.httpReferrer().releaseImpl() };
     if (!referrerURL.query().isEmpty() || !referrerURL.fragmentIdentifier().isEmpty())
         navigationDataTransfer.add(CrossSiteNavigationDataTransfer::Flag::ReferrerLinkDecoration);
 
@@ -11494,7 +11494,7 @@ void WebPageProxy::didCommitLoadForFrame(IPC::Connection& connection, FrameIdent
         auto navigationDataTransfer = checkIfNavigationContainsDataTransfer(requesterOrigin, currentRequest);
         if (!navigationDataTransfer.isEmpty()) {
             RegistrableDomain currentDomain { currentRequest.url() };
-            URL requesterURL { requesterOrigin.toString().impl() };
+            URL requesterURL { requesterOrigin.toString().releaseImpl() };
             if (!currentDomain.matches(requesterURL)) {
                 Ref websiteDataStore = this->websiteDataStore();
                 protect(websiteDataStore->networkProcess())->didCommitCrossSiteLoadWithDataTransfer(websiteDataStore->sessionID(), RegistrableDomain { requesterURL }, currentDomain, navigationDataTransfer, identifier(), request.didFilterLinkDecoration() ? DidFilterKnownLinkDecoration::Yes : DidFilterKnownLinkDecoration::No);
@@ -14816,7 +14816,7 @@ void WebPageProxy::runNextModalJavaScriptDialogIfNeeded()
         auto dialog = m_queuedModalDialogs.takeFirst();
         // The frame tree can change while a request waits in the queue.
         RefPtr frame = dialog.frame.get();
-        if (!frame || !isInDisplayedFrameTree(*frame, m_mainFrame.get())) {
+        if (!frame || !isInDisplayedFrameTree(*frame, protect(m_mainFrame).get())) {
             dialog.show(DialogDisposition::Cancel);
             continue;
         }
@@ -16986,7 +16986,7 @@ bool WebPageProxy::didChooseFilesForOpenPanelWithImageTranscoding(WebProcessProx
     if (transcodingMIMEType.isNull()) {
         // For designated sites which are sending "image/*", we need to force the mimetype
         // to be able to transcode from HEIC to JPEG.
-        if (protect(preferences())->needsSiteSpecificQuirks() && Quirks::shouldTranscodeHeicImagesForURL(URL { currentURL().impl() }))
+        if (protect(preferences())->needsSiteSpecificQuirks() && Quirks::shouldTranscodeHeicImagesForURL(URL { currentURL().releaseImpl() }))
             transcodingMIMEType = "image/jpeg"_s;
         else
             return false;
@@ -16999,7 +16999,7 @@ bool WebPageProxy::didChooseFilesForOpenPanelWithImageTranscoding(WebProcessProx
     auto transcodingUTI = WebCore::UTIFromMIMEType(transcodingMIMEType);
     auto transcodingExtension = WebCore::MIMETypeRegistry::preferredExtensionForMIMEType(transcodingMIMEType);
 
-    sharedImageTranscodingQueueSingleton().dispatch([this, protectedThis = Ref { *this }, process = Ref { process }, fileURLs = crossThreadCopy(fileURLs), transcodingURLs = crossThreadCopy(WTF::move(transcodingURLs)), transcodingUTI = WTF::move(transcodingUTI).isolatedCopy(), transcodingExtension = WTF::move(transcodingExtension).isolatedCopy()]() mutable {
+    sharedImageTranscodingQueueSingleton().dispatch([this, protectedThis = Ref { *this }, process = Ref { process }, fileURLs = crossThreadCopy(fileURLs), transcodingURLs = crossThreadCopy(WTF::move(transcodingURLs)), transcodingUTI = WTF::move(transcodingUTI), transcodingExtension = WTF::move(transcodingExtension)] mutable {
         assertIsCurrent(sharedImageTranscodingQueueSingleton());
 
         auto transcodedURLs = transcodeImages(transcodingURLs, transcodingUTI, transcodingExtension);
@@ -19294,7 +19294,7 @@ void WebPageProxy::makeStorageSpaceRequest(FrameIdentifier frameID, const String
     MESSAGE_CHECK_COMPLETION(m_legacyMainFrameProcess, frame, completionHandler(0));
 
     auto originData = SecurityOriginData::fromDatabaseIdentifier(originIdentifier);
-    if (originData != SecurityOriginData::fromURLWithoutStrictOpaqueness(URL { currentURL().impl() })) {
+    if (originData != SecurityOriginData::fromURLWithoutStrictOpaqueness(URL { currentURL().releaseImpl() })) {
         completionHandler(currentQuota);
         return;
     }
@@ -22614,10 +22614,10 @@ void WebPageProxy::cloneAttachmentData(IPC::Connection& connection, const String
 
 void WebPageProxy::invalidateAllAttachments()
 {
-    for (auto& attachment : borrow(m_attachmentIdentifierToAttachmentMap).values()) {
+    for (Ref attachment : borrow(m_attachmentIdentifierToAttachmentMap).values()) {
         if (attachment->insertionState() == API::Attachment::InsertionState::Inserted)
             didRemoveAttachment(attachment.get());
-        protect(attachment)->invalidate();
+        attachment->invalidate();
     }
     m_attachmentIdentifierToAttachmentMap.clear();
 }
@@ -22934,6 +22934,11 @@ void WebPageProxy::resetSpeechSynthesizer()
     protect(synthesisData.synthesizer)->resetState();
 }
 
+bool WebPageProxy::Internals::isCurrentSpeechSynthesisUtterance(const WebCore::PlatformSpeechSynthesisUtterance& utterance)
+{
+    return &utterance == speechSynthesisData().utterance.get();
+}
+
 SpeechSynthesisData& WebPageProxy::Internals::speechSynthesisData()
 {
     if (!optionalSpeechSynthesisData)
@@ -22973,7 +22978,13 @@ void WebPageProxy::speechSynthesisSpeak(IPC::Connection& connection, const Strin
 
 void WebPageProxy::speechSynthesisCancel()
 {
-    protect(internals().speechSynthesisData().synthesizer)->cancel();
+    auto& synthesisData = internals().speechSynthesisData();
+    synthesisData.utterance = nullptr;
+    protect(synthesisData.synthesizer)->cancel();
+    if (auto handler = std::exchange(synthesisData.speakingStartedCompletionHandler, nullptr))
+        handler();
+    if (auto handler = std::exchange(synthesisData.speakingFinishedCompletionHandler, nullptr))
+        handler();
 }
 
 void WebPageProxy::speechSynthesisResetState()

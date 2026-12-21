@@ -433,7 +433,7 @@ void WebProcessProxy::resetAccessibilityModeForTesting()
 void WebProcessProxy::forWebPagesWithOrigin(PAL::SessionID sessionID, const SecurityOriginData& origin, NOESCAPE const Function<void(WebPageProxy&)>& callback)
 {
     for (Ref page : globalPages()) {
-        if (page->sessionID() != sessionID || SecurityOriginData::fromURLWithoutStrictOpaqueness(URL { page->currentURL().impl() }) != origin)
+        if (page->sessionID() != sessionID || SecurityOriginData::fromURLWithoutStrictOpaqueness(URL { page->currentURL().releaseImpl() }) != origin)
             continue;
         callback(page);
     }
@@ -2237,7 +2237,7 @@ void WebProcessProxy::addPreviouslyApprovedFileURLsFromFrameStateTree(const Fram
     URL originalURL { frameState.originalURLString.impl() };
     if (originalURL.protocolIsFile())
         addPreviouslyApprovedFileURL(originalURL);
-    for (auto& child : borrow(frameState.children))
+    for (Ref child : borrow(frameState.children))
         addPreviouslyApprovedFileURLsFromFrameStateTree(child.get());
 }
 
@@ -3855,7 +3855,7 @@ void WebProcessProxy::processPermissionChanged(WebCore::PermissionName permissio
 #if ENABLE(MEDIA_STREAM)
     if (permissionName == WebCore::PermissionName::Camera || permissionName == WebCore::PermissionName::Microphone) {
         for (auto& page : borrow(m_pageMap).values()) {
-            if (SecurityOriginData::fromURLWithoutStrictOpaqueness(URL { page->currentURL().impl() }) == topOrigin)
+            if (SecurityOriginData::fromURLWithoutStrictOpaqueness(URL { page->currentURL().releaseImpl() }) == topOrigin)
                 page->clearUserMediaPermissionRequestHistory(permissionName);
         }
     }

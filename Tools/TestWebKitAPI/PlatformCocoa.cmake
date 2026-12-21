@@ -776,7 +776,6 @@ add_library(TestWebKitAPILibrary OBJECT
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/Recap+Extras.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/SafeBrowsingTestUtilities.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/SiteIsolationTestUtilities.swift
-    ${TESTWEBKITAPI_DIR}/Helpers/cocoa/StdLibExtras.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/SwiftUI+Extras.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/TestCocoaImageUtilities.swift
     ${TESTWEBKITAPI_DIR}/Helpers/cocoa/TestContextMenuDriver.swift
@@ -845,6 +844,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/ImageServicesMenuTests.swift
     Tests/WebKit/WKWebView/IndexedDBFileName.swift
     Tests/WebKit/WKWebView/IndexedDBPersistenceTests.swift
+    Tests/WebKit/WKWebView/IndexedDBSuspendImminentlyTests.swift
     Tests/WebKit/WKWebView/IndexedDBTempFileSize.swift
     Tests/WebKit/WKWebView/LayoutModeTests.swift
     Tests/WebKit/WKWebView/NavigationResponseProcessSwapTests.swift
@@ -869,6 +869,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/SiteIsolationCorrectionPanelTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDataDetectionTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDialogTests.swift
+    Tests/WebKit/WKWebView/SiteIsolationDictationAlternativesTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDragAndDropTests.swift
     Tests/WebKit/WKWebView/SiteIsolationDragPreviewTests.swift
     Tests/WebKit/WKWebView/SiteIsolationEditableRegionTests.swift

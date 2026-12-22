@@ -2844,9 +2844,6 @@
 // The test reads a pixel away from the center of a point of gl_PointSize 100, and WebGPU draws
 // points of one pixel.
 42266907 WGPU : IndexedBufferCopyTest.IndexRangeBug/* = SKIP
-// The vertex buffers of the pipelines step per vertex, so the per-instance attributes read the data
-// of each vertex, which WebGPU rejects when the buffer has the data of fewer vertices.
-42266907 WGPU : BufferDataTestES3.DrawWithPerInstanceVertexBufferWithoutDataStore/* = SKIP
 // The WGSL translator doesn't add @interpolate(flat) to integer varyings.
 0 WGPU : UniformBufferTest.PrunedUniformBlockArrayDoesNotOverwriteReservedSlots/* = SKIP
 // The WebGPU backend does not implement pbuffers: its config has a maximum pbuffer size of 0.
@@ -2958,7 +2955,6 @@
 42267100 WGPU : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase2/* = SKIP
 42267100 WGPU : GLSLTest_ES3.SamplerInStructAsFunctionArgInCommaCornerCase3/* = SKIP
 395659799 WGPU : SimpleOperationTest.BlendEquationGetInteger/* = SKIP
-42266907 WGPU : SimpleStateChangeTest.RebindTranslatedAttribute/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGB565Validation/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGBA4444Validation/* = SKIP
 42266907 WGPU : SixteenBppTextureTest.RGBA5551Validation/* = SKIP
@@ -2989,10 +2985,12 @@
 // fail to compile.
 42266907 WGPU : Texture2DArrayLayerSelectionTestES3.ShadowGradRoundsAndClampsLayerCoordinate/* = SKIP
 42266907 WGPU : TextureLimitsTest.MaxCombinedTextures/* = SKIP
-42266907 WGPU : TriangleFanDrawTest.DrawTriangleFan/* = SKIP
-42266907 WGPU : TriangleFanDrawTest.DrawTriangleFanElements/* = SKIP
 42266907 WGPU : VertexAttributeCachingTest.BufferMulticaching/* = SKIP
 42266907 WGPU : VertexAttributeCachingTest.BufferMulticachingWithOneUnchangedAttrib/* = SKIP
+// The WGSL translator gives aliased attributes the same @location. These tests skip themselves
+// with fewer than 16 vertex attributes.
+42266907 WGPU : VertexAttributeTest.AliasingAttribNaming/* = SKIP
+42266907 WGPU : VertexAttributeTest.AliasingMatrixAttribLocations/* = SKIP
 42266907 WGPU : VertexAttributeTest.AliasingVectorAttribLocations/* = SKIP
 42266907 WGPU : VertexAttributeTest.AliasingVectorAttribLocationsDifferingPrecisions/* = SKIP
 42266907 AST WGPU : WebGLGLSLTest.MaxVaryingVec4PlusPointCoord/* = SKIP
@@ -3011,8 +3009,6 @@
 // WebGPU can't copy into depth24plus-stencil8 textures, and the WebGPU backend uploads into them
 // with copies.
 42266907 WGPU : WebGL2CompatibilityTest.RenderingFeedbackLoopWithDepthStencil/* = SKIP
-// The WebGPU backend reads per-instance vertex attributes once per vertex.
-42266907 WGPU : WebGL2CompatibilityTest.DrawWithInstancedAndNonInstancedAttributes/* = SKIP
 // WebGPU applies primitive restart only to strip topologies.
 0 WGPU : WebGL2CompatibilityTest.PrimitiveRestartAlwaysEnabled/* = SKIP
 // The WebGPU backend loses the contents of the other levels of a texture when a level is redefined.
@@ -3153,7 +3149,6 @@
 0 WGPU : ImageTestWebGPURobustInit.InvalidateThenClearBufferWithScissorOutsideFramebufferThenLeave/ES3_WebGPU__*_DestroyContext = SKIP
 0 WGPU : ImageTestWebGPURobustInit.InvalidateThenClearWithEmptyScissorThenLeave/ES3_WebGPU__*_DestroyContext = SKIP
 0 WGPU : ImageTestWebGPURobustInit.InvalidateThenLeave/ES3_WebGPU__*_DestroyContext = SKIP
-0 WGPU : ImageTestWebGPURobustInit.InvalidateThenTriangleFanOutsideViewportThenLeave/ES3_WebGPU__*_DestroyContext = SKIP
 // generateMipmap of cube maps blits through 2D views that don't match the cube bind group layout.
 42266907 WGPU : RobustResourceInitTestES3.GenerateMipmapCubeMap/* = SKIP
 // GL_TEXTURE_SWIZZLE_* is not implemented.
@@ -3218,7 +3213,6 @@
 336559 WGPU : DrawBuffersTestES3.DrawWithDisabledIncompatibleAttachment/* = SKIP
 336559 WGPU : DrawElementsTest.DrawElementsUintByteBytePrimitiveRestart/* = SKIP
 336559 WGPU : DrawElementsTest.FlatTrianglesLargePrimitiveRestartAtBegin/* = SKIP
-336559 WGPU : DrawElementsTest.MaxElementIndex/* = SKIP
 336559 WGPU : EGLBackwardsCompatibleContextTest.*/* = SKIP
 336559 WGPU : EGLContextSharingTestNoFixture.InactiveThreadDoesntPreventCleanup/* = SKIP
 336559 WGPU : EGLContextSharingTestNoFixture.SwapBuffersShared/* = SKIP
@@ -3228,11 +3222,6 @@
 336559 WGPU : EGLDisplaySelectionTestMultiDisplay.ReInitializePowerPreferenceHighToLow/* = SKIP
 336559 WGPU : EGLDisplaySelectionTestMultiDisplay.ReInitializePowerPreferenceLowToHigh/* = SKIP
 336559 WGPU : EGLDisplayTest.QueryRendererStrings/* = SKIP
-336559 WGPU : EGLRobustnessTestES3.ContextNoResetOnInvalidLocalShaderVariableAccess_ShareGroupAfterProgramCreation/* = SKIP
-336559 WGPU : EGLRobustnessTestES3.ContextNoResetOnInvalidLocalShaderVariableAccess_ShareGroupBeforeProgramCreation/* = SKIP
-336559 WGPU : EGLRobustnessTestES3.ContextResetOnInvalidLocalShaderVariableAccess_ShareGroupAfterProgramCreation/* = SKIP
-336559 WGPU : EGLRobustnessTestES3.ContextResetOnInvalidLocalShaderVariableAccess_ShareGroupBeforeProgramCreation/* = SKIP
-336559 WGPU : EGLRobustnessTestES3.NonRobustContextOnInvalidLocalShaderVariableAccessShouldNotCrash/* = SKIP
 336559 WGPU : EGLSurfaceTest.DestroyNotCurrentPbufferSurface/* = SKIP
 336559 WGPU : EGLSurfaceTest.DestroyNotCurrentWindowSurface/* = SKIP
 336559 WGPU : EGLSurfaceTest.GetMultisamplefvAfterClear/* = SKIP
@@ -3408,7 +3397,6 @@
 336559 WGPU : InstancingTestES3.D3D11StreamingInstancedData2/* = SKIP
 336559 WGPU : InstancingTestES3.LargeDivisor/* = SKIP
 336559 WGPU : IntegerOverflowClampTest.*/* = SKIP
-336559 WGPU : LineLoopTestES3.LineLoopDrawArraysInstanced/* = SKIP
 336559 WGPU : LineLoopTestES3.LineLoopWithNothingBoundToDrawBufferZero/* = SKIP
 336559 WGPU : MSAA/DrawBuffersAnyFormatTestES3.*/*_GL_DEPTH32F_STENCIL8_* = SKIP
 336559 WGPU : MultithreadingTest.CreateMultiSharedContextAndDraw/* = SKIP
@@ -3545,15 +3533,12 @@
 336559 WGPU : TransformFeedbackTest.*/* = SKIP
 336559 WGPU : TransformFeedbackTestVkEvent.*/* = SKIP
 336559 WGPU : TransformFeedbackWithDepthBufferTest.*/* = SKIP
-336559 WGPU : TriangleFanDrawTest.*/ES3_WebGPU* = SKIP
 336559 WGPU : ValidationStateChangeTest.RebindBufferShouldPickupBufferChange/* = SKIP
 336559 WGPU : ValidationStateChangeTest.TransformFeedbackDrawModes/* = SKIP
 336559 WGPU : VertexAttributeResizeTest.ResizeAndSwitch/* = SKIP
 336559 WGPU : VertexAttributeResizeTest.ResizeAndSwitchWithNoDefaultAttribsActive/* = SKIP
 336559 WGPU : VertexAttributeResizeTest.ResizeStreamedAttribAndSwitchProgram/* = SKIP
-336559 WGPU : VertexAttributeShiftInstancedArrayDataWithOffsetTest.*/ES3_WebGPU* = SKIP
 336559 WGPU : VertexAttributeTestES3.ClientAttribAfterDynamicBufferGrowthAndRebindDuringTransformFeedback/* = SKIP
-336559 WGPU : VertexAttributeTestES3.FullClientBuffersSwitchToMixed/* = SKIP
 336559 WGPU : VertexAttributeTestES3.LargeVertexBufferWithConversionSimple/* = SKIP
 336559 WGPU : VertexAttributeTestES3.NaNCurrentValueInitialDraw/* = SKIP
 336559 WGPU : VertexAttributeTestES3.RedefineAttributeBufferAsLargeNoData/* = SKIP
@@ -3680,9 +3665,6 @@
 // Some GLES drivers don't accept BGRA as internal format for renderbuffers
 42267264 GLES : FramebufferFormatsTest.Renderbuffer_BGRA_EXT/* = SKIP
 42267264 GLES : FramebufferFormatsTest.Renderbuffer_BGRA8_EXT/* = SKIP
-
-// Pixel (32, 32) reads Black after a GL_TRIANGLE_FAN draw, and WebGPU reports "setVertexBuffer: size overflowed".
-0 WGPU : VertexAttributeTest.OutOfBoundsOffsetNoFormatConversion/* = SKIP
 
 405286904 SWIFTSHADER : TextureBufferTestES31.UseAsXFBThenAsTextureBuffer/* = SKIP
 
@@ -3984,12 +3966,6 @@
 0 WGPU : GLSLConstantFoldingTest.ParseFloatTen/* = SKIP
 0 WGPU : GLSLConstantFoldingTest.ParseFloatTenScientific/* = SKIP
 0 WGPU : GLSLConstantFoldingTest.ParseFloatUppercaseE/* = SKIP
-// dbb8d2a8eb: primitive restart draws the wrong colors.
-0 WGPU : TriangleFanDrawTestES3.DrawTriangleFanPrimitiveRestartAtBegin/* = SKIP
-0 WGPU : TriangleFanDrawTestES3.DrawTriangleFanPrimitiveRestartAtEnd/* = SKIP
-0 WGPU : TriangleFanDrawTestES3.DrawTriangleFanPrimitiveRestartAtMiddle/* = SKIP
-0 WGPU : TriangleFanDrawTestES3.DrawTriangleFanPrimitiveRestartManyFans/* = SKIP
-0 WGPU : TriangleFanDrawTestES3.DrawTriangleFanPrimitiveRestartNonIndexedDraw/* = SKIP
 // 2992acf328: redefined textures read back the wrong colors.
 0 WGPU : Texture2DArrayTestES3.RedefineDepthOnly/* = SKIP
 0 WGPU : Texture2DTestES3.RedefineRGBToCompressed/* = SKIP

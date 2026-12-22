@@ -857,7 +857,7 @@ void RenderPassEncoder::flushDeferredStateToMetalEncoder()
         return;
 
     id<MTLRenderCommandEncoder> enc = renderCommandEncoder();
-    for (auto& command : deferredState->commands) {
+    for (auto& command : borrow(deferredState->commands)) {
         if (auto* setPipeline = std::get_if<DeferredRenderState::SetPipeline>(&command)) {
             if (!setPipeline->readyPSO && setPipeline->pending) {
                 setPipeline->readyPSO = setPipeline->pending->wait();
@@ -934,8 +934,9 @@ bool RenderPassEncoder::executePreDrawCommands(uint32_t firstInstance, uint32_t 
                     [renderCommandEncoder() useResources:&borrow(resource.mtlResources)[0] count:resource.mtlResources.size() usage:resource.usage stages:resource.renderStages];
 
                 ASSERT(resource.mtlResources.size() == resource.resourceUsages.size());
+                Borrow resourceUsages { resource.resourceUsages };
                 for (size_t i = 0, sz = resource.mtlResources.size(); i < sz; ++i) {
-                    auto& resourceUsage = resource.resourceUsages[i];
+                    auto& resourceUsage = resourceUsages[i];
                     m_parentEncoder->addResidentResource(resource.mtlResources[i]);
                     addResourceToActiveResources(resourceUsage.resource, resourceUsage.usage);
                     setCommandEncoder(resourceUsage.resource);
@@ -1735,7 +1736,7 @@ void RenderPassEncoder::endPass()
         m_isDeferringEncoding = false;
         RetainPtr<MTLRenderPassDescriptor> replayDescriptor = m_replayPassDescriptor;
         m_parentEncoder->addDeferredPassReplay([deferredState = WTF::move(deferredState), replayDescriptor = WTF::move(replayDescriptor), encoderLabel = WTF::move(encoderLabel)](id<MTLCommandBuffer> deferredCommandBuffer) mutable {
-            for (auto& command : deferredState->commands) {
+            for (auto& command : borrow(deferredState->commands)) {
                 if (auto* setPipeline = std::get_if<DeferredRenderState::SetPipeline>(&command)) {
                     if (!setPipeline->readyPSO && setPipeline->pending) {
                         setPipeline->readyPSO = setPipeline->pending->wait();
@@ -1750,7 +1751,7 @@ void RenderPassEncoder::endPass()
                 return;
             if (encoderLabel)
                 enc.label = encoderLabel.get();
-            for (auto& command : deferredState->commands)
+            for (auto& command : borrow(deferredState->commands))
                 DeferredRenderState::applyCommand(enc, command);
             [enc endEncoding];
         });
@@ -1935,7 +1936,16 @@ void RenderPassEncoder::executeBundles(std::span<const Ref<WebGPU::RenderBundle>
                     // Unlike the cache above, this needs no didReadOOB() check: the slot holds arguments the
                     // encode kernel already clamped, not app-authored counts an OOB scan had to vet, so equal
                     // generations mean the baked command is still in bounds.
-                    if (data.encodedAtLeastOnce && data.lastIndirectGeneration == indirectGeneration && data.lastIndexGeneration == indexGeneration) {
+                    bool canReuseBakedSlot = data.encodedAtLeastOnce && data.lastIndirectGeneration == indirectGeneration && data.lastIndexGeneration == indexGeneration;
+                    // Reusable before completion only within the recording encoder, where the phase C
+                    // barrier orders the encode ahead of the execute.
+                    if (!canReuseBakedSlot && data.hasPendingEncode && data.pendingEncodeCommandEncoderId == m_parentEncoder->uniqueId())
+                        canReuseBakedSlot = data.pendingIndirectGeneration == indirectGeneration && data.pendingIndexGeneration == indexGeneration;
+
+                    // A pending recorded write already bumped the generations it is about to invalidate.
+                    if (canReuseBakedSlot && (indirectBuffer->hasPendingRecordedIndexWrite() || (indexBuffer && indexBuffer->hasPendingRecordedIndexWrite())))
+                        canReuseBakedSlot = false;
+                    if (canReuseBakedSlot) {
                         if (data.isIndexed && indexBuffer) {
                             indexBuffer->skippedBundleIndirectDrawValidation(m_parentEncoder, ReusedIndirectIndexedDraw {
                                 .indirectBuffer = indirectBuffer,
@@ -2101,9 +2111,41 @@ void RenderPassEncoder::executeBundles(std::span<const Ref<WebGPU::RenderBundle>
         [commandEncoder useResource:icb.outOfBoundsReadFlag usage:MTLResourceUsageWrite stages:MTLRenderStageVertex];
 
         [commandEncoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:1];
-        data.encodedAtLeastOnce = true;
-        data.lastIndirectGeneration = work.indirectGeneration;
-        data.lastIndexGeneration = work.indexGeneration;
+        // Recorded, not run: provisional stamp now, durable stamp once the command buffer completes.
+        data.hasPendingEncode = true;
+        data.pendingEncodeCommandEncoderId = m_parentEncoder->uniqueId();
+        data.pendingIndirectGeneration = work.indirectGeneration;
+        data.pendingIndexGeneration = work.indexGeneration;
+
+        auto encodeHandle = m_device->getQueue()->retainCounterSampleBuffer(m_parentEncoder);
+        [m_parentEncoder->commandBuffer() addCompletedHandler:[encodeHandle, protectedDevice = protect(m_device), icbForStamp = icb, slotIndex = work.slotIndex, encoderId = m_parentEncoder->uniqueId(), indirectGeneration = work.indirectGeneration, indexGeneration = work.indexGeneration, refIndirectBuffer = work.indirectBuffer, refIndexBuffer = work.indexBuffer](id<MTLCommandBuffer> completedCommandBuffer) mutable {
+            if (completedCommandBuffer.status != MTLCommandBufferStatusCompleted) {
+                protectedDevice->getQueue()->releaseCounterSampleBuffer(encodeHandle);
+                return;
+            }
+
+            protectedDevice->getQueue()->scheduleWork([encodeHandle, protectedDevice, icbForStamp, slotIndex, encoderId, indirectGeneration, indexGeneration, refIndirectBuffer = WTF::move(refIndirectBuffer), refIndexBuffer = WTF::move(refIndexBuffer)] mutable {
+                protectedDevice->getQueue()->releaseCounterSampleBuffer(encodeHandle);
+                // A write recorded while this was in flight lands after it, superseding what was clamped.
+                if ((refIndirectBuffer && refIndirectBuffer->hasPendingRecordedIndexWrite()) || (refIndexBuffer && refIndexBuffer->hasPendingRecordedIndexWrite()))
+                    return;
+
+                auto& indirectMap = *icbForStamp.indirectDrawsForSlot;
+                auto it = indirectMap.find(slotIndex);
+                if (it == indirectMap.end())
+                    return;
+
+                // Only promote the encode this handler recorded; a later one owns the slot otherwise.
+                auto& slot = it->value;
+                if (!slot.hasPendingEncode || slot.pendingEncodeCommandEncoderId != encoderId || slot.pendingIndirectGeneration != indirectGeneration || slot.pendingIndexGeneration != indexGeneration)
+                    return;
+
+                slot.encodedAtLeastOnce = true;
+                slot.lastIndirectGeneration = indirectGeneration;
+                slot.lastIndexGeneration = indexGeneration;
+                slot.hasPendingEncode = false;
+            });
+        }];
         needsBarrierBeforeExecute = true;
     }
 
@@ -2122,8 +2164,9 @@ void RenderPassEncoder::executeBundles(std::span<const Ref<WebGPU::RenderBundle>
                 [renderCommandEncoder() useResources:&borrow(resource.mtlResources)[0] count:resource.mtlResources.size() usage:resource.usage stages:resource.renderStages];
 
             ASSERT(resource.mtlResources.size() == resource.resourceUsages.size());
+            Borrow resourceUsages { resource.resourceUsages };
             for (size_t i = 0, resourceCount = resource.mtlResources.size(); i < resourceCount; ++i) {
-                auto& resourceUsage = resource.resourceUsages[i];
+                auto& resourceUsage = resourceUsages[i];
                 m_parentEncoder->addResidentResource(resource.mtlResources[i]);
                 addResourceToActiveResources(resourceUsage.resource, resourceUsage.usage);
                 setCommandEncoder(resourceUsage.resource);
@@ -2378,8 +2421,9 @@ void RenderPassEncoder::setBindGroup(uint32_t groupIndex, const BindGroup* group
             [renderCommandEncoder() useResources:&borrow(resource.mtlResources)[0] count:resource.mtlResources.size() usage:resource.usage stages:resource.renderStages];
 
         ASSERT(resource.mtlResources.size() == resource.resourceUsages.size());
+        Borrow resourceUsages { resource.resourceUsages };
         for (size_t i = 0, sz = resource.mtlResources.size(); i < sz; ++i) {
-            auto& resourceUsage = resource.resourceUsages[i];
+            auto& resourceUsage = resourceUsages[i];
             parentEncoder->addResidentResource(resource.mtlResources[i]);
             addResourceToActiveResources(resourceUsage.resource, resourceUsage.usage);
             setCommandEncoder(resourceUsage.resource);

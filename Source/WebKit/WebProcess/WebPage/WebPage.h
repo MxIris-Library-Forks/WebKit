@@ -1913,10 +1913,14 @@ public:
     void exitVolumetricSceneForElement(WebCore::Element&);
     void reconnectVolumetricSceneForElement(WebCore::Element&);
     void dismissVolumetricScenesForDetachedElements();
+    void volumetricSceneAsTextForTesting(const WebCore::Element&, CompletionHandler<void(String&&)>&&);
 
     void volumetricSceneDidClose(WebCore::NodeIdentifier);
     void updateVolumetricSceneSize(WebCore::NodeIdentifier, WebCore::FloatSize volumeSizeInMeters);
     void updateVolumetricSceneHitSphere(WebCore::ModelPlayer&, const WebCore::FloatPoint3D& center, float radius);
+    void updateVolumetricSceneContentSize(WebCore::ModelPlayer&, const WebCore::FloatSize&);
+    void setVolumetricSceneInteractionRegionContexts(WebCore::NodeIdentifier, Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>>&&);
+    std::optional<Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>>> volumetricSceneInteractionRegionContexts(const WebCore::ModelPlayer&) const;
 #endif
 
     WebURLSchemeHandlerProxy* urlSchemeHandlerForScheme(StringView);
@@ -1934,12 +1938,6 @@ public:
 #if PLATFORM(MAC) || PLATFORM(WPE) || PLATFORM(GTK)
     void flushPendingThemeColorChange();
 #endif
-
-    void pageExtendedBackgroundColorDidChange() { m_pendingPageExtendedBackgroundColorChange = true; }
-    void flushPendingPageExtendedBackgroundColorChange();
-
-    void sampledPageTopColorChanged() { m_pendingSampledPageTopColorChange = true; }
-    void flushPendingSampledPageTopColorChange();
 
 #if __has_include(<WebKitAdditions/WebPageAdditions.h>)
 #include <WebKitAdditions/WebPageAdditions.h>
@@ -3405,8 +3403,6 @@ private:
     RefPtr<WebCore::Element> m_recentlyBlurredElement;
     bool m_hasPendingInputContextUpdateAfterBlurringAndRefocusingElement { false };
     bool m_pendingThemeColorChange { false };
-    bool m_pendingPageExtendedBackgroundColorChange { false };
-    bool m_pendingSampledPageTopColorChange { false };
 
     enum class PendingEditorStateUpdateStatus : uint8_t {
         NotScheduled,
@@ -3726,9 +3722,16 @@ private:
         WeakPtr<WebCore::Element, WebCore::WeakPtrImplWithEventTargetData> element;
         VolumetricSceneState state { VolumetricSceneState::Pending };
         bool needsReconnection { false };
+        Vector<std::pair<WebCore::NodeIdentifier, LayerHostingContextID>> interactionRegionContexts;
     };
+
+    using VolumetricSceneMap = HashMap<WebCore::NodeIdentifier, VolumetricSceneRequest>;
+
+    VolumetricSceneMap::const_iterator findPresentedVolumetricScene(const WebCore::ModelPlayer&) const;
+    void notifyModelPlayerOfVolumetricSceneChange(const WebCore::Element&);
+
     // Keyed by node rather than layer: a reload changes the layer but not the node.
-    HashMap<WebCore::NodeIdentifier, VolumetricSceneRequest> m_volumetricSceneElements;
+    VolumetricSceneMap m_volumetricSceneElements;
 #endif
 
 #if ENABLE(MODEL_PROCESS) && ENABLE(SPATIAL_PORTAL)

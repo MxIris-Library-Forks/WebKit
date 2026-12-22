@@ -27,6 +27,7 @@
 
 #include "Decoder.h"
 #include "Encoder.h"
+#include "WebKitSharedExportMacros.h"
 #include <wtf/CheckedRef.h>
 #include <wtf/CrossThreadCopier.h>
 #include <wtf/HashSet.h>
@@ -39,7 +40,7 @@ namespace WebKit {
 
 // FIXME: WebPreferencesStore should be RefCounted. See usage in WebProcessPool.cpp.
 
-struct WebPreferencesStore {
+struct WEBKIT_SHARED_EXPORT WebPreferencesStore {
     using Value = Variant<String, bool, uint32_t, double>;
     using ValueMap = MemoryCompactRobinHoodHashMap<String, Value>;
 
@@ -80,10 +81,9 @@ struct WebPreferencesStore {
 
     HashSet<String> m_reportedMaskedKeys { };
 
-    WebPreferencesStore isolatedCopy() const & { return { crossThreadCopy(m_values), crossThreadCopy(m_overriddenDefaults), crossThreadCopy(m_overriddenValues) }; }
-    WebPreferencesStore isolatedCopy() && { return { crossThreadCopy(WTF::move(m_values)), crossThreadCopy(WTF::move(m_overriddenDefaults)), crossThreadCopy(WTF::move(m_overriddenValues)) }; }
-
     static ValueMap& defaults();
 };
 
 } // namespace WebKit
+
+template<> inline constexpr bool WTF::isCrossThreadShareable<WebKit::WebPreferencesStore> = true;

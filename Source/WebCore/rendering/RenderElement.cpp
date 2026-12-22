@@ -138,7 +138,7 @@ struct SameSizeAsRenderElement : public RenderObject, private Layout::ElementBox
     SingleThreadPackedWeakPtr<RenderObject> firstChild;
     SingleThreadPackedWeakPtr<RenderObject> lastChild;
     unsigned bitfields : 32;
-    void* styleImageClient;
+    CompactRefPtrTuple<RenderObject::StyleImageClient, uint16_t> styleImageClientAndControlStates;
 };
 
 float opacity(const RenderElement& renderer)
@@ -172,9 +172,29 @@ RenderElement::RenderElement(Type type, Document& document, UniqueRef<Style::Com
 
 RenderObject::StyleImageClient& RenderElement::styleImageClient() const
 {
-    if (!m_styleImageClient)
-        lazyInitialize(m_styleImageClient, StyleImageClient::create(const_cast<RenderElement&>(*this)));
-    return *m_styleImageClient;
+    if (!m_styleImageClientAndControlStates.pointer())
+        m_styleImageClientAndControlStates.setPointer(StyleImageClient::create(const_cast<RenderElement&>(*this)));
+    return *m_styleImageClientAndControlStates.pointer();
+}
+
+void RenderElement::setControlStates(EnumSet<ControlState> states)
+{
+    auto oldStates = controlStates();
+    if (oldStates == states)
+        return;
+    m_styleImageClientAndControlStates.setType(states.toRaw());
+
+    if (!parent() || !style().hasUsedAppearance())
+        return;
+
+    auto changedStates = oldStates ^ states;
+    if (!theme().supportsHover())
+        changedStates.remove(ControlState::Hovered);
+    // The theme draws focus only with outline-style: auto.
+    if (style().outlineStyle() != OutlineStyle::Auto)
+        changedStates.remove(ControlState::Focused);
+    if (!changedStates.isEmpty())
+        repaint();
 }
 
 RenderElement::~RenderElement()
@@ -2206,7 +2226,7 @@ bool RenderElement::checkForRepaintDuringLayout() const
     if (isSVGLayerAwareRenderer() && pageSettings().layerBasedSVGEngineEnabled) {
         if (isRenderSVGContainer() && isAnonymous())
             return false;
-        if (ancestorsOfType<RenderSVGHiddenContainer>(*this).first())
+        if (ancestorOfType<RenderSVGHiddenContainer>(*this))
             return false;
     }
 
@@ -2354,7 +2374,7 @@ void RenderElement::repaintClientsOfEnclosingSVGResourceContainer()
     if (!pageSettings().layerBasedSVGEngineEnabled)
         return;
 
-    if (CheckedPtr enclosingResourceContainer = lineageOfType<RenderSVGResourceContainer>(*this).first()) {
+    if (CheckedPtr enclosingResourceContainer = selfOrAncestorOfType<RenderSVGResourceContainer>(*this)) {
         enclosingResourceContainer->invalidateCache();
         enclosingResourceContainer->repaintAllClients();
     }
@@ -2405,8 +2425,12 @@ static HeightTypeForTextAutosizing heightTypeForTextAutosizing(const RenderObjec
         if (CheckedPtr block = dynamicDowncast<RenderBlock>(renderer)) {
             // For fixed height styles, if the overflow size of the element spills out of the specified
             // height, assume we can apply text auto-sizing.
-            if (block->effectiveOverflowY() == Overflow::Visible && fixedHeight->resolveZoom(style->usedZoomForLength()) < block->layoutOverflowRect().maxY())
-                return HeightTypeForTextAutosizing::FixedWithOverflow;
+            if (block->effectiveOverflowY() == Overflow::Visible) {
+                // Layout containment: "If the computed value of the 'overflow' property is either visible or clip or a combination thereof, any overflow must be treated as ink overflow."
+                auto overflowRect = block->shouldApplyLayoutContainment() ? block->visualOverflowRect() : block->layoutOverflowRect();
+                if (fixedHeight->resolveZoom(style->usedZoomForLength()) < overflowRect.maxY())
+                    return HeightTypeForTextAutosizing::FixedWithOverflow;
+            }
         }
         return HeightTypeForTextAutosizing::Fixed;
     }

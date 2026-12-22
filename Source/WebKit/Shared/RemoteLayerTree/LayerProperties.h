@@ -28,6 +28,7 @@
 #include "PlatformCAAnimationRemote.h"
 #include "RemoteLayerBackingStoreBase.h"
 #include "RemoteSnapshotIdentifier.h"
+#include "WebKitSharedExportMacros.h"
 #include <WebCore/EventRegion.h>
 #include <WebCore/GraphicsLayerEnums.h>
 #include <WebCore/MediaPlayerEnums.h>
@@ -151,7 +152,7 @@ enum class LayerChange : uint64_t {
 
 struct RemoteLayerBackingStoreOrProperties {
     RemoteLayerBackingStoreOrProperties() = default;
-    ~RemoteLayerBackingStoreOrProperties();
+    WEBKIT_SHARED_EXPORT ~RemoteLayerBackingStoreOrProperties();
     RemoteLayerBackingStoreOrProperties(RemoteLayerBackingStoreOrProperties&&) = default;
     RemoteLayerBackingStoreOrProperties& operator=(RemoteLayerBackingStoreOrProperties&&) = default;
     RemoteLayerBackingStoreOrProperties(std::unique_ptr<RemoteLayerBackingStoreProperties>&&);
@@ -164,7 +165,7 @@ struct RemoteLayerBackingStoreOrProperties {
 
 #if ENABLE(SPATIAL_PORTAL) && ENABLE(INTERACTION_REGIONS_IN_EVENT_REGION)
 struct PortalInteractionLayers {
-    WebCore::PlatformLayerIdentifier portalContentsLayerID;
+    WebCore::PortalInteractionLayersHost host;
     Vector<WebCore::PortalInteractionLayer> layers;
 
     bool operator==(const PortalInteractionLayers&) const = default;

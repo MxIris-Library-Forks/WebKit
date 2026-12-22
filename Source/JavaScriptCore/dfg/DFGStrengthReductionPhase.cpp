@@ -481,6 +481,8 @@ private:
             if (m_node->op() == ValueRep) {
                 if (foldPurifyNaNOnUnary(m_node))
                     m_changed = true;
+                if (m_node->valueRepBoxesIntegralDoubleAsInt32())
+                    break;
             }
             
             // The only speculation that we would do beyond validating that we have a type that
@@ -851,7 +853,7 @@ private:
             if (m_node->structure().get() != m_graph.globalObjectFor(m_node->origin.semantic)->regExpStructure())
                 break;
 
-            auto* regExp = vm().regExpCache()->lookup(vm(), pattern, flags.value());
+            auto* regExp = vm().regExpCache()->lookup(vm(), pattern.impl(), flags.value());
             if (!regExp)
                 break;
 

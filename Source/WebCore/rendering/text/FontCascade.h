@@ -54,7 +54,6 @@ class LayoutRect;
 struct GlyphData;
 struct GlyphGeometryCacheEntry;
 struct GlyphOverflow;
-struct FloatSegment;
 struct TabSize;
 
 enum class ForTextEmphasis : bool { No, Yes };
@@ -88,8 +87,6 @@ public:
     void updateFonts(Ref<FontCascadeFonts>&&) const;
     WEBCORE_EXPORT void update(RefPtr<FontSelector>&& = nullptr) const;
     NODELETE unsigned fontSelectorVersion() const;
-
-    Vector<FloatSegment> lineSegmentsForIntersectionsWithRect(const TextRun&, const FloatPoint& textOrigin, const FloatRect& lineExtents) const;
 
     float widthOfTextRange(const TextRun&, unsigned from, unsigned to, float& outWidthBeforeRange, float& outWidthAfterRange) const;
     WEBCORE_EXPORT float width(const TextRun&, GlyphOverflow* = nullptr) const;
@@ -138,8 +135,8 @@ public:
     bool hasValidAverageCharWidth() const;
     bool fastAverageCharWidthIfAvailable(float &width) const; // returns true on success
 
-    int emphasisMarkAscent(const AtomString&) const;
-    int emphasisMarkDescent(const AtomString&) const;
+    float emphasisMarkAscent(const AtomString&) const;
+    float emphasisMarkDescent(const AtomString&) const;
     float floatEmphasisMarkHeight(const AtomString&) const;
     std::optional<GlyphData> getEmphasisMarkGlyphData(const AtomString&) const;
 

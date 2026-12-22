@@ -945,6 +945,14 @@ void WebChromeClient::reconnectVolumetricSceneForElement(WebCore::Element& eleme
     if (RefPtr page = m_page.get())
         page->reconnectVolumetricSceneForElement(element);
 }
+
+void WebChromeClient::volumetricSceneAsTextForTesting(WebCore::Element& element, CompletionHandler<void(String&&)>&& completionHandler)
+{
+    RefPtr page = m_page;
+    if (!page)
+        return completionHandler({ });
+    page->volumetricSceneAsTextForTesting(element, WTF::move(completionHandler));
+}
 #endif
 
 PlatformPageClient WebChromeClient::platformPageClient() const
@@ -1947,18 +1955,6 @@ void WebChromeClient::themeColorChanged() const
 {
     if (auto* page = m_page.get())
         page->themeColorChanged();
-}
-
-void WebChromeClient::pageExtendedBackgroundColorDidChange() const
-{
-    if (auto* page = m_page.get())
-        page->pageExtendedBackgroundColorDidChange();
-}
-
-void WebChromeClient::sampledPageTopColorChanged() const
-{
-    if (auto* page = m_page.get())
-        page->sampledPageTopColorChanged();
 }
 
 #if __has_include(<WebKitAdditions/WebChromeClientAdditions.cpp>)

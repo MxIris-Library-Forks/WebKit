@@ -600,7 +600,14 @@ protected:
             if (!reFlags.has_value())
                 return JSValue();
             VM& vm = m_lexicalGlobalObject->vm();
-            RegExp* regExp = RegExp::create(vm, pattern->string(), reFlags.value());
+            RegExp* regExp = RegExp::create(vm, pattern->string().impl(), reFlags.value());
+            if (!regExp->isValid()) [[unlikely]] {
+                // Re-parsing a pattern that was valid when it was serialized can still fail.
+                // For example, Yarr's offset setup reports TooManyDisjunctions when it runs out of native stack.
+                SERIALIZE_TRACE("FAIL deserialize");
+                fail();
+                return JSValue();
+            }
             return RegExpObject::create(vm, m_globalObject->regExpStructure(), regExp);
         }
         case NumberObjectTag: {

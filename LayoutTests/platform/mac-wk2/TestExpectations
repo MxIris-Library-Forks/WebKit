@@ -2770,10 +2770,6 @@ webkit.org/b/329901 [ Sequoia+ Debug arm64 ] http/tests/security/xss-DENIED-xsl-
 
 webkit.org/b/331276 [ Debug arm64 ] http/tests/security/contentSecurityPolicy/blob-url-inherits-multiple-csp-policies.html [ Pass Failure ]
 
-webkit.org/b/331277 [ Sequoia+ arm64 ] fast/forms/datetimelocal/datetimelocal-editable-components/datetimelocal-editable-components-focus-and-blur-events.html [ Pass Failure ]
-
-webkit.org/b/298476 [ GoldenGate Debug arm64 ] http/tests/canvas/color-fonts/ctm-sbix-2.html [ Pass Crash ]
-
 webkit.org/b/335185 http/tests/site-isolation/inspector/network/cross-origin-iframe-load-resource.html [ Pass Failure ]
 
 # webkit.org/b/335693 [macOS Debug] ASSERTION FAILED: m_verticalScrollerImpDelegate in ScrollbarsControllerMac::willRemoveVerticalScrollbar when destroying a CachedPage
@@ -2784,8 +2780,6 @@ webkit.org/b/335185 http/tests/site-isolation/inspector/network/cross-origin-ifr
 webkit.org/b/332430 media/video-buffering-policy-data-flow-suspension.html [ Skip ]
 
 # Site Isolation enabled by default (webkit.org/b/335051)
-webkit.org/b/335546 imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-popup-navigated-by-non-opener.window.html?cross-site&1-4 [ Skip ]
-webkit.org/b/335546 imported/w3c/web-platform-tests/html/browsers/origin/inheritance/about-blank-popup-navigated-by-non-opener.window.html?cross-site&5-last [ Skip ]
 webkit.org/b/335547 [ Debug ] imported/w3c/web-platform-tests/FileAPI/url/sandboxed-iframe.html [ Pass Failure ]
 webkit.org/b/335549 inspector/runtime/execution-context-in-frame-with-failed-load.html [ Failure ]
 webkit.org/b/335549 inspector/runtime/executionContextDestroyed-isolated-world.html [ Failure ]
@@ -2822,10 +2816,20 @@ webkit.org/b/336282 [ Debug ] webaudio/audioparam-collected-while-rendering-cras
 [ x86_64 ] imported/w3c/web-platform-tests/mediacapture-record/MediaRecorder-pause-resume.html?mimeType=video/mp4;codecs=hvc1.1.6.L186.B0,opus [ Pass Failure ]
 
 webkit.org/b/336822 [ x86_64 ] fast/webgpu/regression/repro_176812014.html [ Pass Timeout ]
-webkit.org/b/336924 [ Tahoe+ arm64 ] fast/forms/form-control-refresh/spinbutton-window-inactive-state-dark-mode.html [ Pass ImageOnlyFailure ]
 webkit.org/b/336927 [ arm64 ] http/tests/site-isolation/scrolling/positioned-node-in-iframe-after-cancelled-main-frame-navigation.html [ Pass Failure ]
 webkit.org/b/336971 http/tests/site-isolation/inspector/debugger/pause-holds-documents-created-during-pause.html [ Pass Failure Timeout Crash ]
-webkit.org/b/336974 http/tests/storageAccess/grant-storage-access-under-opener-after-user-gesture-in-cross-site-iframe-in-popup.https.html [ Pass Failure ]
 webkit.org/b/336990 http/tests/inspector/network/fetch-response-body-304.html [ Pass Failure ]
 webkit.org/b/336995 [ Debug x86_64 ] http/tests/site-isolation/post-message-forged-provisional-url-change.html [ Timeout ]
 webkit.org/b/336997 [ Debug ] imported/w3c/web-platform-tests/webrtc-svc/RTCRtpParameters-scalability-av1.html [ Pass Failure ]
+webkit.org/b/337044 http/tests/site-isolation/fullscreen-exit-from-parent-exits-cross-site-iframe.html [ Pass Failure ]
+webkit.org/b/337070 [ GoldenGate Release ] editing/selection/click-in-margins-inside-editable-div.html [ Pass Failure ]
+webkit.org/b/337087 [ Debug ] http/tests/site-isolation/inspector/debugger/pause-propagates-to-same-process-targets.html [ Pass Failure ]
+webkit.org/b/337088 [ GoldenGate Debug ] imported/w3c/web-platform-tests/webrtc-svc/RTCRtpParameters-scalability-vp8.html [ Pass Failure ]
+webkit.org/b/337090 imported/w3c/web-platform-tests/content-security-policy/inheritance/history-multi-frame-navigation.html [ Pass Failure ]
+webkit.org/b/337091 http/tests/site-isolation/inspector/network/dynamic-iframe-during-resource-tree-merge.html [ Pass Failure ]
+webkit.org/b/337093 imported/w3c/web-platform-tests/scroll-animations/animation-trigger/animation-trigger-play-forwards-backwards.tentative.html [ Pass Failure ]
+webkit.org/b/337132 http/wpt/css/css-page/cross-site-iframe-print-media-print.sub.html [ Pass ImageOnlyFailure ]
+webkit.org/b/337136 http/tests/site-isolation/scrolling/wheel-scroll-listbox-in-cross-site-iframe.html [ Pass Failure ]
+webkit.org/b/337143 http/tests/site-isolation/move-cross-site-iframe-without-resizing.html [ Pass Failure ]
+webkit.org/b/337145 http/tests/site-isolation/edge-sampling-cross-site-iframe-top-locked.html [ Pass Failure ]
+webkit.org/b/337153 http/tests/site-isolation/inspector/dom/highlight-page-wide-parts-frame-target.html [ Pass Timeout ]

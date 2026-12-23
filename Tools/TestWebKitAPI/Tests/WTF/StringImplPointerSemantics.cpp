@@ -482,52 +482,40 @@ TEST(WTF_StringImplPointerSemantics, PrintingShowsContents)
     EXPECT_EQ("contents|contents||ref"sv, ostream.str());
 }
 
-TEST(WTF_StringImplPointerSemantics, IsolatedCopiesShareStrings)
-{
-    RefPtr<StringImpl> string = create("shared"_s);
-    EXPECT_EQ(string.get(), isolatedCopy(string).get());
-
-    EXPECT_NULL(isolatedCopy(RefPtr<StringImpl> { }));
-}
-
 TEST(WTF_StringImplPointerSemantics, CrossThreadCopiesShareStrings)
 {
     RefPtr<StringImpl> string = create("shared"_s);
-    EXPECT_EQ(string.get(), crossThreadCopy(string).get());
+    EXPECT_EQ(string.get(), crossThreadCopyIfNeeded(string).get());
 
     Vector<RefPtr<StringImpl>> vector { string, string };
-    auto vectorCopy = crossThreadCopy(vector);
+    auto vectorCopy = crossThreadCopyIfNeeded(vector);
     EXPECT_EQ(string.get(), vectorCopy[0].get());
     EXPECT_EQ(string.get(), vectorCopy[1].get());
 
     HashMap<RefPtr<StringImpl>, RefPtr<StringImpl>> map;
     map.add(string, string);
-    auto mapCopy = crossThreadCopy(map);
+    auto mapCopy = crossThreadCopyIfNeeded(map);
     ASSERT_EQ(1u, mapCopy.size());
     EXPECT_EQ(string.get(), mapCopy.begin()->key.get());
     EXPECT_EQ(string.get(), mapCopy.begin()->value.get());
 
     RefPtr<AtomStringImpl> atom = AtomStringImpl::add("atom"_s);
-    RefPtr<AtomStringImpl> atomCopy = crossThreadCopy(atom);
+    RefPtr<AtomStringImpl> atomCopy = crossThreadCopyIfNeeded(atom);
     EXPECT_EQ(atom.get(), atomCopy.get());
 
-    EXPECT_NULL(crossThreadCopy(RefPtr<StringImpl> { }));
+    EXPECT_NULL(crossThreadCopyIfNeeded(RefPtr<StringImpl> { }));
 }
 
 TEST(WTF_StringImplPointerSemantics, StaticStringLiterals)
 {
     // "x"_si strings are immortal statics shared by all uses of the literal, so they never have one reference, and
-    // isolated and cross-thread copies are the literal itself.
+    // cross-thread copies are the literal itself.
     RefPtr<StringImpl> literal = "static"_si;
     EXPECT_TRUE(literal->isStatic());
     EXPECT_FALSE(literal->hasOneRef());
     RefPtr<StringImpl> again = "static"_si;
     EXPECT_EQ(literal.get(), again.get());
-    RefPtr<StringImpl> copy = isolatedCopy(literal);
-    EXPECT_EQ(literal.get(), copy.get());
-    RefPtr<StringImpl> moved = isolatedCopy(RefPtr { literal });
-    EXPECT_EQ(literal.get(), moved.get());
-    RefPtr<StringImpl> crossThread = crossThreadCopy(literal);
+    RefPtr<StringImpl> crossThread = crossThreadCopyIfNeeded(literal);
     EXPECT_EQ(literal.get(), crossThread.get());
     EXPECT_TRUE(equal(literal, "static"_s));
 

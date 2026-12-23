@@ -1334,7 +1334,7 @@ bool AccessibilityRenderObject::computeIsIgnored() const
                     return true;
 
                 // check whether rendered image was stretched from one-dimensional file image
-                auto naturalDimensions = cachedImage->naturalDimensions();
+                auto naturalDimensions = image->imageNaturalDimensions();
                 return naturalDimensions.width && naturalDimensions.height && (*naturalDimensions.width <= 1 || *naturalDimensions.height <= 1);
             }
         }
@@ -1707,13 +1707,13 @@ AXTextRuns AccessibilityRenderObject::textRuns()
         // non-zero value indicates it was already set by an earlier text box.
         if (!didComputeDistanceFromBounds) {
             didComputeDistanceFromBounds = true;
-            distanceFromBoundsInDirection = isHorizontal ? textRun.xPos() + lineBox.contentLogicalLeft() + containingBlockOffset - elementRectOffset : -textRun.xPos() + containingBlockOffset - elementRectOffset;
+            distanceFromBoundsInDirection = isHorizontal ? textRun.spacing().xPos + lineBox.contentLogicalLeft() + containingBlockOffset - elementRectOffset : -textRun.spacing().xPos + containingBlockOffset - elementRectOffset;
         }
 
         // Populate GlyphBuffer with all of the glyphs for the text runs, enabling us to measure character widths.
         auto& fontCascade = textBox->fontCascade();
         GlyphBuffer glyphBuffer;
-        if (fontCascade.codePath(textRun) == FontCascade::CodePath::Complex) {
+        if (fontCascade.codePathForShaping(textRun) == FontCascade::CodePath::Complex) {
             ComplexTextController complexTextController(fontCascade, textRun, true);
             complexTextController.advance(text.length(), &glyphBuffer);
         } else {
@@ -1826,7 +1826,23 @@ AXTextRuns AccessibilityRenderObject::textRuns()
 
         fullString.append(lineString.toString());
     }
-    return { renderText->containingBlock(), WTF::move(runs), String { fullString.toString() }, containsOnlyASCII };
+
+    CheckedPtr containingBlock = renderText->containingBlock();
+    void* lineIDContainingBlock = containingBlock.get();
+    // Text on a single line inside an inline-block, like the label of a <button>, is on the line of the block around it.
+    CheckedPtr<RenderBlock> atomicInline = containingBlock;
+    while (atomicInline && atomicInline->isAnonymous() && !atomicInline->isNonReplacedAtomicInlineLevelBox())
+        atomicInline = atomicInline->containingBlock();
+    if (atomicInline && atomicInline->isNonReplacedAtomicInlineLevelBox() && std::ranges::all_of(runs, [](auto& run) { return !run.lineIndex; })) {
+        auto atomicInlineBox = InlineIterator::boxFor(*atomicInline);
+        CheckedPtr outerContainingBlock = atomicInline->containingBlock();
+        if (atomicInlineBox && outerContainingBlock) {
+            lineIDContainingBlock = outerContainingBlock.get();
+            for (auto& run : runs)
+                run.lineIndex = atomicInlineBox->lineIndex();
+        }
+    }
+    return { lineIDContainingBlock, WTF::move(runs), String { fullString.toString() }, containsOnlyASCII };
 }
 
 String AccessibilityRenderObject::listMarkerText() const

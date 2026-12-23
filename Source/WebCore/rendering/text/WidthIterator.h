@@ -22,6 +22,7 @@
 #ifndef WidthIterator_h
 #define WidthIterator_h
 
+#include <WebCore/GlyphBoundsAccumulator.h>
 #include <WebCore/GlyphBuffer.h>
 #include <WebCore/TextExpansion.h>
 #include <WebCore/TextRun.h>
@@ -42,7 +43,6 @@ struct GlyphData;
 struct GlyphIndexRange;
 struct OriginalAdvancesForCharacterTreatedAsSpace;
 struct AdvanceInternalState;
-struct SmallCapsState;
 
 namespace TextSpacing {
 enum class CharacterClass : uint8_t;
@@ -60,16 +60,13 @@ public:
     bool advanceOneCharacter(float& width, GlyphBuffer&);
     NODELETE void finalize(GlyphBuffer&);
 
-    float maxGlyphBoundingBoxY() const { ASSERT(m_glyphBounds.shouldCompute); return m_glyphBounds.maxY; }
-    float minGlyphBoundingBoxY() const { ASSERT(m_glyphBounds.shouldCompute); return m_glyphBounds.minY; }
-    float firstGlyphOverflowX() const { ASSERT(m_glyphBounds.shouldCompute); return m_glyphBounds.firstGlyphLeftOverflowX; }
-    float lastGlyphOverflowX() const { ASSERT(m_glyphBounds.shouldCompute); return m_glyphBounds.lastGlyphRightOverflowX; }
+    void expandGlyphOverflow(GlyphOverflow&) const;
 
     const TextRun& run() const LIFETIME_BOUND { return m_run; }
     float runWidthSoFar() const { return m_runWidthSoFar; }
     unsigned currentCharacterIndex() const { return m_currentCharacterIndex; }
 
-    WEBCORE_EXPORT static bool characterCanUseSimplifiedTextMeasuring(char32_t, bool whitespaceIsCollapsed);
+    WEBCORE_EXPORT static bool characterCanUseSimplifiedTextMeasuring(char32_t);
 
 private:
     GlyphData glyphDataForCharacter(char32_t, bool mirror);
@@ -85,9 +82,9 @@ private:
     ApplyFontTransformsResult applyFontTransforms(GlyphBuffer&, unsigned lastGlyphCount, const Font&, CharactersTreatedAsSpace&);
     void commitCurrentFontRange(AdvanceInternalState&);
     void commitIgnorable(char32_t characterToWrite, AdvanceInternalState&, const Font& primaryFont);
-    void startNewFontRangeIfNeeded(AdvanceInternalState&, SmallCapsState&, const FontCascadeDescription&);
     NODELETE void applyInitialAdvance(GlyphBuffer&, GlyphBufferAdvance initialAdvance, unsigned lastGlyphCount);
 
+    NODELETE void applyHorizontalGlyphStretch(GlyphBuffer&, unsigned glyphBufferStartIndex);
     void applyExtraSpacingAfterShaping(GlyphBuffer&, unsigned characterStartIndex, unsigned glyphBufferStartIndex, unsigned characterDestinationIndex, float startingRunWidth);
     TextSpacing::CharacterClass applyTextAutospaceIfNeededAndGetCharacterClass(GlyphBuffer&, const TextAutospace&, unsigned characterIndex, GlyphIndexRange, TextSpacing::CharacterClass previousCharacterClass);
     void applyCSSVisibilityRules(GlyphBuffer&, unsigned glyphBufferStartIndex);
@@ -98,15 +95,12 @@ private:
         float leftExpansion;
         float rightExpansion;
     };
-    struct GlyphBounds {
-        bool shouldCompute { false };
-        float maxY { std::numeric_limits<float>::lowest() };
-        float minY { std::numeric_limits<float>::max() };
-        float firstGlyphLeftOverflowX { 0.f };
-        float lastGlyphRightOverflowX { 0.f };
-
-        void computeIfNeeded(Glyph, const Font&, unsigned charIndex, float glyphWidth);
+    struct MeasuredGlyphBounds {
+        GlyphBoundsAccumulator bounds;
+        float firstGlyphLeftOverflow { 0 };
+        float lastGlyphRightOverflow { 0 };
     };
+    void includeGlyphInBounds(Glyph, const Font&, unsigned characterIndex, float glyphWidth);
     AdditionalWidth calculateAdditionalWidth(GlyphBuffer&, GlyphBufferStringOffset currentCharacterIndex, unsigned leadingGlyphIndex, unsigned trailingGlyphIndex, float position);
     NODELETE void applyAdditionalWidth(GlyphBuffer&, GlyphIndexRange, float leftAdditionalWidth, float rightAdditionalWidth, float leftExpansionAdditionalWidth, float rightExpansionAdditionalWidth);
 
@@ -123,7 +117,7 @@ private:
     float m_leftoverJustificationWidth { 0 };
     float m_runWidthSoFar { 0 };
     TextExpansion m_expansion;
-    GlyphBounds m_glyphBounds;
+    std::optional<MeasuredGlyphBounds> m_glyphBounds;
     TextDirection m_direction { TextDirection::LTR };
     bool m_containsTabs { false };
     bool m_enableKerning { false };

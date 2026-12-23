@@ -1558,6 +1558,7 @@ dom/messageports/MessagePortChannel.cpp
 dom/messageports/MessagePortChannelProvider.cpp
 dom/messageports/MessagePortChannelProviderImpl.cpp
 dom/messageports/MessagePortChannelRegistry.cpp
+dom/messageports/MessagePortDirectDelivery.cpp
 dom/messageports/WorkerMessagePortChannelProvider.cpp
 domjit/DOMJITHelpers.cpp
 domjit/JSDocumentDOMJIT.cpp
@@ -2216,6 +2217,7 @@ loader/NavigationAction.cpp
 loader/NavigationRequester.cpp
 loader/NavigationScheduler.cpp
 loader/NetscapePlugInStreamLoader.cpp
+loader/NetworkClientSettings.cpp
 loader/OriginAgentClusterPolicy.cpp
 loader/PingLoader.cpp
 loader/PolicyChecker.cpp
@@ -2825,6 +2827,7 @@ platform/graphics/Region.cpp
 platform/graphics/RenderingMode.cpp
 platform/graphics/RotationDirection.cpp
 platform/graphics/ShadowBlur.cpp
+platform/graphics/ShapedText.cpp
 platform/graphics/ShareableBitmap.cpp
 platform/graphics/ShareableBitmapHandle.cpp
 platform/graphics/SharedPDFDocument.cpp
@@ -2833,7 +2836,6 @@ platform/graphics/SourceBufferPrivate.cpp
 platform/graphics/SourceImage.cpp
 platform/graphics/SystemFallbackFontCache.cpp
 platform/graphics/SystemFontDatabase.cpp
-platform/graphics/TextShapingResult.cpp
 platform/graphics/TextTrackRepresentation.cpp
 platform/graphics/TextTransform.cpp
 platform/graphics/TrackBuffer.cpp
@@ -3307,6 +3309,7 @@ rendering/text/FontCascadeFonts.cpp
 rendering/text/FontSelector.cpp
 rendering/text/GlyphInkIntersections.cpp
 rendering/text/GlyphPainter.cpp
+rendering/text/SmallCapsSynthesis.cpp
 rendering/text/StringTruncator.cpp
 rendering/text/TextExpansion.cpp
 rendering/text/TextRun.cpp

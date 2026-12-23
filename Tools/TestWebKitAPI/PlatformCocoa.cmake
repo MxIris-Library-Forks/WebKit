@@ -222,6 +222,7 @@ list(APPEND TestWebCore_SOURCES
     Tests/WebCore/cocoa/PaymentSummaryItemsCocoa.mm
     Tests/WebCore/cocoa/PlanarImageConverterCVTests.mm
     Tests/WebCore/cocoa/PrivateClickMeasurementCocoa.mm
+    Tests/WebCore/cocoa/ProcessIdentityTests.cpp
     Tests/WebCore/cocoa/ResourceMonitor.mm
     Tests/WebCore/cocoa/SPIConstants.mm
     Tests/WebCore/cocoa/ScrollbarWidthCrash.mm
@@ -1235,14 +1236,14 @@ WEBKIT_COPY_DIRECTORY(TestWebKitAPI_CopyCocoaResources
 add_dependencies(TestWebKitAPI_CopyCocoaResources TestWebKitAPI_CopyResources)
 
 # The shipped quirk table, which the Quirks tests parse.
-add_custom_command(OUTPUT "${_resources_dir}/QuirkTable.json"
-    COMMAND ${CMAKE_COMMAND} -E copy "${WEBCORE_DIR}/page/QuirkTable.json" "${_resources_dir}/QuirkTable.json"
-    MAIN_DEPENDENCY "${WEBCORE_DIR}/page/QuirkTable.json"
+add_custom_command(OUTPUT "${_resources_dir}/QuirkTable.jsonl"
+    COMMAND ${CMAKE_COMMAND} -E copy "${WebCore_DERIVED_SOURCES_DIR}/QuirkTable.jsonl" "${_resources_dir}/QuirkTable.jsonl"
+    MAIN_DEPENDENCY "${WebCore_DERIVED_SOURCES_DIR}/QuirkTable.jsonl"
     VERBATIM
 )
 
-add_custom_target(TestWebKitAPIResources ALL DEPENDS "${_resources_dir}/QuirkTable.json")
-add_dependencies(TestWebKitAPIResources TestWebKitAPI_CopyResources TestWebKitAPI_CopyCocoaResources)
+add_custom_target(TestWebKitAPIResources ALL DEPENDS "${_resources_dir}/QuirkTable.jsonl")
+add_dependencies(TestWebKitAPIResources TestWebKitAPI_CopyResources TestWebKitAPI_CopyCocoaResources WebCore_GenerateQuirkTable)
 # Ensure all test targets depend on the resources bundle.
 foreach (_test_target TestWTF TestJavaScriptCore TestWebCore TestWebKitLegacy TestWebKit TestIPC TestWGSL)
     if (TARGET ${_test_target})

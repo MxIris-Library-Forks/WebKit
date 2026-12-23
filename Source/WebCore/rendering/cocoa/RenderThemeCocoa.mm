@@ -1921,8 +1921,8 @@ static RoundedShape shapeForSearchField(const RenderElement& box, const FloatRec
 
     auto supportsResults = false;
 #if PLATFORM(MAC)
-    if (RefPtr input = dynamicDowncast<HTMLInputElement>(box.element()))
-        supportsResults = input->maxResults() > 0;
+    if (CheckedPtr searchField = dynamicDowncast<RenderSearchField>(box))
+        supportsResults = searchField->hasResultsDropdown();
 #endif
 
     const auto pixelsPerEm = Style::emToPxZoomed<float>(1, style);
@@ -3066,7 +3066,6 @@ static bool paintTextAreaOrTextField(const RenderElement& box, const PaintInfo& 
 
     CheckedRef style = box.style();
     const auto usedZoom = style->usedZoom();
-    RefPtr input = dynamicDowncast<HTMLInputElement>(box.element());
 
 #if PLATFORM(MAC)
     CheckedPtr textField = dynamicDowncast<RenderTextControlSingleLine>(box);
@@ -3087,7 +3086,7 @@ static bool paintTextAreaOrTextField(const RenderElement& box, const PaintInfo& 
 
     // Only honor the renderer's background-color for autofill (forced via an !important UA rule); otherwise
     // animation/transition backgrounds would bleed into the native control (author backgrounds devolve it first).
-    bool isAutofilled = input && (input->autofilled() || input->autofilledAndViewable() || input->autofilledAndObscured());
+    bool isAutofilled = box.controlStates().contains(RenderElement::ControlState::Autofilled);
     bool shouldUseStyleBackgroundColor = isAutofilled || !linkedOnOrAfterSDKWithBehavior(SDKAlignedBehavior::DevolvableWidgets);
     auto backgroundColor = shouldUseStyleBackgroundColor
         ? style->visitedDependentUsedBackgroundColor({ }, StyleColorOptionsPurpose::Rendering)
@@ -3668,9 +3667,8 @@ bool RenderThemeCocoa::paintListButtonForVectorBasedControls(const RenderElement
     if (!renderBox)
         return true;
 
-    if (auto* shadowHost = box.element()->shadowHost()) {
-        auto* hostStyle = shadowHost->existingComputedStyle();
-        if (hostStyle->usedAppearance() == StyleAppearance::None)
+    if (CheckedPtr textField = ancestorsOfType<RenderTextControlSingleLine>(box).first()) {
+        if (textField->style().usedAppearance() == StyleAppearance::None)
             return false;
     }
 
@@ -3889,16 +3887,13 @@ static void paintSliderTicksForVectorBasedControls(const RenderElement& box, con
 {
     // FIXME: RenderTheme{Mac,IOS}::sliderTickSize() and RenderThemeIOS{Mac,IOS}::sliderTickOffsetFromTrackCenter() need to be updated.
 
-    RefPtr input = dynamicDowncast<HTMLInputElement>(box.element());
-    if (!input || !input->isRangeControl())
+    CheckedPtr slider = dynamicDowncast<RenderSlider>(box);
+    if (!slider || !slider->values().hasDataList)
         return;
 
-    RefPtr dataList = input->dataList();
-    if (!dataList)
-        return;
-
-    double min = input->minimum();
-    double max = input->maximum();
+    auto& values = slider->values();
+    double min = values.minimum;
+    double max = values.maximum;
     if (min >= max)
         return;
 
@@ -3916,7 +3911,7 @@ static void paintSliderTicksForVectorBasedControls(const RenderElement& box, con
     auto& context = paintInfo.context();
     GraphicsContextStateSaver stateSaver(context);
 
-    auto value = input->valueAsNumber();
+    auto value = values.value;
 
     bool isInlineFlipped = (!isHorizontal && box.writingMode().isHorizontal()) || box.writingMode().isInlineFlipped();
     FloatRect layoutRectForTicks(rect);
@@ -3937,35 +3932,33 @@ static void paintSliderTicksForVectorBasedControls(const RenderElement& box, con
 
     float alpha = RenderTheme::singleton().isEnabled(box) ? 1.0f : kDisabledControlAlpha;
 
-    for (Ref optionElement : dataList->suggestions()) {
-        if (auto optionValue = input->listOptionValueAsDouble(optionElement)) {
-            auto tickFraction = (*optionValue - min) / (max - min);
-            auto tickRatio = isInlineFlipped ? 1.0 - tickFraction : tickFraction;
+    for (auto optionValue : values.dataListValues) {
+        auto tickFraction = (optionValue - min) / (max - min);
+        auto tickRatio = isInlineFlipped ? 1.0 - tickFraction : tickFraction;
 
-            // Don't draw ticks if they're associated with the max or min value since they would be
-            // partially clipped by the rounded border of the track.
-            if (!isThumbVisible && (WTF::areEssentiallyEqual(tickRatio, 0.0) || WTF::areEssentiallyEqual(tickRatio, 1.0)))
-                continue;
+        // Don't draw ticks if they're associated with the max or min value since they would be
+        // partially clipped by the rounded border of the track.
+        if (!isThumbVisible && (WTF::areEssentiallyEqual(tickRatio, 0.0) || WTF::areEssentiallyEqual(tickRatio, 1.0)))
+            continue;
 
-            if (isHorizontal)
-                tickRect.setX(layoutRectForTicks.x() + tickRatio * (layoutRectForTicks.width() - tickRect.width()));
-            else
-                tickRect.setY(layoutRectForTicks.y() + tickRatio * (layoutRectForTicks.height() - tickRect.height()));
+        if (isHorizontal)
+            tickRect.setX(layoutRectForTicks.x() + tickRatio * (layoutRectForTicks.width() - tickRect.width()));
+        else
+            tickRect.setY(layoutRectForTicks.y() + tickRatio * (layoutRectForTicks.height() - tickRect.height()));
 
-            // Snap the tick to device pixels along the sliding axis so that it lines up with the slider thumb,
-            // but keep the width and height equal so that it remains a circle.
-            const auto deviceScaleFactor = box.documentState().deviceScaleFactor;
-            tickRect = snapRectToDevicePixels(LayoutRect(tickRect), deviceScaleFactor);
+        // Snap the tick to device pixels along the sliding axis so that it lines up with the slider thumb,
+        // but keep the width and height equal so that it remains a circle.
+        const auto deviceScaleFactor = box.documentState().deviceScaleFactor;
+        tickRect = snapRectToDevicePixels(LayoutRect(tickRect), deviceScaleFactor);
 
-            if (isHorizontal)
-                tickRect.setHeight(tickRect.width());
-            else
-                tickRect.setWidth(tickRect.height());
+        if (isHorizontal)
+            tickRect.setHeight(tickRect.width());
+        else
+            tickRect.setWidth(tickRect.height());
 
-            const auto tickColor = (value >= *optionValue) ? tickColorOn : tickColorOff;
-            context.setFillColor(tickColor.colorWithAlphaMultipliedBy(alpha));
-            context.fillEllipse(tickRect);
-        }
+        const auto tickColor = (value >= optionValue) ? tickColorOn : tickColorOff;
+        context.setFillColor(tickColor.colorWithAlphaMultipliedBy(alpha));
+        context.fillEllipse(tickRect);
     }
 }
 
@@ -4067,12 +4060,8 @@ bool RenderThemeCocoa::paintSliderTrackForVectorBasedControls(const RenderElemen
     const auto isThumbVisible = hasVisibleSliderThumbDescendant(box);
     double valueRatio = renderSlider->valueRatio();
 
-    auto hasTicks = false;
-    if (RefPtr input = dynamicDowncast<HTMLInputElement>(box.element()); input
-        && input->isRangeControl()
-        && input->dataList()
-        && input->minimum() < input->maximum())
-        hasTicks = true;
+    auto& sliderValues = renderSlider->values();
+    auto hasTicks = sliderValues.hasDataList && sliderValues.minimum < sliderValues.maximum;
 
     // If the thumb is not visible and ticks are present, we should increase the indicator rect length to
     // fully contain the tick associated with the current value.
@@ -4408,7 +4397,6 @@ bool RenderThemeCocoa::paintSearchFieldDecorationPartForVectorBasedControls(cons
     auto styleColorOptions = box.styleColorOptions(StyleColorOptionsPurpose::Rendering);
     auto isDarkMode = styleColorOptions.contains(StyleColorOptions::UseDarkAppearance);
 
-    RefPtr input = dynamicDowncast<HTMLInputElement>(box.element()->shadowHost());
     CheckedPtr searchField = ancestorsOfType<RenderSearchField>(box).first();
     auto isEnabled = searchField && this->isEnabled(*searchField);
 
@@ -4420,7 +4408,7 @@ bool RenderThemeCocoa::paintSearchFieldDecorationPartForVectorBasedControls(cons
     // we use if "Increase contrast" was off. To avoid decreasing contrast in this case,
     // only behave as if "Increase contrast" is enabled when not in dark mode.
     auto userPrefersContrast = Theme::singleton().userPreferredContrast() == InterfaceContrastPreference::MoreContrast && !isDarkMode;
-    auto hasSearchResults = input && input->maxResults() > 0;
+    auto hasSearchResults = searchField && searchField->hasResultsDropdown();
 
     auto color = userPrefersContrast ? highContrastOutlineColor(styleColorOptions) : (isDarkMode ? colorForDarkMode : colorForLightMode);
 #else

@@ -28,9 +28,9 @@
 #include <WebCore/FontCascadeDescription.h>
 #include <WebCore/FontCascadeEnums.h>
 #include <WebCore/GlyphBuffer.h>
+#include <WebCore/ShapedText.h>
 #include <WebCore/TextRenderingPolicies.h>
 #include <WebCore/TextRun.h>
-#include <WebCore/TextShapingResult.h>
 #include <optional>
 #include <wtf/TZoneMalloc.h>
 #include <wtf/WeakPtr.h>
@@ -101,30 +101,18 @@ public:
 
     Vector<LayoutRect> characterSelectionRectsForText(const TextRun&, const LayoutRect& selectionRect, unsigned from, std::optional<unsigned> to) const;
 
-    bool isSmallCaps() const { return m_fontDescription.variantCaps() == FontVariantCaps::Small; }
     std::optional<char32_t> capitalForSynthesizedSmallCaps(char32_t) const;
 
     float letterSpacing() const { return m_spacing.letter; }
     float wordSpacing() const { return m_spacing.word; }
     void setLetterSpacing(float spacing) { m_spacing.letter = spacing; }
     void setWordSpacing(float spacing) { m_spacing.word = spacing; }
-    bool hasExtraSpacing(const TextRun& run, float expansion) const { return (letterSpacing() || wordSpacing() || expansion) && !run.spacingDisabled(); }
-    TextSpacingTrim textSpacingTrim() const { return m_fontDescription.textSpacingTrim(); }
-    TextAutospace textAutospace() const { return m_fontDescription.textAutospace(); }
+    bool hasExtraSpacing(const TextRun& run, float expansion) const { return (letterSpacing() || wordSpacing() || expansion) && !run.spacing().isDisabled; }
     inline bool isFixedPitch() const; // Defined in FontCascadeInlines.h
     inline bool canTakeFixedPitchFastContentMeasuring() const; // Defined in FontCascadeInlines.h
 
     bool enableKerning() const { return m_enableKerning; }
     bool requiresShaping() const { return m_requiresShaping; }
-
-    const FontFamily& firstFamily() const LIFETIME_BOUND { return m_fontDescription.firstFamily(); }
-    unsigned familyCount() const { return m_fontDescription.familyCount(); }
-    const FontFamily& familyAt(unsigned i) const LIFETIME_BOUND { return m_fontDescription.familyAt(i); }
-
-    // A std::nullopt return value indicates "font-style: normal".
-    std::optional<FontSelectionValue> fontStyleSlope() const { return m_fontDescription.fontStyleSlope(); }
-    FontSelectionValue weight() const { return m_fontDescription.weight(); }
-    FontWidthVariant widthVariant() const { return m_fontDescription.widthVariant(); }
 
     inline bool isPlatformFont() const; // Defined in FontCascadeInlines.h
 
@@ -144,34 +132,37 @@ public:
     NODELETE inline const Font* cachedPrimaryFont() const; // Defined in FontCascadeInlines.h
     inline const FontRanges& fallbackRangesAt(FontCascadeFonts&, unsigned) const; // Defined in FontCascadeInlines.h
     WEBCORE_EXPORT GlyphData glyphDataForCharacter(char32_t, bool mirror, FontVariant = FontVariant::Auto, std::optional<ResolvedEmojiPolicy> = std::nullopt) const;
-    bool canUseSimplifiedTextMeasuring(char32_t, FontVariant, bool whitespaceIsCollapsed, const Font&) const;
+    bool canUseSimplifiedTextMeasuring(char32_t, FontVariant, const Font&) const;
 
     // Sets matchedPrecomposedCharacter when the font was chosen for the precomposed character that the sequence is canonically equivalent to.
     RefPtr<const Font> fontForCombiningCharacterSequence(StringView, std::optional<char32_t>& matchedPrecomposedCharacter) const;
 
     using CodePath = FontCascadeCodePath;
-    WEBCORE_EXPORT CodePath codePath(const TextRun&, std::optional<unsigned> from = std::nullopt, std::optional<unsigned> to = std::nullopt) const;
+    WEBCORE_EXPORT CodePath codePathForShaping(const TextRun&, std::optional<unsigned> from = std::nullopt, std::optional<unsigned> to = std::nullopt) const;
 
     static CodePath characterRangeCodePath(std::span<const Latin1Character>) { return CodePath::Simple; }
     WEBCORE_EXPORT static CodePath characterRangeCodePath(std::span<const char16_t>);
 
     unsigned generation() const { return m_generation; }
 
-    WEBCORE_EXPORT TextShapingResult layoutText(CodePath, const TextRun&, unsigned from, unsigned to, ForTextEmphasis = ForTextEmphasis::No) const;
+    WEBCORE_EXPORT ShapedText layoutText(const TextRun&, unsigned from, unsigned to, ForTextEmphasis = ForTextEmphasis::No) const;
 
 private:
 
-    TextShapingResult layoutSimpleText(const TextRun&, unsigned from, unsigned to, ForTextEmphasis = ForTextEmphasis::No) const;
+    ShapedText layoutSimpleText(const TextRun&, unsigned from, unsigned to, ForTextEmphasis = ForTextEmphasis::No) const;
     int offsetForPositionForSimpleText(const TextRun&, float position, bool includePartialGlyphs) const;
     void adjustSelectionRectForSimpleText(const TextRun&, LayoutRect& selectionRect, unsigned from, unsigned to) const;
     void adjustSelectionRectForSimpleTextWithFixedPitch(const TextRun&, LayoutRect& selectionRect, unsigned from, unsigned to) const;
     float width(CodePath, const TextRun&, GlyphOverflow* = nullptr) const;
     WEBCORE_EXPORT float widthForSimpleTextSlow(StringView text, TextDirection, DirectionalOverride, GlyphGeometryCacheEntry*) const;
-    ALWAYS_INLINE bool canHandleRunAsSimpleText(const TextRun&, unsigned from, unsigned to) const;
+    // The primary font or the range can still require the complex path.
+    WEBCORE_EXPORT CodePath minimumCodePathForCharacters(const TextRun&) const;
+    CodePath codePathForPrimaryFont(CodePath minimumCodePath) const;
+    bool primaryFontCanApplyTransforms() const;
 
     const Font* fontForEmphasisMark(const AtomString&) const;
 
-    TextShapingResult layoutComplexText(const TextRun&, unsigned from, unsigned to, ForTextEmphasis = ForTextEmphasis::No) const;
+    ShapedText layoutComplexText(const TextRun&, unsigned from, unsigned to, ForTextEmphasis = ForTextEmphasis::No) const;
     int offsetForPositionForComplexText(const TextRun&, float position, bool includePartialGlyphs) const;
     void adjustSelectionRectForComplexText(const TextRun&, LayoutRect& selectionRect, unsigned from, unsigned to) const;
 
@@ -204,8 +195,6 @@ public:
     void updateEnableKerning() { m_enableKerning = computeEnableKerning(); }
     void updateRequiresShaping() { m_requiresShaping = computeRequiresShaping(); }
 
-    bool primaryFontCanApplyTransforms() const;
-
 private:
 
     bool computeUseBackslashAsYenSymbol() const;
@@ -234,18 +223,6 @@ private:
         return advancedTextRenderingMode();
     }
 
-    bool shouldUseComplexTextController(CodePath codePathToUse) const
-    {
-        switch (codePathToUse) {
-        case CodePath::Complex:
-            return true;
-        case CodePath::Simple:
-        case CodePath::SimpleWithGlyphOverflow:
-            return !primaryFontCanApplyTransforms();
-        }
-        RELEASE_ASSERT_NOT_REACHED();
-    }
-
     struct Spacing {
         float letter { 0 };
         float word { 0 };
@@ -264,9 +241,6 @@ private:
     bool m_requiresShaping { false }; // Computed from m_fontDescription.
     mutable WTF::BitSet<256 * bitsPerCharacterInCanUseSimplifiedTextMeasuringForAutoVariantCache> m_canUseSimplifiedTextMeasuringForAutoVariantCache;
 };
-
-bool shouldSynthesizeSmallCaps(bool, const Font*, char32_t, std::optional<char32_t>, FontVariantCaps, bool);
-std::optional<char32_t> capitalized(char32_t);
 
 WTF::TextStream& operator<<(WTF::TextStream&, const FontCascade&);
 

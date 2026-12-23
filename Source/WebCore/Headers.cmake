@@ -1795,6 +1795,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/NavigationRequester.h
     loader/NavigationScheduler.h
     loader/NetscapePlugInStreamLoader.h
+    loader/NetworkClientSettings.h
     loader/OriginAgentClusterPolicy.h
     loader/PCMSites.h
     loader/PCMTokens.h
@@ -2613,6 +2614,8 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/RenderingResourceIdentifier.h
     platform/graphics/RotationDirection.h
     platform/graphics/ScreenDataOverrides.h
+    platform/graphics/ShapedText.h
+    platform/graphics/ShapedTextAndDisplayList.h
     platform/graphics/ShareableBitmap.h
     platform/graphics/ShareableBitmapHandle.h
     platform/graphics/SharedPDFDocument.h
@@ -2628,8 +2631,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/SystemImage.h
     platform/graphics/TabSize.h
     platform/graphics/TextShaper.h
-    platform/graphics/TextShapingResult.h
-    platform/graphics/TextShapingResultAndDisplayList.h
     platform/graphics/TextTrackRepresentation.h
     platform/graphics/TileGridIdentifier.h
     platform/graphics/TiledBacking.h
@@ -3061,6 +3062,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/svg/legacy/LegacyRenderSVGModelObject.h
 
     rendering/text/ComplexTextController.h
+    rendering/text/ControlCharacterDisplay.h
     rendering/text/FontCascade.h
     rendering/text/FontCascadeCache.h
     rendering/text/FontCascadeDescription.h
@@ -3069,6 +3071,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/text/FontCascadeInlines.h
     rendering/text/FontSelector.h
     rendering/text/FontSelectorClient.h
+    rendering/text/GlyphBoundsAccumulator.h
     rendering/text/GlyphPainter.h
     rendering/text/StringTruncator.h
     rendering/text/TextExpansion.h
@@ -3694,6 +3697,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     ${WebCore_DERIVED_SOURCES_DIR}/JSEvent.h
     ${WebCore_DERIVED_SOURCES_DIR}/JSEventTarget.h
     ${WebCore_DERIVED_SOURCES_DIR}/JSFile.h
+    ${WebCore_DERIVED_SOURCES_DIR}/JSFileList.h
     ${WebCore_DERIVED_SOURCES_DIR}/JSHTMLCollection.h
     ${WebCore_DERIVED_SOURCES_DIR}/JSHTMLOptionsCollection.h
     ${WebCore_DERIVED_SOURCES_DIR}/JSImageData.h

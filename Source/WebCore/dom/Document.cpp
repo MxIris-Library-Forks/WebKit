@@ -3754,7 +3754,7 @@ void Document::destroyRenderTree(DocumentIsGoingAway documentIsGoingAway)
         view->didDestroyRenderTree();
 }
 
-void Document::willBeRemovedFromFrame()
+void Document::willBeRemovedFromFrame(LocalFrame* backForwardCacheFrame)
 {
     if (m_hasPreparedForDestruction)
         return;
@@ -3769,6 +3769,9 @@ void Document::willBeRemovedFromFrame()
     if (RefPtr rtcNetworkManager = m_rtcNetworkManager)
         rtcNetworkManager->unregisterMDNSNames();
 #endif
+
+    if (RefPtr frame = this->frame() ? this->frame() : backForwardCacheFrame)
+        protect(frame->loader().client())->documentDestroyed(identifier());
 
     setActiveServiceWorker(nullptr);
     setServiceWorkerConnection(nullptr);
@@ -9783,7 +9786,7 @@ void Document::reveal()
     if (inboundTransition)
         init.viewTransition = inboundTransition;
 
-    dispatchWindowEvent(PageRevealEvent::create(eventNames().pagerevealEvent, WTF::move(init)), this);
+    dispatchWindowEvent(PageRevealEvent::create(eventNames().pagerevealEvent, WTF::move(init)));
 
     if (inboundTransition) {
         // FIXME: Prepare to run script given document.
@@ -9825,7 +9828,7 @@ void Document::dispatchPageswapEvent(CanTriggerCrossDocumentViewTransition canTr
         swapInit.viewTransition = oldViewTransition;
     }
 
-    dispatchWindowEvent(PageSwapEvent::create(eventNames().pageswapEvent, WTF::move(swapInit)), this);
+    dispatchWindowEvent(PageSwapEvent::create(eventNames().pageswapEvent, WTF::move(swapInit)));
 
     // Proceeds from the transition's outbound post-capture steps instead, if there is one.
     if (proceedWithNavigation) {
@@ -10034,7 +10037,7 @@ LargestContentfulPaintData& Document::largestContentfulPaintData() const
     return *m_largestContentfulPaintData;
 }
 
-void Document::didLoadImage(Element& element, CachedImage* image) const
+void Document::didLoadImage(Element& element, const Style::Image* image) const
 {
     if (!supportsLargestContentfulPaint())
         return;
@@ -10042,7 +10045,7 @@ void Document::didLoadImage(Element& element, CachedImage* image) const
     largestContentfulPaintData().didLoadImage(element, image);
 }
 
-void Document::didPaintImage(Element& element, CachedImage* image, FloatRect localRect) const
+void Document::didPaintImage(Element& element, const Style::Image* image, FloatRect localRect) const
 {
     if (!supportsLargestContentfulPaint())
         return;
@@ -12422,18 +12425,10 @@ NODELETE static MessageLevel messageLevelFromWTFLogLevel(WTFLogLevel level)
     return MessageLevel::Log;
 }
 
-static inline Vector<JSONLogValue> crossThreadCopy(Vector<JSONLogValue>&& source)
-{
-    auto values = WTF::move(source);
-    for (auto& value : values)
-        value.value = crossThreadCopy(WTF::move(value.value));
-    return values;
-}
-
 void Document::didLogMessage(const WTFLogChannel& channel, WTFLogLevel level, std::optional<WTFLogLocation> location, Vector<JSONLogValue>&& logMessages)
 {
     if (!isMainThread()) {
-        postTask([weakThis = WeakPtr<Document, WeakPtrImplWithEventTargetData> { *this }, channel, level, location, logMessages = crossThreadCopy(WTF::move(logMessages))](auto&) mutable {
+        postTask([weakThis = WeakPtr<Document, WeakPtrImplWithEventTargetData> { *this }, channel, level, location, logMessages = WTF::move(logMessages)](auto&) mutable {
             if (RefPtr document = weakThis.get())
                 document->didLogMessage(channel, level, location, WTF::move(logMessages));
         });
@@ -12845,7 +12840,7 @@ void Document::dispatchBeforePrintEvent()
     m_isInPrintEventCycle = true;
 
     if (RefPtr window = this->window())
-        window->dispatchEvent(Event::create(eventNames().beforeprintEvent, Event::CanBubble::No, Event::IsCancelable::No), protect(window->document()).get());
+        window->dispatchEvent(Event::create(eventNames().beforeprintEvent, Event::CanBubble::No, Event::IsCancelable::No));
 }
 
 void Document::dispatchAfterPrintEvent()
@@ -12860,7 +12855,7 @@ void Document::dispatchAfterPrintEvent()
     if (!window)
         return;
     queueTask(TaskSource::DOMManipulation, [window = WTF::move(window)] {
-        window->dispatchEvent(Event::create(eventNames().afterprintEvent, Event::CanBubble::No, Event::IsCancelable::No), protect(window->document()).get());
+        window->dispatchEvent(Event::create(eventNames().afterprintEvent, Event::CanBubble::No, Event::IsCancelable::No));
     });
 }
 

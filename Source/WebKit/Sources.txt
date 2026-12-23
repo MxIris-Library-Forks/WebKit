@@ -453,6 +453,8 @@ WebProcess/WebSystemSoundDelegate.cpp
 
 WebProcess/Automation/WebAutomationSessionProxy.cpp @no-unify-when(bundle<=8) @cost:4
 WebProcess/Automation/WebAutomationDOMWindowObserver.cpp
+WebProcess/Automation/WebAutomationScriptState.cpp
+WebProcess/Automation/WebAutomationScriptValues.cpp
 
 WebProcess/Cache/WebCacheStorageConnection.cpp @cost:3
 WebProcess/Cache/WebCacheStorageProvider.cpp
@@ -554,7 +556,6 @@ WebProcess/GPU/ShapeDetection/RemoteFaceDetectorProxy.cpp
 WebProcess/GPU/ShapeDetection/RemoteTextDetectorProxy.cpp
 WebProcess/GPU/graphics/DisplayOnlyImageProxy.cpp
 WebProcess/GPU/graphics/Model/RemoteMeshProxy.cpp
-WebProcess/GPU/graphics/Model/ModelDowncastConvertToBackingContext.cpp
 WebProcess/GPU/graphics/WebGPU/RemoteAdapterProxy.cpp
 WebProcess/GPU/graphics/WebGPU/RemoteBindGroupLayoutProxy.cpp
 WebProcess/GPU/graphics/WebGPU/RemoteBindGroupProxy.cpp

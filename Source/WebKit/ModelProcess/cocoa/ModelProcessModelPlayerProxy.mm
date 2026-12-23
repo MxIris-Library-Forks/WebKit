@@ -87,7 +87,7 @@
 @end
 
 @implementation WKModelProcessModelPlayerProxyObjCAdapter {
-    WeakPtr<WebKit::ModelProcessModelPlayerProxy> _modelProcessModelPlayerProxy;
+    ThreadSafeWeakPtr<WebKit::ModelProcessModelPlayerProxy> _modelProcessModelPlayerProxy;
 }
 
 - (instancetype)initWithModelProcessModelPlayerProxy:(std::reference_wrapper<WebKit::ModelProcessModelPlayerProxy>)modelProcessModelPlayerProxy
@@ -101,13 +101,15 @@
 
 - (void)entityAnimationPlaybackStateDidUpdate:(WKRKEntity *)entity
 {
-    _modelProcessModelPlayerProxy->animationPlaybackStateDidUpdate(entity);
+    if (RefPtr modelProcessModelPlayerProxy = _modelProcessModelPlayerProxy)
+        modelProcessModelPlayerProxy->animationPlaybackStateDidUpdate(entity);
 }
 
 #if HAVE(CORE_RE)
 - (void)stageModeInteractionDidUpdateModel
 {
-    _modelProcessModelPlayerProxy->stageModeInteractionDidUpdateModel();
+    if (RefPtr modelProcessModelPlayerProxy = _modelProcessModelPlayerProxy)
+        modelProcessModelPlayerProxy->stageModeInteractionDidUpdateModel();
 }
 #endif
 
@@ -403,7 +405,7 @@ void ModelProcessModelPlayerProxy::createLayer()
     [m_layer setValue:@YES forKeyPath:@"separatedOptions.updates.texture"];
 
     [m_layer setDelegate:[WebActionDisablingCALayerDelegate shared]];
-    [m_layer setPlayer:WeakPtr { this }];
+    [m_layer setPlayer:ThreadSafeWeakPtr { *this }];
 
     LayerHostingContextOptions contextOptions;
     m_layerHostingContext = LayerHostingContext::create(contextOptions);
@@ -895,10 +897,7 @@ void ModelProcessModelPlayerProxy::updateAnchorParenting()
         [placementEntity setReferenceEntity:m_containerEntityWrapper.get()];
         tracked->anchorPlacementEntity = placementEntity;
 
-        // Captured once rather than recomputed, so an animated joint above the placement still carries the child.
-        RetainPtr placementInHostFrame = adoptNS([allocWKRKEntityInstance() initWithCoreEntity:desiredParent]);
-        [placementInHostFrame setReferenceEntity:anchor->entity.get()];
-        tracked->anchorCorrection = simd_inverse([placementInHostFrame transform].rotation);
+        tracked->anchorCorrection = simd_inverse([anchor->entity upAxisCorrectionRotation]);
 
         [trackedEntity setParentCoreEntity:desiredParent preservingWorldTransform:NO];
         [trackedEntity setReferenceEntity:placementEntity.get()];
@@ -1110,7 +1109,7 @@ void ModelProcessModelPlayerProxy::didFinishLoading(WebCore::REModelLoader& load
 #endif
 
     if (isReportingModel) {
-        applyEnvironmentMapDataAndRelease([weakThis = WeakPtr { *this }] () mutable {
+        applyEnvironmentMapDataAndRelease([weakThis = ThreadSafeWeakPtr { *this }] mutable {
 #if ENABLE(MODEL_ELEMENT_IMMERSIVE)
         if (RefPtr protectedThis = weakThis.get())
             protectedThis->triggerModelLoadedCallbacks(true);
@@ -1243,7 +1242,7 @@ void ModelProcessModelPlayerProxy::load(WebCore::NodeIdentifier nodeID, WebCore:
     tracked.loader = loader.ptr();
 
     RetainPtr<NSData> modelData = model.data()->createNSData();
-    [getWKRKEntityClassSingleton() loadFromData:modelData.get() withAttributionTaskID:nil entityMemoryLimit:0 completionHandler:makeBlockPtr([weakThis = WeakPtr { *this }, loader = WTF::move(loader)] (WKRKEntity *entity) mutable {
+    [getWKRKEntityClassSingleton() loadFromData:modelData.get() withAttributionTaskID:nil entityMemoryLimit:0 completionHandler:makeBlockPtr([weakThis = ThreadSafeWeakPtr { *this }, loader = WTF::move(loader)](WKRKEntity *entity) mutable {
         if (loader->isCanceled())
             return;
 
@@ -1753,7 +1752,7 @@ void ModelProcessModelPlayerProxy::applyEnvironmentMapDataAndRelease(CompletionH
         {
             RetainPtr entity = environmentMapTargetEntity();
             RetainPtr nsData = data->createNSData();
-            [entity applyIBLData:nsData.get() attributionHandler:makeBlockPtr([weakThis = WeakPtr { *this }] (REAssetRef coreEnvironmentResourceAsset) {
+            [entity applyIBLData:nsData.get() attributionHandler:makeBlockPtr([weakThis = ThreadSafeWeakPtr { *this }](REAssetRef coreEnvironmentResourceAsset) {
                 RefPtr protectedThis = weakThis.get();
                 if (!protectedThis || !protectedThis->m_attributionTaskID || !coreEnvironmentResourceAsset)
                     return;
@@ -1761,7 +1760,7 @@ void ModelProcessModelPlayerProxy::applyEnvironmentMapDataAndRelease(CompletionH
 #if HAVE(MODEL_MEMORY_ATTRIBUTION)
                 setIBLAssetOwnership(*(protectedThis->m_attributionTaskID), coreEnvironmentResourceAsset);
 #endif
-            }).get() withCompletion:makeBlockPtr([weakThis = WeakPtr { *this }, completion = WTF::move(completion)] (BOOL succeeded) mutable {
+            }).get() withCompletion:makeBlockPtr([weakThis = ThreadSafeWeakPtr { *this }, completion = WTF::move(completion)](BOOL succeeded) mutable {
                 completion();
                 RefPtr protectedThis = weakThis.get();
                 if (!protectedThis)
@@ -1944,7 +1943,7 @@ void ModelProcessModelPlayerProxy::setPortalHostedLayers(Vector<WebCore::PortalH
     // The model process only draws its layers in the portal scene once it has a root entity for them, which a portal
     // without models has to create here.
     if (!hostedLayers.isEmpty() && !m_hostingEntity) {
-        WKREEngine::singleton().runWithSharedScene([weakThis = WeakPtr { *this }](RESceneRef scene) {
+        WKREEngine::singleton().runWithSharedScene([weakThis = ThreadSafeWeakPtr { *this }](RESceneRef scene) {
             RefPtr protectedThis = weakThis;
             if (!protectedThis || protectedThis->m_hostingEntity)
                 return;
@@ -2059,7 +2058,7 @@ void ModelProcessModelPlayerProxy::updatePortalHostedLayerContents(WebCore::Node
     if (currentSceneLayer->contents && currentSceneLayer->gpuConnectionID == gpuConnectionID && currentSceneLayer->bufferSetID == bufferSetID && currentSceneLayer->bufferIdentifier)
         alreadyMappedBuffer = currentSceneLayer->bufferIdentifier;
 
-    gpuConnection->sendWithAsyncReply(Messages::GPUConnectionToModelProcess::FrontBufferForExternalRead(renderingBackendID, bufferSetID, externalReadToken, alreadyMappedBuffer), [weakThis = WeakPtr { *this }, nodeID, kind, gpuConnectionID, bufferSetID, completionHandler = WTF::move(completionHandler)](std::optional<MachSendRight>&& sendRight, uint64_t bufferIdentifier, bool isBusy) mutable {
+    gpuConnection->sendWithAsyncReply(Messages::GPUConnectionToModelProcess::FrontBufferForExternalRead(renderingBackendID, bufferSetID, externalReadToken, alreadyMappedBuffer), [weakThis = ThreadSafeWeakPtr { *this }, nodeID, kind, gpuConnectionID, bufferSetID, completionHandler = WTF::move(completionHandler)](std::optional<MachSendRight>&& sendRight, uint64_t bufferIdentifier, bool isBusy) mutable {
         RefPtr protectedThis = weakThis;
         if (!protectedThis || isBusy || !bufferIdentifier)
             return completionHandler(false);
@@ -2474,9 +2473,7 @@ void ModelProcessModelPlayerProxy::updatePortalChildAnchoring()
         if (child.isAttached && REEntityGetParent([child.groupEntity coreEntity]) == placementEntity)
             continue;
 
-        RetainPtr placementInAnchor = adoptNS([allocWKRKEntityInstance() initWithCoreEntity:placementEntity]);
-        [placementInAnchor setReferenceEntity:anchorEntity.get()];
-        child.correction = simd_inverse([placementInAnchor transform].rotation);
+        child.correction = simd_inverse([anchorEntity upAxisCorrectionRotation]);
 
         child.placementEntity = adoptNS([allocWKRKEntityInstance() initWithCoreEntity:placementEntity]);
         [child.groupEntity setParentCoreEntity:placementEntity preservingWorldTransform:NO];
@@ -2572,13 +2569,13 @@ void ModelProcessModelPlayerProxy::updateAnchoredPortalChildTransforms()
         if (!child.isAttached || !glass)
             continue;
 
-        RetainPtr placementInGlass = adoptNS([allocWKRKEntityInstance() initWithCoreEntity:[child.placementEntity coreEntity]]);
-        [placementInGlass setReferenceEntity:glass.get()];
-        simd_float3 placementScale = [placementInGlass transform].scale;
-        if (simd_reduce_min(simd_abs(placementScale)) <= std::numeric_limits<float>::epsilon())
-            placementScale = simd_make_float3(1, 1, 1);
+        auto* anchor = child.anchorNode ? trackedModel(*child.anchorNode) : nullptr;
+        simd_float3 entityScale = anchor ? anchor->originalEntityScale : simd_make_float3(1, 1, 1);
+        if (simd_reduce_min(simd_abs(entityScale)) <= std::numeric_limits<float>::epsilon())
+            entityScale = simd_make_float3(1, 1, 1);
+        float pixelScale = pointsPerMeter / kCSSPixelsPerMeter;
         [child.groupEntity setTransform:WKEntityTransform({
-            .scale = simd_make_float3(1, 1, 1) / placementScale,
+            .scale = simd_make_float3(pixelScale, pixelScale, pixelScale) / entityScale,
             .rotation = child.correction,
             .translation = simd_make_float3(0, 0, 0)
         })];
@@ -3263,7 +3260,7 @@ void ModelProcessModelPlayerProxy::ensureImmersivePresentation(CompletionHandler
         load(*m_nodeID, *m_currentModel, m_layoutSize, true);
     }
 
-    ensureModelLoaded([weakThis = WeakPtr { *this }, completion = WTF::move(completion)] (bool loaded) mutable {
+    ensureModelLoaded([weakThis = ThreadSafeWeakPtr { *this }, completion = WTF::move(completion)](bool loaded) mutable {
         RefPtr protectedThis = weakThis.get();
         if (!protectedThis)
             return completion(std::nullopt);

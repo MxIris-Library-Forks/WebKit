@@ -391,7 +391,7 @@ std::pair<LayoutUnit, LayoutUnit> RenderBlockFlow::computeIntrinsicLogicalWidths
     if (auto* cell = dynamicDowncast<RenderTableCell>(*this)) {
         auto [tableCellWidth, usedZoom] = cell->styleOrColLogicalWidth();
         if (auto fixedTableCellWidth = tableCellWidth.tryFixed(); fixedTableCellWidth && fixedTableCellWidth->isPositive())
-            maxLogicalWidth = std::max(minLogicalWidth, adjustContentBoxLogicalWidthForBoxSizing(tableCellWidth, LayoutUnit { fixedTableCellWidth->resolveZoom(style().usedZoomForLength()) }, 0_lu));
+            maxLogicalWidth = std::max(minLogicalWidth, adjustContentBoxLogicalWidthForBoxSizing(tableCellWidth, LayoutUnit { fixedTableCellWidth->resolveZoom(usedZoom) }, 0_lu));
     }
 
     auto scrollbarWidth = intrinsicScrollbarLogicalWidthIncludingGutter();
@@ -1263,7 +1263,7 @@ void RenderBlockFlow::simplifiedNormalFlowLayout()
     for (InlineWalker walker(*this); !walker.atEnd(); walker.advance()) {
         CheckedPtr renderer = walker.current();
         if (CheckedPtr box = dynamicDowncast<RenderBox>(renderer); box && box->needsLayout() && !box->isOutOfFlowPositioned())
-            box->layout();
+            box->layoutIfNeeded();
         else if (isAnyOf<RenderText, RenderLineBreak>(renderer) || renderer->isInlineBox())
             renderer->clearNeedsLayout();
     }
@@ -3390,7 +3390,7 @@ void RenderBlockFlow::markAllDescendantsWithFloatsForLayout(RenderBox* floatToRe
             clearPlacedFloats();
         } else
             removeFloatingBox(*floatToRemove);
-    } else if (childrenInline())
+    } else if (childrenInline() && !hasBlocksInInlineLayout())
         return;
 
     // Iterate over our block children and mark them as needed.
@@ -3399,7 +3399,7 @@ void RenderBlockFlow::markAllDescendantsWithFloatsForLayout(RenderBox* floatToRe
         if (!block)
             continue;
 
-        if (!floatToRemove && block->isFloatingOrOutOfFlowPositioned())
+        if (!floatToRemove && (block->isFloatingOrOutOfFlowPositioned() || block->isInline()))
             continue;
         CheckedPtr blockFlow = dynamicDowncast<RenderBlockFlow>(*block);
         if (!blockFlow) {
@@ -4219,6 +4219,9 @@ bool RenderBlockFlow::layoutSimpleBlockContentInInline(MarginInfo& marginInfo)
         // Intrinsic padding changes requires full layout to get the cell repositioned.
         return false;
     }
+
+    if (containsFloats())
+        return false;
 
     auto layoutBlockLevelBoxes = [&]() -> bool {
         for (auto walker = InlineWalker(*this); !walker.atEnd(); walker.advance()) {

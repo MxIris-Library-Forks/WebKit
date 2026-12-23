@@ -162,6 +162,7 @@
 #include "LoaderStrategy.h"
 #include "LocalDOMWindow.h"
 #include "LocalFrame.h"
+#include "LocalFrameLoaderClient.h"
 #include "LocalFrameView.h"
 #include "LocalizedStrings.h"
 #include "Location.h"
@@ -211,6 +212,7 @@
 #include "PlatformStrategies.h"
 #include "PluginData.h"
 #include "PluginViewBase.h"
+#include "PolicyContainer.h"
 #include "PrintContext.h"
 #include "PseudoElement.h"
 #include "PushSubscription.h"
@@ -3839,6 +3841,37 @@ unsigned Internals::numberOfResizeObservers(const Document& document) const
 String Internals::documentIdentifier(const Document& document) const
 {
     return document.identifier().object().toString();
+}
+
+static String describeDocumentRecord(const SecurityOriginData& origin, const PolicyContainer& policyContainer)
+{
+    return makeString(
+        "origin: "_s, origin.isOpaque() ? "opaque"_s : origin.toString(), '\n',
+        interleave(policyContainer.contentSecurityPolicyResponseHeaders.headers(), [](auto& builder, auto& header) {
+            builder.append("csp: "_s, header.first, " ("_s, static_cast<unsigned>(header.second), ")\n"_s);
+        }, ""_s),
+        "coep: "_s, static_cast<unsigned>(policyContainer.crossOriginEmbedderPolicy.value), '/', static_cast<unsigned>(policyContainer.crossOriginEmbedderPolicy.reportOnlyValue), '\n',
+        "coop: "_s, static_cast<unsigned>(policyContainer.crossOriginOpenerPolicy.value), '/', static_cast<unsigned>(policyContainer.crossOriginOpenerPolicy.reportOnlyValue), '\n',
+        "document isolation policy: "_s, static_cast<unsigned>(policyContainer.documentIsolationPolicy.value), '\n',
+        "referrer policy: "_s, static_cast<unsigned>(policyContainer.referrerPolicy), '\n',
+        "ip address space: "_s, static_cast<unsigned>(policyContainer.ipAddressSpace), '\n');
+}
+
+String Internals::documentPolicyRecord(const Document& document) const
+{
+    return describeDocumentRecord(document.securityOrigin().data(), document.policyContainer());
+}
+
+void Internals::networkDocumentRecord(const Document& document, DOMPromiseDeferred<IDLNullable<IDLDOMString>>&& promise)
+{
+    RefPtr frame = this->frame();
+    if (!frame)
+        return promise.resolve(String { });
+    frame->loader().client().networkClientSettingsForTesting(document.identifier(), [promise = WTF::move(promise)](std::optional<SecurityOriginData>&& origin, PolicyContainer&& policyContainer) mutable {
+        if (!origin)
+            return promise.resolve(String { });
+        promise.resolve(describeDocumentRecord(*origin, policyContainer));
+    });
 }
 
 ExceptionOr<bool> Internals::isDocumentAlive(const String& documentIdentifier) const
@@ -9126,8 +9159,7 @@ void Internals::loadArtworkImage(String&& url, ArtworkImagePromise&& promise)
     }
     m_artworkImagePromise = makeUnique<ArtworkImagePromise>(WTF::move(promise));
     Ref document = *contextDocument();
-    auto rendition = ImageRenditionOptions::forDocument(document);
-    rendition.setImageURL(document, document->parseURL(url));
+    auto rendition = ImageRenditionOptions::forDocument(document, document->parseURL(url));
     m_artworkLoader = ArtworkImageLoader::create(document, url, [weakThis = WeakPtr { *this }, rendition = WTF::move(rendition)](Image* image) {
         RefPtr protectedThis = weakThis.get();
         if (!protectedThis)
@@ -9138,7 +9170,7 @@ void Internals::loadArtworkImage(String&& url, ArtworkImagePromise&& promise)
             return;
 
         auto promise = std::exchange(protectedThis->m_artworkImagePromise, { });
-        RefPtr nativeImage = image ? image->nativeImage(ImageDrawDescriptor { MediaSessionArtworkSizing { }.resolve(image->naturalDimensions()), rendition }) : nullptr;
+        RefPtr nativeImage = image ? image->nativeImage(ImageDrawDescriptor { MediaSessionArtworkSizing { }.resolve(image->naturalDimensions(rendition)), rendition }) : nullptr;
         if (!nativeImage) {
             promise->reject(Exception { ExceptionCode::InvalidAccessError, "No image retrieved."_s });
             return;
@@ -9699,7 +9731,16 @@ ExceptionOr<void> Internals::setQuirkTableForTesting(JSDOMGlobalObject& globalOb
     String json = JSC::JSONStringify(&globalObject, table, 0u);
     RETURN_IF_EXCEPTION(scope, Exception { ExceptionCode::ExistingExceptionError });
 
-    auto result = parseQuirkTable(json);
+    RefPtr root = JSON::Value::parseJSON(json);
+    RefPtr rows = root ? root->asArray() : nullptr;
+    if (!rows)
+        return Exception { ExceptionCode::SyntaxError, "the quirk table must be an array of rows"_s };
+
+    StringBuilder lines;
+    for (auto& row : *rows)
+        lines.append(row->toJSONString(), '\n');
+
+    auto result = parseQuirkTable(lines.toString());
     if (!result.errors.isEmpty()) {
         StringBuilder message;
         for (auto& error : borrow(result.errors))

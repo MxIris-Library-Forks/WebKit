@@ -183,6 +183,7 @@ fast/repaint/background-attachment-fixed-in-composited-scroll.html [ Skip ]
 
 # WebKit2 only.
 printing/printing-events.html [ Skip ]
+printing/printing-events-target-window.html [ Skip ]
 fast/forms/enterkeyhint-attribute-values.html [ Skip ]
 fast/scrolling/keyboard-scrolling-distance-downArrow.html [ Skip ]
 fast/scrolling/keyboard-scrolling-distance-pageDown.html [ Skip ]
@@ -1176,6 +1177,7 @@ imported/w3c/web-platform-tests/html/canvas/element/manual/filters/tentative/can
 imported/w3c/web-platform-tests/html/canvas/element/manual/filters/tentative/canvas-filter-object-component-transfer.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/filters/tentative/canvas-filter-object-convolve-matrix.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/filters/tentative/canvas-filter-object-turbulence.html [ ImageOnlyFailure ]
+imported/w3c/web-platform-tests/html/canvas/element/manual/image-smoothing/imagesmoothing.html [ Failure ]
 imported/w3c/web-platform-tests/html/semantics/interactive-elements/the-dialog-element/modal-dialog-selection.html [ Pass Failure ]
 
 # Flaky: the test sets src before crossOrigin, and the first load can start in between.
@@ -2012,7 +2014,6 @@ imported/w3c/web-platform-tests/css/css-grid/alignment/self-baseline/grid-self-b
 imported/w3c/web-platform-tests/css/css-grid/anonymous-grid-items-002.html [ ImageOnlyFailure ]
 
 webkit.org/b/231021 imported/w3c/web-platform-tests/css/css-grid/grid-items/grid-size-with-orthogonal-child-dynamic.html [ ImageOnlyFailure ]
-webkit.org/b/231021 imported/w3c/web-platform-tests/css/css-grid/grid-items/replaced-element-015.html [ ImageOnlyFailure ]
 
 imported/w3c/web-platform-tests/css/css-grid/grid-model/grid-layout-stale-002.html [ ImageOnlyFailure ]
 
@@ -5143,12 +5144,10 @@ imported/w3c/web-platform-tests/html/canvas/element/drawing-images-to-the-canvas
 imported/w3c/web-platform-tests/html/canvas/element/manual/fill-and-stroke-styles/canvas_colorsandstyles_createlineargradient_001.htm [ Slow ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-images-to-the-canvas/image-orientation/drawImage-from-bitmap-orientation-none.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-images-to-the-canvas/image-orientation/drawImage-from-bitmap-swap-width-height-orientation-none.tentative.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-images-to-the-canvas/image-orientation/drawImage-from-blob.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-images-to-the-canvas/image-orientation/drawImage-from-element-orientation-none.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-images-to-the-canvas/image-orientation/drawImage-from-element-swap-width-height-orientation-none.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/fill-and-stroke-styles/conic-gradient-rotation.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/fill-and-stroke-styles/conic-gradient.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/manual/shadows/canvas_shadows_system_colors.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/compositing/2d.composite.grid.filter.no_shadow.drawImage.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/compositing/2d.composite.grid.filter.no_shadow.fillRect.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/compositing/2d.composite.grid.filter.no_shadow.pattern.html [ ImageOnlyFailure ]
@@ -5831,7 +5830,6 @@ imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/can
 imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-canvas.html [ Failure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-cloned.html [ Failure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-ImageBitmap-image.html [ Failure ]
-imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-drawImage-video.html [ Failure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-pattern-canvas.html [ Failure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/wide-gamut-canvas/canvas-display-p3-pattern-image.html [ Failure ]
 imported/w3c/web-platform-tests/html/canvas/element/wide-gamut-canvas/2d.color.space.p3.fillText.html [ Failure ]
@@ -6680,13 +6678,8 @@ webkit.org/b/277912 imported/w3c/web-platform-tests/css/css-borders/corner-shape
 webkit.org/b/277912 imported/w3c/web-platform-tests/css/css-borders/corner-shape/render-corner-shape.html?corner-top-left-shape=-0.5&border-radius=40 [ ImageOnlyFailure ]
 webkit.org/b/277912 imported/w3c/web-platform-tests/css/css-borders/corner-shape/render-corner-shape.html?border-top-left-radius=50%&corner-shape=0.7&border-left-width=30&border-top-width=30 [ ImageOnlyFailure ]
 
-webkit.org/b/277912 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-area-border-shape-overflow.html [ ImageOnlyFailure ]
-webkit.org/b/277912 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-area-border-shape.html [ ImageOnlyFailure ]
-
 webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-backdrop-filter.html [ ImageOnlyFailure ]
-webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-background-clip.html [ ImageOnlyFailure ]
 webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-border-style.html [ ImageOnlyFailure ]
-webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-filter-drop-shadow.html [ ImageOnlyFailure ]
 webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-outline-dashed.html [ ImageOnlyFailure ]
 webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-outline-dotted.html [ ImageOnlyFailure ]
 webkit.org/b/336854 imported/w3c/web-platform-tests/css/css-borders/border-shape/border-shape-outline-double-path.html [ ImageOnlyFailure ]
@@ -6705,13 +6698,8 @@ imported/w3c/web-platform-tests/css/css-borders/border-radius-012.html [ ImageOn
 webkit.org/b/279222 imported/w3c/web-platform-tests/css/css-backgrounds/background-image-cors-no-reload.html [ Pass Failure ]
 
 webkit.org/b/206753 imported/w3c/web-platform-tests/css/css-backgrounds/background-position/background-position-right-in-body.html [ ImageOnlyFailure ]
-webkit.org/b/206753 imported/w3c/web-platform-tests/css/css-backgrounds/background-size/background-size-cover-svg-view.html [ ImageOnlyFailure ]
 
-imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-area-complex-color.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-area-corner-shape.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-shape-table-part-background.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-text-background-table-cell.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-text-blend-mode.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-text-constrain-geometry.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-text-relative-child.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-text-stacking-context-child-002.html [ ImageOnlyFailure ]
@@ -6889,9 +6877,7 @@ imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.blur-from-ou
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.blur-from-outside-canvas.no-clipping.layer-filter.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.blur-from-outside-canvas.with-clipping.ctx-filter.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.blur-from-outside-canvas.with-clipping.layer-filter.tentative.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.clip-inside-and-outside.ctx-filter.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.clip-inside.layer-filter.tentative.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.clip-outside.ctx-filter.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.clip-inside-and-outside.layer-filter.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.clip-outside.layer-filter.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.css-filters.blur-and-shadow.tentative.html [ ImageOnlyFailure ]
@@ -6918,9 +6904,9 @@ imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.shadow-from-
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.shadow-from-outside-canvas.short-distance-with-clipping.layer-filter.tentative.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.shadow-from-outside-canvas.short-distance.ctx-filter.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.shadow-from-outside-canvas.short-distance.layer-filter.tentative.html [ ImageOnlyFailure ]
+imported/w3c/web-platform-tests/html/canvas/element/layers/2d.layer.global-states.ctx-filter.no-transform.html [ ImageOnlyFailure ]
 
 # Canvas offscreen layers: filter/blending/compositing reftests still failing
-webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/manual/filter/offscreencanvas.filter.html [ Failure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/manual/image-smoothing/image.smoothing.html [ Failure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/manual/image-smoothing/image.smoothing.worker.html [ Failure ]
 
@@ -6951,8 +6937,6 @@ webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.clip-outside.ctx-filter.w.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.clip-outside.layer-filter.tentative.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.clip-outside.layer-filter.tentative.w.html [ ImageOnlyFailure ]
-webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.clip-inside-and-outside.ctx-filter.html [ ImageOnlyFailure ]
-webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.clip-outside.ctx-filter.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.css-filters.blur-and-shadow.tentative.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.css-filters.blur-and-shadow.tentative.w.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.css-filters.blur.tentative.html [ ImageOnlyFailure ]
@@ -7021,6 +7005,7 @@ webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.shadow-from-outside-canvas.short-distance.layer-filter.tentative.w.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.shadow-from-outside-canvas.short-distance-with-clipping.ctx-filter.html [ ImageOnlyFailure ]
 webkit.org/b/312226 imported/w3c/web-platform-tests/html/canvas/offscreen/layers/2d.layer.shadow-from-outside-canvas.short-distance.ctx-filter.html [ ImageOnlyFailure ]
+imported/w3c/web-platform-tests/html/canvas/offscreen/manual/filter/offscreencanvas.filter.w.html [ Failure ]
 
 # Some of Canvas Filter API features are not supported yet.
 
@@ -7066,9 +7051,6 @@ imported/w3c/web-platform-tests/html/canvas/offscreen/filters/2d.filter.layers.g
 imported/w3c/web-platform-tests/html/canvas/offscreen/filters/2d.filter.layers.gaussianBlur.tentative.w.html [ ImageOnlyFailure ]
 
 imported/w3c/web-platform-tests/html/canvas/element/manual/drawing-text-to-the-canvas/canvas.2d.disconnected-font-size-math.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/manual/filters/canvas-filter-opacity-alpha-and-fillStyle.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/manual/filters/canvas-filter-opacity.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/canvas/element/manual/filters/canvas-opacity-blend-modes.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/compositing/colr-glyph-composition.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/filters/svg-displacement-filter-tainted-fillpaint.sub.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/html/canvas/element/manual/filters/svg-displacement-filter-tainted-sourcealpha.sub.html [ ImageOnlyFailure ]
@@ -8578,6 +8560,12 @@ imported/w3c/web-platform-tests/xml/xslt/encoding-single-chunk.html [ ImageOnlyF
 imported/w3c/web-platform-tests/xml/xslt/xslt-attribute-double-free-crash.html [ Skip ]
 imported/w3c/web-platform-tests/xml/xslt/xslt-type-confusion-crash.html [ Skip ]
 
+# Crash inside libxslt on all ports (re-entrancy in xsl:number pattern cache).
+webkit.org/b/334627 imported/w3c/web-platform-tests/xml/xslt/xslt-number-pattern-cache-reentrancy-crash.html [ Skip ]
+
+# Crash inside libxslt (double free in xsltFreeTransformContext; segfault in xsltLoadStylesheetPI).
+webkit.org/b/334627 imported/w3c/web-platform-tests/xml/xslt/xslt-embedded-entity-crash.html [ Skip ]
+
 webkit.org/b/307602 imported/w3c/web-platform-tests/svg/text/reftests/rtl-text-path.html [ ImageOnlyFailure ]
 
 # VNE testing is flaky.
@@ -8768,7 +8756,6 @@ webkit.org/b/329524 imported/w3c/web-platform-tests/html/canvas/element/manual/d
 webkit.org/b/329533 webgl/2.0.y/conformance2/offscreencanvas/methods-2-worker.html [ Failure ]
 webkit.org/b/329533 webgl/2.0.y/conformance2/offscreencanvas/methods-2.html [ Failure ]
 
-webkit.org/b/333147 imported/w3c/web-platform-tests/svg/linking/reftests/media-fragment-spatial-percent-viewbox-no-size.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/svg/path/distance/path-length-css-zoom.tentative.svg [ ImageOnlyFailure ]
 [ x86_64 ] imported/w3c/web-platform-tests/svg/struct/reftests/image-symbol.svg [ Skip ] # Flaky
 

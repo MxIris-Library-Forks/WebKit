@@ -201,22 +201,22 @@ static LayoutRect computeCaretRectForText(const InlineBoxAndOffset& boxAndOffset
         if (textBox->isLineBreak())
             return 0;
 
+        auto [textRun, selectableRange, textRect] = textBox->visibleContent(InlineIterator::TextRunMode::Editing);
         auto [startOffset, endOffset] = [&] {
             if (textBox->direction() == TextDirection::RTL)
-                return std::pair { textBox->selectableRange().clamp(offset), textBox->length() };
-            return std::pair { 0u, textBox->selectableRange().clamp(offset) };
+                return std::pair { selectableRange.clamp(offset), selectableRange.length };
+            return std::pair { 0u, selectableRange.clamp(offset) };
         }();
 
         LayoutRect selectionRect;
         // Get logical x coordinate relative to text run.
-        auto textRun = textBox->textRun(InlineIterator::TextRunMode::Editing);
         textBox->fontCascade().adjustSelectionRectForText(textBox->renderer().canUseSimplifiedTextMeasuring(), textRun, selectionRect, startOffset, endOffset);
         selectionRect.shiftXEdgeTo(selectionRect.maxX());
 
         // Convert to box coordinates.
         if (!textBox->writingMode().isLogicalLeftLineLeft())
-            selectionRect.setX(textBox->logicalWidth() - selectionRect.x());
-        selectionRect.move(textBox->logicalLeftIgnoringInlineDirection(), 0);
+            selectionRect.setX(textRect.width() - selectionRect.x());
+        selectionRect.move(textRect.x(), 0);
 
         // Finally, snap.
         return snapRectToDevicePixelsWithWritingDirection(selectionRect, textBox->renderer().documentState().deviceScaleFactor, textRun.ltr()).x();

@@ -1258,6 +1258,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/cf/MediaAccessibilitySoftLink.h
 
     platform/cocoa/AppleVisualEffect.h
+    platform/cocoa/CFDataSegment.h
     platform/cocoa/CocoaBezierPath.h
     platform/cocoa/CocoaView.h
     platform/cocoa/CocoaWritingToolsTypes.h
@@ -1735,7 +1736,7 @@ set(WebCore_BUNDLE_RESOURCES
     ${WEBCORE_DIR}/Resources/panIcon.png
     ${WEBCORE_DIR}/Resources/textAreaResizeCorner.png
     ${WEBCORE_DIR}/Resources/textAreaResizeCorner@2x.png
-    ${WEBCORE_DIR}/page/QuirkTable.json
+    ${WebCore_DERIVED_SOURCES_DIR}/QuirkTable.jsonl
 )
 
 # Modern media controls button icons. RenderThemeCocoa::mediaControlsImageDataForIconNameAndType
@@ -1871,7 +1872,7 @@ set(WebCore_BUNDLE_RESOURCES
     ${WEBCORE_DIR}/Resources/modelDefaultSpecularData
     ${WEBCORE_DIR}/Resources/textAreaResizeCorner.png
     ${WEBCORE_DIR}/Resources/textAreaResizeCorner@2x.png
-    ${WEBCORE_DIR}/page/QuirkTable.json
+    ${WebCore_DERIVED_SOURCES_DIR}/QuirkTable.jsonl
 )
 
 # The controls load their images from images/, which Xcode populates with this platform's set.
@@ -1914,6 +1915,7 @@ WEBKIT_COPY_FILES(WebCore_CopyBundleResources
     FILES ${WebCore_BUNDLE_RESOURCES}
     FLATTENED NO_SYMLINK ${_wc_copy_stamp})
 add_dependencies(WebCore WebCore_CopyBundleResources)
+add_dependencies(WebCore_CopyBundleResources WebCore_GenerateQuirkTable)
 
 WEBKIT_COPY_FILES(WebCore_CopyAudioResources
     DESTINATION "${WebCore_RESOURCES_DIR}/audio"

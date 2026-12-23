@@ -812,6 +812,7 @@ void WebProcessProxy::addProvisionalPageProxy(ProvisionalPageProxy& provisionalP
     ASSERT(!m_isInProcessCache);
     ASSERT(!m_provisionalPages.contains(provisionalPage));
     m_provisionalPages.add(provisionalPage);
+    recordPageWithoutSiteIsolationIfNeeded(*protect(provisionalPage.page()));
     initializePreferencesForGPUAndNetworkProcesses(*protect(provisionalPage.page()));
     updateRegistrationWithDataStore();
 }
@@ -1206,6 +1207,7 @@ void WebProcessProxy::addExistingWebPage(WebPageProxy& webPage, BeginsUsingDataS
     if (webPage.preferences().backgroundWebContentRunningBoardThrottlingEnabled())
         setRunningBoardThrottlingEnabled();
 #endif
+    recordPageWithoutSiteIsolationIfNeeded(webPage);
     m_pageMap.set(webPage.identifier(), webPage);
     globalPageMap().set(webPage.identifier(), webPage);
 
@@ -3081,9 +3083,9 @@ void WebProcessProxy::didCommitMainFrameLoad(const URL& url)
 {
     RELEASE_ASSERT(!isInProcessCache());
 
-    if (!m_sharedPreferencesForWebProcess.siteIsolationEnabled) {
+    if (!m_sharedPreferencesForWebProcess.siteIsolationEnabled || m_hasHostedPageWithoutSiteIsolation) {
         // We need to update site state both in didStartProvisionalLoad and didCommitMainFrameLoad when
-        // Site Isolation is disabled. For instance:
+        // Site Isolation is disabled, or when this process has hosted a page that has it disabled. For instance:
         //
         // - Process A starts a provisional load
         // - Response forces a BCG switch (e.g. due to COOP response header)
@@ -3137,7 +3139,7 @@ void WebProcessProxy::updateSiteForMainFrameNavigation(const URL& url)
         return;
     }
 
-    if (m_sharedPreferencesForWebProcess.siteIsolationEnabled)
+    if (m_sharedPreferencesForWebProcess.siteIsolationEnabled && !m_hasHostedPageWithoutSiteIsolation)
         ASSERT((m_site && *m_site == site) || m_site.error() == SiteState::SharedProcess);
     else {
         // Associate the process with this site.
@@ -3172,6 +3174,8 @@ unsigned WebProcessProxy::suspendedPageCount() const
 void WebProcessProxy::addSuspendedPageProxy(SuspendedPageProxy& suspendedPage)
 {
     m_suspendedPages.add(suspendedPage);
+    if (RefPtr page = suspendedPage.page())
+        recordPageWithoutSiteIsolationIfNeeded(*page);
     auto suspendedPageCount = this->suspendedPageCount();
     WEBPROCESSPROXY_RELEASE_LOG(Process, "addSuspendedPageProxy: suspendedPageCount=%u", suspendedPageCount);
     if (suspendedPageCount == 1)
@@ -3794,7 +3798,7 @@ void WebProcessProxy::unwrapCryptoKey(WrappedCryptoKey&& wrappedKey, CompletionH
 WebProcessProxy::FirstPartyAccessResult WebProcessProxy::allowsFirstPartyAccess(const WebCore::RegistrableDomain& domain) const
 {
     // A web archive's documents have whatever origins the archive claims, which the UI process cannot verify.
-    if (hasCommittedWebArchive())
+    if (mayHostWebArchive())
         return FirstPartyAccessResult::Pass;
 
     if (m_site)
@@ -3815,10 +3819,18 @@ WebProcessProxy::FirstPartyAccessResult WebProcessProxy::allowsFirstPartyAccess(
     RELEASE_ASSERT_NOT_REACHED();
 }
 
+// A process whose shared preferences have site isolation on can still host a page that has it off, and that
+// page's main frame commits cross-site loads in place.
+void WebProcessProxy::recordPageWithoutSiteIsolationIfNeeded(WebPageProxy& page)
+{
+    if (!m_hasHostedPageWithoutSiteIsolation && !protect(page.preferences())->siteIsolationEnabled())
+        m_hasHostedPageWithoutSiteIsolation = true;
+}
+
 void WebProcessProxy::setAppBadgeFromWorker(IPC::Untrusted<WebCore::SecurityOriginData>&& untrustedOrigin, std::optional<uint64_t> badge)
 {
     // A web archive can claim any origin, so it must not badge the app of one.
-    if (hasCommittedWebArchive())
+    if (mayHostWebArchive())
         return;
 
     EXTRACT_WITH_MESSAGE_CHECK(origin, untrustedOrigin, ProcessSpeaksForDomain { *this, ShouldCheckWithoutSiteIsolation::Yes });

@@ -1783,11 +1783,6 @@ void WebPage::setWritingToolsAvailable(bool isAvailable)
         cache->setWritingToolsAvailable(isAvailable);
 }
 
-void WebPage::createTextIndicatorForTextAnimationID(const WTF::UUID& uuid, CompletionHandler<void(RefPtr<WebCore::TextIndicator>&&)>&& completionHandler)
-{
-    m_textAnimationController->createTextIndicatorForTextAnimationID(uuid, WTF::move(completionHandler));
-}
-
 void WebPage::updateUnderlyingTextVisibilityForTextAnimationID(const WTF::UUID& uuid, bool visible, CompletionHandler<void()>&& completionHandler)
 {
     m_textAnimationController->updateUnderlyingTextVisibilityForTextAnimationID(uuid, visible, WTF::move(completionHandler));
@@ -1884,7 +1879,6 @@ void WebPage::createTextIndicatorForElementWithID(const String& elementID, Compl
 
     std::optional<WebCore::TextIndicatorData> textIndicatorData;
     constexpr OptionSet textIndicatorOptions {
-        WebCore::TextIndicatorOption::IncludeSnapshotOfAllVisibleContentWithoutSelection,
         WebCore::TextIndicatorOption::ExpandClipBeyondVisibleRect,
         WebCore::TextIndicatorOption::SkipReplacedContent,
         WebCore::TextIndicatorOption::RespectTextColor,

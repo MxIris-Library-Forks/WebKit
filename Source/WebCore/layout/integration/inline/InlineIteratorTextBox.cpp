@@ -61,18 +61,32 @@ TextRun TextBox::textRun(TextRunMode mode) const
         }();
         return positionRelativeToContentBox - line().contentLogicalLeft();
     };
-    auto textRun = TextRun { mode == TextRunMode::Editing ? originalText() : displayBox().text().renderedContent(), {
+    return TextRun { mode == TextRunMode::Editing ? originalText() : displayBox().text().renderedContent(), {
         .direction = direction(),
         .directionalOverride = style->rtlOrdering() == Order::Visual,
         .characterScanForCodePath = isText() && !renderer().canUseSimpleFontCodePath(),
         .spacing = {
             .xPos = logicalLeft(),
+            .tabSize = style->collapseWhiteSpace() ? std::nullopt : std::make_optional(Style::toPlatform(style->tabSize(), style->usedZoomForLength())),
             .expansion = expansion.horizontalExpansion,
             .expansionBehavior = expansion.behavior,
         },
     } };
-    textRun.setTabSize(!style->collapseWhiteSpace(), Style::toPlatform(style->tabSize(), style->usedZoomForLength()));
-    return textRun;
+}
+
+auto TextBox::visibleContent(TextRunMode mode) const -> VisibleContent
+{
+    auto& textContent = displayBox().text();
+    auto logicalRect = logicalRectIgnoringInlineDirection();
+    if (!textContent.isPartiallyVisible())
+        return { textRun(mode), selectableRange(), logicalRect };
+
+    // The visible part of truncated text, which has no hyphen, is at the line-start edge of the box (see InlineDisplayLineBuilder's truncateOverflowingDisplayBoxes()).
+    auto visibleWidth = textContent.visibleContentWidth();
+    if (!line().isLeftToRightInlineDirection())
+        logicalRect.shiftXEdgeTo(logicalRect.maxX() - visibleWidth);
+    logicalRect.setWidth(visibleWidth);
+    return { textRun(TextRunMode::Painting), selectableRange(), logicalRect };
 }
 
 TextBoxIterator TextBox::nextTextBox() const

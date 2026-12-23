@@ -941,7 +941,6 @@ http/tests/media/hls/hls-audio-description-track-kind.html [ Skip ]
 webkit.org/b/306384 fast/lists/overlapping-nested-list-markers.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-scroll-snap/input/keyboard-snap-interruption.html [ Failure ]
 
-imported/w3c/web-platform-tests/css/css-scroll-snap/scroll-target-snap-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-scroll-snap/snap-after-initial-layout/initial-snap-matches-scroll.html [ Failure ]
 
 # Crash due to unimplemented event type
@@ -991,6 +990,9 @@ webkit.org/b/309634 [ arm64 ] http/tests/xmlhttprequest/binary-x-user-defined.ht
 webkit.org/b/313803 webkit.org/b/309635 [ arm64 ] webgl/2.0.y/conformance2/textures/video/tex-2d-r8-red-unsigned_byte.html [ Pass Timeout ]
 
 webkit.org/b/309636 [ arm64 ] webgl/tex-2d-video-no-change-wrap.html [ Pass Failure ]
+
+webkit.org/b/337354 [ arm64 ] fast/events/drag-and-drop-link.html [ Failure ]
+webkit.org/b/337354 [ arm64 ] svg/custom/linking-uri-01-b.svg [ Timeout ]
 
 webkit.org/b/312150 [ arm64 ] imported/w3c/web-platform-tests/encoding/textdecoder-mistakes.any.html [ Failure ]
 webkit.org/b/312150 [ arm64 ] imported/w3c/web-platform-tests/encoding/textdecoder-mistakes.any.worker.html [ Failure ]
@@ -1236,3 +1238,4 @@ webkit.org/b/330502 [ Release ] media/video-source-error.html [ Failure Pass ]
 webkit.org/b/329969 [ Release x86_64 ] ipc/back-forward-list-item-for-id-cross-page.html [ Failure Pass ]
 
 webkit.org/b/337063 http/tests/security/offscreen-canvas-placeholder-reset-does-not-leak-tainted-buffer.html [ Failure Pass ]
+webkit.org/b/306384 imported/w3c/web-platform-tests/css/filter-effects/root-element-with-opacity-filter-001.html [ ImageOnlyFailure ]

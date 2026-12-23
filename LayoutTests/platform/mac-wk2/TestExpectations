@@ -446,8 +446,6 @@ webkit.org/b/151709 [ Release ] http/tests/xmlhttprequest/workers/methods.html [
 
 # webkit.org/b/263955 Twelve css WPTs are failing with async overflow scrolling enabled on macOS
 imported/w3c/web-platform-tests/css/compositing/mix-blend-mode/mix-blend-mode-parent-element-overflow-scroll.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-model/grid-container-scrollbar-vertical-lr-001.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-grid/grid-model/grid-container-scrollbar-vertical-rl-001.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-masking/clip/clip-rect-scroll.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-position/position-fixed-scroll-nested-fixed-z-order.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-ui/outline-negative-offset-composited-scroll.html [ ImageOnlyFailure ]
@@ -2552,9 +2550,6 @@ webkit.org/b/317173 [ arm64 ] fast/webgpu/nocrash/fuzz-298315.html [ Pass Crash 
 
 webkit.org/b/317857 [ Debug ] http/tests/site-isolation/frame-index.html [ Skip ]
 
-webkit.org/b/318150 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-area-border-shape-overflow.html [ ImageOnlyFailure ]
-webkit.org/b/318150 imported/w3c/web-platform-tests/css/css-backgrounds/background-clip/clip-border-area-border-shape.html [ ImageOnlyFailure ]
-
 # webkit.org/b/319018 2x media/media-source/* (layout-tests) are flaky timeouts.
 media/media-source/media-source-real-play-after-eos.html [ Pass ImageOnlyFailure Timeout ]
 media/media-source/media-managedmse-webvtt-track.html [ Pass Timeout ]
@@ -2731,9 +2726,6 @@ webkit.org/b/326899 [ Sequoia+ ] http/tests/cache/cancel-multiple-post-xhrs.html
 
 webkit.org/b/293973 [ Debug ] http/tests/ipc/cocoa/gpu-load-error-empty-user-info-crssh.html [ Skip ]
 
-# These IPC tests only send their messages in Debug builds, where the IPC testing API exists.
-webkit.org/b/332768 [ Debug ] ipc/back-forward-list-item-for-id-cross-page.html [ Failure Timeout ]
-
 webkit.org/b/327426 [ Debug arm64 ] http/wpt/webauthn/public-key-credential-get-success-hid.https.html [ Pass Failure ]
 webkit.org/b/327429 [ Debug arm64 ] imported/w3c/web-platform-tests/content-security-policy/frame-ancestors/frame-ancestors-nested-same-in-same-url-block.html [ Pass Failure ]
 webkit.org/b/327433 [ arm64 ] http/wpt/background-fetch/background-fetch-click.window.html [ Pass Failure ]
@@ -2818,8 +2810,6 @@ webkit.org/b/336282 [ Debug ] webaudio/audioparam-collected-while-rendering-cras
 webkit.org/b/336822 [ x86_64 ] fast/webgpu/regression/repro_176812014.html [ Pass Timeout ]
 webkit.org/b/336927 [ arm64 ] http/tests/site-isolation/scrolling/positioned-node-in-iframe-after-cancelled-main-frame-navigation.html [ Pass Failure ]
 webkit.org/b/336971 http/tests/site-isolation/inspector/debugger/pause-holds-documents-created-during-pause.html [ Pass Failure Timeout Crash ]
-webkit.org/b/336990 http/tests/inspector/network/fetch-response-body-304.html [ Pass Failure ]
-webkit.org/b/336995 [ Debug x86_64 ] http/tests/site-isolation/post-message-forged-provisional-url-change.html [ Timeout ]
 webkit.org/b/336997 [ Debug ] imported/w3c/web-platform-tests/webrtc-svc/RTCRtpParameters-scalability-av1.html [ Pass Failure ]
 webkit.org/b/337044 http/tests/site-isolation/fullscreen-exit-from-parent-exits-cross-site-iframe.html [ Pass Failure ]
 webkit.org/b/337070 [ GoldenGate Release ] editing/selection/click-in-margins-inside-editable-div.html [ Pass Failure ]
@@ -2833,3 +2823,9 @@ webkit.org/b/337136 http/tests/site-isolation/scrolling/wheel-scroll-listbox-in-
 webkit.org/b/337143 http/tests/site-isolation/move-cross-site-iframe-without-resizing.html [ Pass Failure ]
 webkit.org/b/337145 http/tests/site-isolation/edge-sampling-cross-site-iframe-top-locked.html [ Pass Failure ]
 webkit.org/b/337153 http/tests/site-isolation/inspector/dom/highlight-page-wide-parts-frame-target.html [ Pass Timeout ]
+webkit.org/b/337324 [ Debug ] http/tests/site-isolation/post-message-forged-frame-commit.html [ Pass Timeout ]
+webkit.org/b/337324 [ Debug ] http/tests/site-isolation/post-message-forged-provisional-url-change.html [ Pass Timeout ]
+webkit.org/b/337333 [ Debug ] imported/w3c/web-platform-tests/html/semantics/embedded-content/media-elements/track/track-element/track-cues-add-new-track.html [ Pass Failure ]
+webkit.org/b/337344 http/wpt/service-workers/cache-control-request.html [ Pass Failure ]
+webkit.org/b/337345 http/tests/site-isolation/inspector/debugger/pause-does-not-ask-targets-in-another-process-created-during-pause.html [ Pass Failure ]
+webkit.org/b/313075 fast/events/before-unload-navigate-different-window.html [ Pass Failure ]

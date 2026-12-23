@@ -125,6 +125,7 @@ private:
     void receiveDatagramLoop();
     void createStream(NetworkTransportStreamType, CompletionHandler<void(std::optional<WebCore::WebTransportStreamIdentifier>)>&&);
     void completeRequestsAfterInitialization(std::optional<Seconds>);
+    void cancelConnections();
 
     HashMap<WebCore::WebTransportStreamIdentifier, Ref<NetworkTransportStream>> m_streams;
     WeakPtr<NetworkConnectionToWebProcess> m_connectionToWebProcess;
@@ -139,6 +140,13 @@ private:
     };
     Vector<StreamRequestBeforeInitialization> m_streamRequestsBeforeInitialization;
     Vector<CompletionHandler<void(std::optional<WebCore::WebTransportConnectionStats>&&)>> m_statsRequestsBeforeInitialization;
+    struct ExportKeyingMaterialRequestBeforeInitialization {
+        Vector<uint8_t> label;
+        Vector<uint8_t> context;
+        uint32_t outputLength;
+        CompletionHandler<void(std::optional<Vector<uint8_t>>)> completionHandler;
+    };
+    Vector<ExportKeyingMaterialRequestBeforeInitialization> m_exportKeyingMaterialRequestsBeforeInitialization;
 
     uint64_t m_bytesSentOnClosedStreams { 0 };
     uint64_t m_bytesReceivedOnClosedStreams { 0 };

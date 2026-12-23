@@ -609,9 +609,10 @@ Inspector::CommandResult<void> FrameCSSAgent::forcePseudoState(Inspector::Protoc
         }
     }
 
+    Ref document = element->document();
     if (!forcedPseudoClassesToSet.isEmpty()) {
         m_nodeIdToForcedPseudoState.set(nodeId, WTF::move(forcedPseudoClassesToSet));
-        m_documentsWithForcedPseudoStates.add(&element->document());
+        m_documentsWithForcedPseudoStates.add(document.get());
     } else {
         if (!m_nodeIdToForcedPseudoState.remove(nodeId))
             return { };
@@ -619,7 +620,7 @@ Inspector::CommandResult<void> FrameCSSAgent::forcePseudoState(Inspector::Protoc
             m_documentsWithForcedPseudoStates.clear();
     }
 
-    protect(element->document().styleScope())->didChangeStyleSheetEnvironment();
+    protect(document->styleScope())->didChangeStyleSheetEnvironment();
 
     return { };
 }
@@ -817,7 +818,7 @@ void FrameCSSAgent::documentDetached(Document& document)
 {
     Vector<CSSStyleSheet*> emptyList;
     setActiveStyleSheetsForDocument(document, emptyList);
-    m_documentToKnownCSSStyleSheets.remove(&document);
+    m_documentToKnownCSSStyleSheets.remove(document);
 }
 
 void FrameCSSAgent::fontDataChanged()
@@ -860,8 +861,8 @@ void FrameCSSAgent::reset()
     m_documentToKnownCSSStyleSheets.clear();
     m_nodeToInspectorStyleSheet.clear();
 
-    for (auto& document : m_documentsWithForcedPseudoStates)
-        document->styleScope().didChangeStyleSheetEnvironment();
+    for (Ref document : m_documentsWithForcedPseudoStates)
+        protect(document->styleScope())->didChangeStyleSheetEnvironment();
     m_nodeIdToForcedPseudoState.clear();
     m_documentsWithForcedPseudoStates.clear();
 
@@ -987,7 +988,7 @@ Ref<JSON::ArrayOf<Inspector::Protocol::CSS::CSSRule>> FrameCSSAgent::buildArrayF
     if (computedStyle.animations().isInitial())
         return result;
 
-    HashSet<CSSKeyframesRule*> seenKeyframesRules;
+    HashSet<Ref<CSSKeyframesRule>> seenKeyframesRules;
     for (auto& animation : computedStyle.animations().usedValues()) {
         auto keyframesName = animation.name().tryKeyframesName();
         if (!keyframesName || keyframesName->name.isEmpty())
@@ -1008,7 +1009,7 @@ Ref<JSON::ArrayOf<Inspector::Protocol::CSS::CSSRule>> FrameCSSAgent::buildArrayF
         wrappers.collectScopeWrappers(*styleScope);
 
         RefPtr keyframesRule = wrappers.getWrapperForKeyframesRuleInSheets(styleRule.get());
-        if (!keyframesRule || !seenKeyframesRules.add(keyframesRule.get()).isNewEntry)
+        if (!keyframesRule || !seenKeyframesRules.add(*keyframesRule).isNewEntry)
             continue;
 
         for (unsigned i = 0; i < keyframesRule->length(); ++i) {
@@ -1058,7 +1059,7 @@ void FrameCSSAgent::collectAllStyleSheets(Vector<InspectorStyleSheet*>& result)
 void FrameCSSAgent::collectAllDocumentStyleSheets(Document& document, Vector<CSSStyleSheet*>& result)
 {
     auto cssStyleSheets = document.styleScope().activeStyleSheetsForInspector();
-    for (auto& cssStyleSheet : cssStyleSheets)
+    for (auto& cssStyleSheet : borrow(cssStyleSheets))
         collectStyleSheets(cssStyleSheet.ptr(), result);
 }
 
@@ -1078,11 +1079,11 @@ void FrameCSSAgent::setActiveStyleSheetsForDocument(Document& document, Vector<C
 {
     bool shouldReport = !documentIsReportedByPageCSSAgent();
 
-    HashSet<CSSStyleSheet*>& previouslyKnownActiveStyleSheets = m_documentToKnownCSSStyleSheets.add(&document, HashSet<CSSStyleSheet*>()).iterator->value;
+    HashSet<CSSStyleSheet*>& previouslyKnownActiveStyleSheets = m_documentToKnownCSSStyleSheets.add(document, HashSet<CSSStyleSheet*>()).iterator->value;
 
     HashSet<CSSStyleSheet*> removedStyleSheets(previouslyKnownActiveStyleSheets);
     Vector<CSSStyleSheet*> addedStyleSheets;
-    for (auto& activeStyleSheet : activeStyleSheets) {
+    for (auto& activeStyleSheet : borrow(activeStyleSheets)) {
         if (removedStyleSheets.contains(activeStyleSheet))
             removedStyleSheets.remove(activeStyleSheet);
         else

@@ -30,8 +30,8 @@
 #include <WebCore/FontCascade.h>
 #include <WebCore/FontCascadeFonts.h>
 #include <WebCore/FontCascadeInlines.h>
+#include <WebCore/ShapedTextAndDisplayList.h>
 #include <WebCore/TextRun.h>
-#include <WebCore/TextShapingResultAndDisplayList.h>
 
 namespace TestWebKitAPI {
 
@@ -175,7 +175,7 @@ TEST(FontCascadeTest, PurgeInactiveFontDataClearsShapedTextCache)
     RefPtr fonts = font.fonts();
     ASSERT_TRUE(fonts);
 
-    fonts->shapedTextCache().add("hello world"_str, makeUnique<TextShapingResultAndDisplayList>());
+    fonts->shapedTextCache().add("hello world"_str, makeUnique<ShapedTextAndDisplayList>());
     EXPECT_FALSE(fonts->shapedTextCache().isEmpty());
 
     FontCache::forCurrentThread().purgeInactiveFontData();
@@ -198,7 +198,8 @@ TEST(FontCascadeTest, ComplexTextRetainsSystemFallbackFonts)
     String text { std::span<const char16_t> { characters } };
     TextRun run { text };
 
-    auto result = fontCascade.layoutText(CodePath::Complex, run, 0, run.length());
+    ASSERT_EQ(fontCascade.codePathForShaping(run), CodePath::Complex);
+    auto result = fontCascade.layoutText(run, 0, run.length());
 
     // Each fallback font must be retained beyond FontCache's own reference, so a purge cannot reclaim it.
     // The glyph buffer's references are weak, so they won't affect the test.
@@ -211,6 +212,27 @@ TEST(FontCascadeTest, ComplexTextRetainsSystemFallbackFonts)
         EXPECT_FALSE(font.hasOneRef());
     }
     ASSERT_TRUE(hasUsedFallbackFont);
+}
+
+TEST(FontCascadeTest, CachedWidthsDependOnRunSpacing)
+{
+    FontCascadeDescription description;
+    description.setOneFamily("Times"_s);
+    description.setUsedSize(20);
+    description.setTextAutospace(TextAutospace { TextAutospace::Type::Normal });
+    FontCascade fontCascade(WTF::move(description));
+    fontCascade.update();
+
+    String text = "a b"_s;
+    auto plainWidth = fontCascade.width(TextRun { text });
+    TextRun::Spacing afterIdeograph { .textSpacingState = { TextSpacing::CharacterClass::Ideograph } };
+    TextRun::Spacing expanded { .expansion = 10 };
+    // The cache only samples some of the widths.
+    for (unsigned i = 0; i < 100; ++i) {
+        EXPECT_GT(fontCascade.width(TextRun { text, { .spacing = afterIdeograph } }), plainWidth + 1);
+        EXPECT_NEAR(fontCascade.width(TextRun { text, { .spacing = expanded } }), plainWidth + 10, 0.001);
+        EXPECT_NEAR(fontCascade.width(TextRun { text }), plainWidth, 0.001);
+    }
 }
 
 #if PLATFORM(COCOA)
@@ -239,7 +261,7 @@ TEST(FontCascadeTest, SyntheticBoldMeasuresTheSameOnBothSimpleTextPaths)
 
     String text = "the quick brown fox"_str;
     TextRun run { text };
-    ASSERT_NE(fontCascade.codePath(run), CodePath::Complex);
+    ASSERT_NE(fontCascade.codePathForShaping(run), CodePath::Complex);
 
     // Both measuring functions memoize into the same cache, so it has to be cleared between them.
     fontCascade.fonts()->glyphGeometryCache().clear();

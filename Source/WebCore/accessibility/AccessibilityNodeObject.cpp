@@ -731,8 +731,12 @@ AccessibilityRole AccessibilityNodeObject::determineAccessibilityRoleFromNode(Tr
         return AccessibilityRole::Group;
 
     // If the element does not have role, but it has ARIA attributes, or accepts tab focus, accessibility should fallback to exposing it as a group.
-    if (supportsARIAAttributes() || canSetFocusAttribute() || element->isFocusable())
+    if (supportsARIAAttributes() || canSetFocusAttribute() || element->isFocusable()) {
+        // A row that isn't part of an exposed table, e.g. one in a table with role="none", has no row context, so it's generic.
+        if (elementName == ElementName::HTML_tr)
+            return AccessibilityRole::Generic;
         return AccessibilityRole::Group;
+    }
 
     return AccessibilityRole::Unknown;
 }
@@ -824,8 +828,8 @@ void AccessibilityNodeObject::updateOwnedChildrenIfNecessary()
 
     // Tracks the objects whose owned children are currently being resolved, so a re-entrant
     // call for an object already on the stack can bail instead of recursing forever.
-    static NeverDestroyed<HashSet<const AccessibilityNodeObject*>> objectsCurrentlyResolvingOwnedChildren;
-    if (!objectsCurrentlyResolvingOwnedChildren->add(this).isNewEntry)
+    static NeverDestroyed<HashSet<Ref<const AccessibilityNodeObject>>> objectsCurrentlyResolvingOwnedChildren;
+    if (!objectsCurrentlyResolvingOwnedChildren->add(*this).isNewEntry)
         return;
     auto removeOnExit = makeScopeExit([&] {
         objectsCurrentlyResolvingOwnedChildren->remove(this);
@@ -2505,12 +2509,12 @@ unsigned AccessibilityNodeObject::computeCellSlots()
         }
     };
 
-    HashSet<AccessibilityObject*> processedRows;
+    HashSet<Ref<AccessibilityObject>> processedRows;
     // https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
     auto processRow = [&] (AccessibilityRenderObject* row) {
         if (!row || processedRows.contains(row))
             return;
-        processedRows.add(row);
+        processedRows.add(*row);
 
         if (row->role() != AccessibilityRole::Unknown && row->isIgnored()) {
             // Skip ignored rows (except for those ignored because they have an unknown role, which will happen after a table has become un-exposed but is potentially becoming re-exposed).

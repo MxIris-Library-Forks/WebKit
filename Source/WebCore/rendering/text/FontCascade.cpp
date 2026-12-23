@@ -56,7 +56,7 @@ using namespace WTF::Unicode;
 TextShapingContext::TextShapingContext(const FontCascade& fontCascade)
     : hasKerningOrLigatures(fontCascade.enableKerning() || fontCascade.requiresShaping())
     , hasWordSpacingOrLetterSpacing(fontCascade.wordSpacing() || fontCascade.letterSpacing())
-    , hasTextSpacing(!fontCascade.textAutospace().isNoAutospace())
+    , hasTextSpacing(!fontCascade.fontDescription().textAutospace().isNoAutospace())
 {
 }
 
@@ -189,14 +189,14 @@ void FontCascade::update(RefPtr<FontSelector>&& fontSelector) const
     updateFonts(protect(FontCascadeCache::forCurrentThread())->retrieveOrAddCachedFonts(m_fontDescription, protect(this->fontSelector())));
 }
 
-TextShapingResult FontCascade::layoutText(CodePath codePathToUse, const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
+ShapedText FontCascade::layoutText(const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
 {
     if (RefPtr fonts = this->fonts()) {
         if (auto* cached = fonts->getOrCreateCachedShapedText(run, *this, from, to, forTextEmphasis))
             return *cached;
     }
 
-    if (shouldUseComplexTextController(codePathToUse))
+    if (codePathForShaping(run, from, to) == CodePath::Complex)
         return layoutComplexText(run, from, to, forTextEmphasis);
 
     return layoutSimpleText(run, from, to, forTextEmphasis);
@@ -214,7 +214,7 @@ float FontCascade::widthOfTextRange(const TextRun& run, unsigned from, unsigned 
     float offsetAfterRange = 0;
     float totalWidth = 0;
 
-    if (shouldUseComplexTextController(codePath(run))) {
+    if (codePathForShaping(run) == CodePath::Complex) {
         ComplexTextController complexIterator(*this, run);
         complexIterator.advance(from, nullptr, GlyphIterationStyle::IncludePartialGlyphs);
         offsetBeforeRange = complexIterator.runWidthSoFar();
@@ -252,10 +252,10 @@ float FontCascade::width(const TextRun& run, GlyphOverflow* glyphOverflow) const
     if (!run.length())
         return 0;
 
-    CodePath codePathToUse = codePath(run);
-    if (codePathToUse != CodePath::Complex) {
+    auto minimumCodePath = minimumCodePathForCharacters(run);
+    if (minimumCodePath != CodePath::Complex) {
         // The simple path can optimize the case where glyph overflow is not observable.
-        if (codePathToUse != CodePath::SimpleWithGlyphOverflow && (glyphOverflow && !glyphOverflow->computeBounds))
+        if (minimumCodePath != CodePath::SimpleWithGlyphOverflow && (glyphOverflow && !glyphOverflow->computeBounds))
             glyphOverflow = nullptr;
     }
 
@@ -271,7 +271,7 @@ float FontCascade::width(const TextRun& run, GlyphOverflow* glyphOverflow) const
         }
     }
 
-    float result = width(codePathToUse, run, glyphOverflow);
+    float result = width(codePathForPrimaryFont(minimumCodePath), run, glyphOverflow);
 
     if (cacheEntry) {
         cacheEntry->width = result;
@@ -283,14 +283,10 @@ float FontCascade::width(const TextRun& run, GlyphOverflow* glyphOverflow) const
 
 float FontCascade::width(CodePath codePathToUse, const TextRun& run, GlyphOverflow* glyphOverflow) const
 {
-    if (shouldUseComplexTextController(codePathToUse)) {
+    if (codePathToUse == CodePath::Complex) {
         ComplexTextController controller(*this, run, true);
-        if (glyphOverflow) {
-            glyphOverflow->top = std::max<double>(glyphOverflow->top, -controller.minGlyphBoundingBoxY() - (glyphOverflow->computeBounds ? 0 : metricsOfPrimaryFont().ascent()));
-            glyphOverflow->bottom = std::max<double>(glyphOverflow->bottom, controller.maxGlyphBoundingBoxY() - (glyphOverflow->computeBounds ? 0 : metricsOfPrimaryFont().descent()));
-            glyphOverflow->left = std::max<double>(0, -controller.minGlyphBoundingBoxX());
-            glyphOverflow->right = std::max<double>(0, controller.maxGlyphBoundingBoxX() - controller.totalAdvance().width());
-        }
+        if (glyphOverflow)
+            controller.expandGlyphOverflow(*glyphOverflow);
         return controller.totalAdvance().width();
     }
 
@@ -298,12 +294,8 @@ float FontCascade::width(CodePath codePathToUse, const TextRun& run, GlyphOverfl
     GlyphBuffer glyphBuffer;
     it.advance(run.length(), glyphBuffer);
     it.finalize(glyphBuffer);
-    if (glyphOverflow) {
-        glyphOverflow->top = std::max<double>(glyphOverflow->top, -it.minGlyphBoundingBoxY() - (glyphOverflow->computeBounds ? 0 : metricsOfPrimaryFont().ascent()));
-        glyphOverflow->bottom = std::max<double>(glyphOverflow->bottom, it.maxGlyphBoundingBoxY() - (glyphOverflow->computeBounds ? 0 : metricsOfPrimaryFont().descent()));
-        glyphOverflow->left = it.firstGlyphOverflowX();
-        glyphOverflow->right = it.lastGlyphOverflowX();
-    }
+    if (glyphOverflow)
+        it.expandGlyphOverflow(*glyphOverflow);
     return it.runWidthSoFar();
 }
 
@@ -316,7 +308,7 @@ NEVER_INLINE float FontCascade::widthForSimpleTextSlow(StringView text, TextDire
             .directionalOverride = directionalOverride == DirectionalOverride::Yes,
             .characterScanForCodePath = false,
         } };
-        result = width(CodePath::Simple, run);
+        result = width(CodePath::Complex, run);
     } else {
         // Like WidthIterator, the simple path shapes by direction alone.
         GlyphBuffer glyphBuffer;
@@ -361,7 +353,7 @@ float FontCascade::widthForSimpleTextWithFixedPitch(StringView text, bool whites
     auto width = 0.f;
     for (unsigned index = 0; index < text.length(); ++index) {
         auto character = text[index];
-        ASSERT(character != tabCharacter); // canUseSimplifiedTextMeasuring will return false for tab character with !whitespaceIsCollapsed.
+        ASSERT(character != tabCharacter); // canUseSimplifiedTextMeasuring will return false for tab character.
         if (character == newlineCharacter || character == lineSeparator || character == paragraphSeparator) {
             // Zero width.
         } else if (character >= space)
@@ -406,13 +398,8 @@ std::optional<char32_t> FontCascade::capitalForSynthesizedSmallCaps(char32_t cha
     return protect(m_fonts)->capitalForSynthesizedSmallCaps(character, m_fontDescription, protect(fontSelector()));
 }
 
-bool FontCascade::canUseSimplifiedTextMeasuring(char32_t character, FontVariant fontVariant, bool whitespaceIsCollapsed, const Font& primaryFont) const
+bool FontCascade::canUseSimplifiedTextMeasuring(char32_t character, FontVariant fontVariant, const Font& primaryFont) const
 {
-    if (character == tabCharacter && !whitespaceIsCollapsed)
-        return false;
-
-    // We cache whitespaceIsCollapsed = true result. false case is handled above.
-    whitespaceIsCollapsed = true;
     bool isCacheable = fontVariant == FontVariant::Auto && isLatin1(character);
     size_t baseIndex = static_cast<size_t>(character) * bitsPerCharacterInCanUseSimplifiedTextMeasuringForAutoVariantCache;
     if (isCacheable) {
@@ -422,7 +409,7 @@ bool FontCascade::canUseSimplifiedTextMeasuring(char32_t character, FontVariant 
             return m_canUseSimplifiedTextMeasuringForAutoVariantCache.get(baseIndex + 1);
     }
 
-    bool result = WidthIterator::characterCanUseSimplifiedTextMeasuring(character, whitespaceIsCollapsed);
+    bool result = WidthIterator::characterCanUseSimplifiedTextMeasuring(character);
     if (result) {
         constexpr bool mirror = false;
         auto glyphData = glyphDataForCharacter(character, mirror, fontVariant);
@@ -445,7 +432,7 @@ bool FontCascade::hasValidAverageCharWidth() const
 {
     ASSERT(isMainThread());
 
-    const auto& family = firstFamily().name;
+    const auto& family = fontDescription().firstFamily().name;
     if (family.isEmpty())
         return false;
 
@@ -528,17 +515,10 @@ void FontCascade::adjustSelectionRectForText(bool canUseSimplifiedTextMeasuring,
 {
     unsigned destination = to.value_or(run.length());
 
-    // FIXME: Use the fast code path once it handles partial runs with kerning and ligatures. See http://webkit.org/b/100050
-    CodePath codePathToUse = codePath(run);
-    if (codePathToUse != CodePath::Complex) {
-        if (canUseSimplifiedTextMeasuring && canTakeFixedPitchFastContentMeasuring())
-            return adjustSelectionRectForSimpleTextWithFixedPitch(run, selectionRect, from, destination);
+    if (canUseSimplifiedTextMeasuring && canTakeFixedPitchFastContentMeasuring() && minimumCodePathForCharacters(run) != CodePath::Complex)
+        return adjustSelectionRectForSimpleTextWithFixedPitch(run, selectionRect, from, destination);
 
-        if (!canHandleRunAsSimpleText(run, from, destination))
-            codePathToUse = CodePath::Complex;
-    }
-
-    if (shouldUseComplexTextController(codePathToUse))
+    if (codePathForShaping(run, from, destination) == CodePath::Complex)
         return adjustSelectionRectForComplexText(run, selectionRect, from, destination);
 
     return adjustSelectionRectForSimpleText(run, selectionRect, from, destination);
@@ -546,19 +526,10 @@ void FontCascade::adjustSelectionRectForText(bool canUseSimplifiedTextMeasuring,
 
 int FontCascade::offsetForPosition(const TextRun& run, float x, bool includePartialGlyphs) const
 {
-    if (shouldUseComplexTextController(codePath(run, x)))
+    if (codePathForShaping(run, x) == CodePath::Complex)
         return offsetForPositionForComplexText(run, x, includePartialGlyphs);
 
     return offsetForPositionForSimpleText(run, x, includePartialGlyphs);
-}
-
-bool FontCascade::canHandleRunAsSimpleText(const TextRun& run, unsigned from, unsigned to) const
-{
-    if (!(enableKerning() || requiresShaping()) || (!from && to == run.length()))
-        return true;
-
-    // FIXME: Use the fast code path once it handles partial runs with kerning and ligatures. See http://webkit.org/b/100050
-    return !primaryFontCanApplyTransforms();
 }
 
 bool FontCascade::primaryFontCanApplyTransforms() const
@@ -581,13 +552,30 @@ Markable<FontCascade::CodePath> FontCascade::forcedCodePath()
     return s_forcedCodePath;
 }
 
-FontCascade::CodePath FontCascade::codePath(const TextRun& run, std::optional<unsigned> from, std::optional<unsigned> to) const
+FontCascade::CodePath FontCascade::codePathForShaping(const TextRun& run, std::optional<unsigned> from, std::optional<unsigned> to) const
 {
     if (s_forcedCodePath)
         return *s_forcedCodePath;
 
-    if (!canHandleRunAsSimpleText(run, from.value_or(0), to.value_or(run.length())))
+    // FIXME: Use the fast code path once it handles partial runs with kerning and ligatures. See http://webkit.org/b/100050
+    bool isPartialRun = from.value_or(0) || to.value_or(run.length()) != run.length();
+    if (isPartialRun && (enableKerning() || requiresShaping()))
         return CodePath::Complex;
+
+    return codePathForPrimaryFont(minimumCodePathForCharacters(run));
+}
+
+FontCascade::CodePath FontCascade::codePathForPrimaryFont(CodePath minimumCodePath) const
+{
+    if (s_forcedCodePath || minimumCodePath == CodePath::Complex || primaryFontCanApplyTransforms())
+        return minimumCodePath;
+    return CodePath::Complex;
+}
+
+FontCascade::CodePath FontCascade::minimumCodePathForCharacters(const TextRun& run) const
+{
+    if (s_forcedCodePath)
+        return *s_forcedCodePath;
 
     // FIXME: https://bugs.webkit.org/show_bug.cgi?id=150791: @font-face features should also cause this to be complex.
 
@@ -937,9 +925,9 @@ float FontCascade::floatEmphasisMarkHeight(const AtomString& mark) const
     return { };
 }
 
-TextShapingResult FontCascade::layoutSimpleText(const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
+ShapedText FontCascade::layoutSimpleText(const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
 {
-    TextShapingResult result;
+    ShapedText result;
 
     WidthIterator it(*this, run, false, forTextEmphasis == ForTextEmphasis::Yes);
     // FIXME: Using separate glyph buffers for the prefix and the suffix is incorrect when kerning or
@@ -974,9 +962,9 @@ TextShapingResult FontCascade::layoutSimpleText(const TextRun& run, unsigned fro
     return result;
 }
 
-TextShapingResult FontCascade::layoutComplexText(const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
+ShapedText FontCascade::layoutComplexText(const TextRun& run, unsigned from, unsigned to, ForTextEmphasis forTextEmphasis) const
 {
-    TextShapingResult result;
+    ShapedText result;
 
     ComplexTextController controller(*this, run, false, forTextEmphasis == ForTextEmphasis::Yes);
     GlyphBuffer glyphBufferForStartingIndex;
@@ -1049,7 +1037,7 @@ void FontCascade::adjustSelectionRectForComplexText(const TextRun& run, LayoutRe
 
 void FontCascade::adjustSelectionRectForSimpleTextWithFixedPitch(const TextRun& run, LayoutRect& selectionRect, unsigned from, unsigned to) const
 {
-    bool whitespaceIsCollapsed = !run.allowTabs();
+    bool whitespaceIsCollapsed = !run.spacing().tabSize;
     float beforeWidth = widthForSimpleTextWithFixedPitch(run.text().left(from), whitespaceIsCollapsed);
     float afterWidth = widthForSimpleTextWithFixedPitch(run.text().left(to), whitespaceIsCollapsed);
     if (run.rtl()) {
@@ -1108,37 +1096,6 @@ int FontCascade::offsetForPositionForComplexText(const TextRun& run, float x, bo
 {
     ComplexTextController controller(*this, run);
     return controller.offsetForPosition(x, includePartialGlyphs);
-}
-
-bool shouldSynthesizeSmallCaps(bool dontSynthesizeSmallCaps, const Font* nextFont, char32_t baseCharacter, std::optional<char32_t> capitalizedBase, FontVariantCaps fontVariantCaps, bool engageAllSmallCapsProcessing)
-{
-    if (fontVariantCaps == FontVariantCaps::Normal)
-        return false;
-
-    if (dontSynthesizeSmallCaps)
-        return false;
-    if (!nextFont || nextFont->isSystemFontFallbackPlaceholder())
-        return false;
-    if (fontVariantCaps == FontVariantCaps::Small && nextFont->isSmallCapsFace())
-        return false;
-    if (engageAllSmallCapsProcessing && isUnicodeCompatibleASCIIWhitespace(baseCharacter))
-        return false;
-    if (!engageAllSmallCapsProcessing && !capitalizedBase)
-        return false;
-    return !nextFont->variantCapsSupportedForSynthesis(fontVariantCaps);
-}
-
-// FIXME: Capitalization is language-dependent and context-dependent and should operate on grapheme clusters instead of codepoints.
-std::optional<char32_t> capitalized(char32_t baseCharacter)
-{
-    if (U_GET_GC_MASK(baseCharacter) & U_GC_M_MASK)
-        return std::nullopt;
-
-    char32_t uppercaseCharacter = u_toupper(baseCharacter);
-    ASSERT(uppercaseCharacter == baseCharacter || (U_IS_BMP(baseCharacter) == U_IS_BMP(uppercaseCharacter)));
-    if (uppercaseCharacter != baseCharacter)
-        return uppercaseCharacter;
-    return std::nullopt;
 }
 
 TextStream& operator<<(TextStream& ts, const FontCascade& fontCascade)

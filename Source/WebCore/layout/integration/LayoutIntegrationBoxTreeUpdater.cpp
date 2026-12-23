@@ -94,7 +94,7 @@ void tearDown(RenderBlock& rootRenderer)
 static bool canUseSimplifiedMeasuring(const RenderText& renderer, StringView content)
 {
     CheckedRef style = renderer.style();
-    return Layout::TextUtil::canUseSimplifiedTextMeasuring(content, style->fontCascade(), style->collapseWhiteSpace(), protect(&renderer.firstLineStyle()));
+    return Layout::TextUtil::canUseSimplifiedTextMeasuring(content, style->fontCascade(), protect(&renderer.firstLineStyle()));
 }
 
 static bool synthesizesGlyph(const RenderText& textRenderer)
@@ -137,7 +137,6 @@ static std::unique_ptr<Layout::InlineTextBox::CombinedText> computeCombinedText(
             return font.widthOfSpaceString();
         auto run = RenderBlock::constructTextRun(content, style);
         run.setCharacterScanForCodePath(!textRenderer.canUseSimpleFontCodePath());
-        run.setTabSize(!style->collapseWhiteSpace(), Style::toPlatform(style->tabSize(), style->usedZoomForLength()));
         return font.width(run, &glyphOverflow);
     };
     auto combinedText = [&](FontCascade&& font, float width) {

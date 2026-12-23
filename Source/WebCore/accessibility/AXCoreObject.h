@@ -339,6 +339,7 @@ enum class DescendIntoContainers : bool { No, Yes };
 enum class DidTimeout : bool { No, Yes };
 enum class IncludeListMarkerText : bool { No, Yes };
 enum class IncludeImageAltText : bool { No, Yes };
+enum class IncludeARIAHiddenText : bool { No, Yes };
 enum class TrimWhitespace : bool { No, Yes };
 
 struct TextUnderElementMode {
@@ -861,6 +862,12 @@ public:
     virtual bool supportsPosInSet() const = 0;
     virtual int setSize() const = 0;
     virtual int posInSet() const = 0;
+    struct SetPosition {
+        int position { 0 };
+        int size { 0 };
+    };
+    // The position used when the author doesn't specify aria-posinset and aria-setsize.
+    std::optional<SetPosition> implicitSetPosition() const;
 
     // ARIA drag and drop
     virtual bool supportsDropping() const = 0;

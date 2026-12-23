@@ -102,6 +102,7 @@
 #include "ScriptTrackingPrivacyCategory.h"
 #include "SecurityOrigin.h"
 #include "Settings.h"
+#include "ShapedTextAndDisplayList.h"
 #include "StyleComputedStyle+GettersInlines.h"
 #include "StyleLengthResolution.h"
 #include "StyleProperties.h"
@@ -109,7 +110,6 @@
 #include "StyleShadow.h"
 #include "TextMetrics.h"
 #include "TextRun.h"
-#include "TextShapingResultAndDisplayList.h"
 #include "TextUtil.h"
 #include "WebCodecsVideoFrame.h"
 #include <JavaScriptCore/ConsoleTypes.h>
@@ -1178,9 +1178,9 @@ GraphicsContext* CanvasRenderingContext2DBase::effectiveDrawingContextSync()
     return context;
 }
 
-void CanvasRenderingContext2DBase::setTargetSwitcherForDraw(RefPtr<CanvasLayerContextSwitcher>&& targetSwitcher)
+RefPtr<CanvasLayerContextSwitcher> CanvasRenderingContext2DBase::setTargetSwitcherForDraw(RefPtr<CanvasLayerContextSwitcher>&& targetSwitcher)
 {
-    m_stateStack.last().targetSwitcher = WTF::move(targetSwitcher);
+    return std::exchange(m_stateStack.last().targetSwitcher, WTF::move(targetSwitcher));
 }
 
 void CanvasRenderingContext2DBase::setGlobalAlpha(double alpha)
@@ -1915,7 +1915,7 @@ static ConcreteObjectSize imageElementSize(auto& element, FloatSize outputBitmap
 
     // Source rectangles are in image pixels, destination rectangles in CSS pixels.
     auto density = applyImageDevicePixelRatio == ApplyImageDevicePixelRatio::Yes ? element.currentPixelDensity() : 1;
-    return CanvasDrawImageSizing { outputBitmapSize, density }.resolve(image->naturalDimensions(element.orientationForSourceImage()));
+    return CanvasDrawImageSizing { outputBitmapSize, density }.resolve(image->naturalDimensions(element.renditionOptionsForSourceImage(), element.orientationForSourceImage()));
 }
 
 static ConcreteObjectSize size(HTMLImageElement& element, FloatSize outputBitmapSize, ApplyImageDevicePixelRatio applyImageDevicePixelRatio = ApplyImageDevicePixelRatio::No)
@@ -1981,7 +1981,7 @@ static inline ConcreteObjectSize size(CSSStyleImageValue& image, FloatSize outpu
     RefPtr sourceImage = cachedImage->hasImage() ? cachedImage->image() : nullptr;
     if (!sourceImage)
         return ConcreteObjectSize::zero();
-    return CanvasDrawImageSizing { outputBitmapSize }.resolve(sourceImage->naturalDimensions());
+    return CanvasDrawImageSizing { outputBitmapSize }.resolve(sourceImage->naturalDimensions(image.renditionOptionsForSourceImage()));
 }
 
 #if ENABLE(WEB_CODECS)
@@ -2633,18 +2633,21 @@ ExceptionOr<void> CanvasRenderingContext2DBase::drawElementSnapshot(Ref<HTMLCanv
     if (options && options->preserveElementGeometry)
         return { };
 
+    bool preserveHitTestOrder = false;
     auto paintScaleFactor = canvasElement->paintScaleFactor();
 
     // FIXME: Handle the CSS used zoom in the effective canvasTransform.
     auto canvasTransform = [&] {
-        auto canvasTransform = AffineTransform::makeScale(1 / paintScaleFactor);
+        // Map the bitmap pixels of the drawable element to CSS pixels.
+        auto canvasTransform = AffineTransform::makeTranslation(canvasElement->paintOffset());
+        canvasTransform.scale(1 / paintScaleFactor);
         canvasTransform.multiply(state().transform);
         canvasTransform.multiply(localCanvasTransform.releaseReturnValue());
         return canvasTransform;
     }();
 
     // FIXME: Pass the canvasClip also to updateElementGeometry().
-    return canvasElement->updateElementGeometry(element, canvasTransform);
+    return canvasElement->updateElementGeometry(WTF::move(element), canvasTransform, preserveHitTestOrder);
 }
 
 ExceptionOr<AffineTransform> CanvasRenderingContext2DBase::drawElementSnapshot(const CanvasElementSnapshot& snapshot, const FloatRect& srcRect, const FloatRect& dstRect)
@@ -2937,7 +2940,7 @@ ExceptionOr<RefPtr<CanvasPattern>> CanvasRenderingContext2DBase::createPattern(H
     if (!drawableImage)
         return nullptr;
 
-    auto naturalDimensions = protect(drawableImage->image)->naturalDimensions();
+    auto naturalDimensions = protect(drawableImage->image)->naturalDimensions(drawableImage->descriptor.rendition);
     if (!naturalDimensions.width.value_or(0) || !naturalDimensions.height.value_or(0))
         return nullptr;
 
@@ -2960,7 +2963,7 @@ ExceptionOr<RefPtr<CanvasPattern>> CanvasRenderingContext2DBase::createPattern(S
     if (!drawableImage)
         return nullptr;
 
-    auto naturalDimensions = protect(drawableImage->image)->naturalDimensions();
+    auto naturalDimensions = protect(drawableImage->image)->naturalDimensions(drawableImage->descriptor.rendition);
     if (!naturalDimensions.width.value_or(0) || !naturalDimensions.height.value_or(0))
         return nullptr;
 
@@ -3621,7 +3624,7 @@ void CanvasRenderingContext2DBase::drawTextUnchecked(const TextRun& textRun, dou
     RefPtr fontProxy = this->fontProxy();
     auto& fontCascade = fontProxy->fontCascade();
 
-    auto* cachedShapedText = [&]() -> TextShapingResultAndDisplayList* {
+    auto* cachedShapedText = [&] -> ShapedTextAndDisplayList* {
         if (!canUseCachedShapedText(textRun))
             return nullptr;
 
@@ -3630,7 +3633,7 @@ void CanvasRenderingContext2DBase::drawTextUnchecked(const TextRun& textRun, dou
         return fonts->getOrCreateCachedShapedTextAndDisplayList(textRun, fontCascade);
     }();
 
-    float fontWidth = cachedShapedText ? cachedShapedText->textShapingResult.width : fontCascade.width(textRun);
+    float fontWidth = cachedShapedText ? cachedShapedText->shapedText.width : fontCascade.width(textRun);
 
     bool useMaxWidth = maxWidth && maxWidth.value() < fontWidth;
     float width = useMaxWidth ? maxWidth.value() : fontWidth;
@@ -3656,8 +3659,8 @@ void CanvasRenderingContext2DBase::drawTextUnchecked(const TextRun& textRun, dou
 
     bool cachedDisplayListNeedsStateSave = false;
     // Any shadow could add display list items to draw glyphs a 2nd time with different context attributes.
-    if (cachedShapedText && !cachedShapedText->displayList && !cachedShapedText->textShapingResult.glyphBuffer.isEmpty() && !c->dropShadow()) {
-        cachedShapedText->displayList = GlyphPainter::displayListForGlyphBuffer(*c, fontCascade, cachedShapedText->textShapingResult.glyphBuffer, FontCascadeCustomFontNotReadyAction::UseFallbackIfFontNotReady);
+    if (cachedShapedText && !cachedShapedText->displayList && !cachedShapedText->shapedText.glyphBuffer.isEmpty() && !c->dropShadow()) {
+        cachedShapedText->displayList = GlyphPainter::displayListForGlyphBuffer(*c, fontCascade, cachedShapedText->shapedText.glyphBuffer, FontCascadeCustomFontNotReadyAction::UseFallbackIfFontNotReady);
 
         if (cachedShapedText->displayList) {
             for (auto& item : cachedShapedText->displayList->items()) {
@@ -3672,8 +3675,8 @@ void CanvasRenderingContext2DBase::drawTextUnchecked(const TextRun& textRun, dou
 
     auto drawText = [&](GraphicsContext& context, const FloatPoint& point) {
         if (cachedShapedText) {
-            const auto& glyphBuffer = cachedShapedText->textShapingResult.glyphBuffer;
-            if (!cachedShapedText->textShapingResult.glyphBuffer.isEmpty()) {
+            const auto& glyphBuffer = cachedShapedText->shapedText.glyphBuffer;
+            if (!cachedShapedText->shapedText.glyphBuffer.isEmpty()) {
                 if (cachedShapedText->displayList && !context.hasDropShadow()) {
                     if (cachedDisplayListNeedsStateSave) {
                         GraphicsContextStateSaver stateSaver(context);

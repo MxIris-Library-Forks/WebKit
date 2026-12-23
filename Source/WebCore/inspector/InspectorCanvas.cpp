@@ -79,6 +79,7 @@
 #include <JavaScriptCore/JSCInlines.h>
 #include <JavaScriptCore/ScriptCallStackFactory.h>
 #include <ranges>
+#include <wtf/Borrow.h>
 #include <wtf/CheckedArithmetic.h>
 #include <wtf/Function.h>
 #include <wtf/RefPtr.h>
@@ -181,29 +182,29 @@ static bool canvasContextMatchesDevice(const CanvasRenderingContext& context, co
 }
 #endif
 
-HashSet<HTMLCanvasElement*> InspectorCanvas::canvasElements() const
+HashSet<Ref<HTMLCanvasElement>> InspectorCanvas::canvasElements() const
 {
     return WTF::switchOn(m_context,
         [](const WeakRef<CanvasRenderingContext>& weakContext) {
             Ref context = weakContext;
 
-            HashSet<HTMLCanvasElement*> canvasElements;
+            HashSet<Ref<HTMLCanvasElement>> canvasElements;
             if (RefPtr canvasElement = dynamicDowncast<HTMLCanvasElement>(context->canvasBase()))
-                canvasElements.add(canvasElement);
+                canvasElements.add(canvasElement.releaseNonNull());
             return canvasElements;
         }
 #if ENABLE(WEBGPU)
         , [](const WeakRef<GPUDevice, WeakPtrImplWithEventTargetData>& weakDevice) {
             Ref device = weakDevice;
 
-            HashSet<HTMLCanvasElement*> canvasElements;
+            HashSet<Ref<HTMLCanvasElement>> canvasElements;
             Locker locker { CanvasRenderingContext::instancesLock() };
             for (SUPPRESS_UNCOUNTED_ARG auto* context : CanvasRenderingContext::instances()) {
                 if (!context->isContextThread() || !canvasContextMatchesDevice(*context, device))
                     continue;
 
                 if (RefPtr canvasElement = dynamicDowncast<HTMLCanvasElement>(context->canvasBase()))
-                    canvasElements.add(canvasElement);
+                    canvasElements.add(canvasElement.releaseNonNull());
             }
             return canvasElements;
         }
@@ -762,7 +763,7 @@ Ref<Inspector::Protocol::Canvas::Canvas> InspectorCanvas::buildObjectForCanvas(b
 
     if (auto sizes = this->sizes(); !sizes.isEmpty()) {
         auto sizesPayload = JSON::ArrayOf<Inspector::Protocol::GenericTypes::Size>::create();
-        for (auto& size : sizes) {
+        for (auto& size : borrow(sizes)) {
             sizesPayload->addItem(Inspector::Protocol::GenericTypes::Size::create()
                 .setWidth(size.width())
                 .setHeight(size.height())
@@ -773,7 +774,7 @@ Ref<Inspector::Protocol::Canvas::Canvas> InspectorCanvas::buildObjectForCanvas(b
 
     if (auto cssCanvasNames = this->cssCanvasNames(); !cssCanvasNames.isEmpty()) {
         auto cssCanvasNamesPayload = JSON::ArrayOf<String>::create();
-        for (auto& cssCanvasName : cssCanvasNames)
+        for (auto& cssCanvasName : borrow(cssCanvasNames))
             cssCanvasNamesPayload->addItem(cssCanvasName.impl());
         canvas->setCssCanvasNames(WTF::move(cssCanvasNamesPayload));
     }

@@ -6,17 +6,9 @@ bindings/js/IDBBindingUtilities.cpp
 bindings/js/JSCustomElementInterface.cpp
 bindings/js/JSIDBRequestCustom.cpp
 bindings/js/SerializedScriptValue.cpp
-contentextensions/CombinedURLFilters.cpp
 contentextensions/ContentExtensionsBackend.cpp
-contentextensions/DFABytecodeCompiler.cpp
-contentextensions/DFABytecodeInterpreter.cpp
-contentextensions/DFACombiner.cpp
-contentextensions/MutableRangeList.h
-contentextensions/NFAToDFA.cpp
-contentextensions/Term.h
 css/CSSCounterStyleDescriptors.cpp
 css/CSSCustomPropertyValue.cpp
-css/CSSFontFace.cpp
 css/CSSGroupingRule.cpp
 css/CSSImageSetValue.cpp
 css/CSSKeyframeRule.cpp
@@ -74,18 +66,6 @@ html/parser/HTMLDocumentParserFastPath.cpp
 html/parser/HTMLMetaCharsetParser.cpp
 html/parser/HTMLPreloadScanner.cpp
 html/parser/HTMLTokenizer.cpp
-inspector/DOMPatchSupport.cpp
-inspector/InspectorFontData.cpp
-inspector/InspectorFrontendHost.cpp
-inspector/InspectorHistory.cpp
-inspector/InspectorOverlay.cpp
-inspector/InspectorResourceUtilities.cpp
-inspector/InspectorStyleSheet.cpp
-inspector/WebInjectedScriptHost.cpp
-inspector/agents/InspectorDOMAgent.cpp
-inspector/agents/frame/FrameDOMAgent.cpp
-inspector/agents/frame/FrameTimelineAgent.cpp
-inspector/agents/page/PageTimelineAgent.cpp
 layout/formattingContexts/flex/FlexFormattingContext.cpp
 layout/formattingContexts/grid/ExplicitGridResolver.cpp
 layout/formattingContexts/grid/GridFormattingContext.cpp
@@ -135,9 +115,6 @@ platform/encryptedmedia/CDMProxy.h
 [ macOS ] platform/gamepad/mac/StadiaHIDGamepad.cpp
 platform/graphics/BezierUtilities.cpp
 platform/graphics/FloatPointGraph.cpp
-platform/graphics/Font.cpp
-platform/graphics/FontPaletteMix.cpp
-platform/graphics/FontSelectionAlgorithm.cpp
 platform/graphics/GraphicsContextGL.cpp
 platform/graphics/GraphicsLayer.cpp
 platform/graphics/MeshGradient.cpp
@@ -249,5 +226,3 @@ svg/animation/SVGSMILElement.cpp
 svg/graphics/filters/SVGFilterRenderer.cpp
 svg/properties/SVGAnimationAdditiveListFunctionImpl.h
 svg/properties/SVGPrimitiveList.h
-workers/service/background-fetch/BackgroundFetchRegistration.cpp
-workers/service/server/SWRegistrationDatabase.cpp

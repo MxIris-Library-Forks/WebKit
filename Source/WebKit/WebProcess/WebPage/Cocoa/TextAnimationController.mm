@@ -350,7 +350,6 @@ void TextAnimationController::updateUnderlyingTextVisibilityForTextAnimationID(c
 void TextAnimationController::saveSnapshotOfTextPlaceholderForAnimation(const WebCore::SimpleRange& placeholderRange)
 {
     constexpr OptionSet textIndicatorOptions {
-        WebCore::TextIndicatorOption::IncludeSnapshotOfAllVisibleContentWithoutSelection,
         WebCore::TextIndicatorOption::ExpandClipBeyondVisibleRect,
         WebCore::TextIndicatorOption::SkipReplacedContent,
         WebCore::TextIndicatorOption::RespectTextColor
@@ -378,7 +377,6 @@ RefPtr<WebCore::TextIndicator> TextAnimationController::createTextIndicatorForRa
 
     std::optional<WebCore::TextIndicatorData> textIndicatorData;
     constexpr OptionSet textIndicatorOptions {
-        WebCore::TextIndicatorOption::IncludeSnapshotOfAllVisibleContentWithoutSelection,
         WebCore::TextIndicatorOption::ExpandClipBeyondVisibleRect,
         WebCore::TextIndicatorOption::SkipReplacedContent,
         WebCore::TextIndicatorOption::RespectTextColor,
@@ -407,19 +405,6 @@ void TextAnimationController::clearAnimationsForActiveWritingToolsSession()
     m_alreadyReplacedRange = std::nullopt;
     m_unanimatedRangeData = std::nullopt;
     m_activeAnimation = std::nullopt;
-}
-
-// FIXME: This shouldn't be called anymore, make sure that that is true, and remove.
-void TextAnimationController::createTextIndicatorForTextAnimationID(const WTF::UUID& uuid, CompletionHandler<void(RefPtr<WebCore::TextIndicator>&&)>&& completionHandler)
-{
-    auto sessionRange = contextRangeForTextAnimationID(uuid);
-
-    if (!sessionRange) {
-        completionHandler(nullptr);
-        return;
-    }
-
-    completionHandler(createTextIndicatorForRange(*sessionRange));
 }
 
 } // namespace WebKit

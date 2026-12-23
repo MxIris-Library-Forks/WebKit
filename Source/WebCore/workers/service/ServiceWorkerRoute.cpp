@@ -33,7 +33,7 @@
 #include "URLPattern.h"
 #include "URLPatternInit.h"
 #include "URLPatternOptions.h"
-#include <wtf/CrossThreadCopier.h>
+#include <wtf/Borrow.h>
 
 namespace WebCore {
 
@@ -86,7 +86,7 @@ static inline std::optional<ExceptionData> validateServiceWorkerRouteCondition(S
         }
     }
 
-    for (auto& orCondition : condition.orConditions) {
+    for (auto& orCondition : borrow(condition.orConditions)) {
         if (auto exception = validateServiceWorkerRouteCondition(orCondition))
             return *exception;
     }
@@ -165,38 +165,6 @@ bool matchRouterCondition(const ServiceWorkerRouteCondition& condition, const Fe
     return true;
 }
 
-ServiceWorkerRouteCondition ServiceWorkerRouteCondition::isolatedCopy() &&
-{
-    std::unique_ptr<ServiceWorkerRouteCondition> notConditionCopy;
-    if (notCondition)
-        notConditionCopy = makeUnique<ServiceWorkerRouteCondition>(WTF::move(*notCondition));
-    return {
-        crossThreadCopy(WTF::move(urlPattern)),
-        crossThreadCopy(WTF::move(requestMethod)),
-        requestMode,
-        requestDestination,
-        runningStatus,
-        crossThreadCopy(WTF::move(orConditions)),
-        WTF::move(notConditionCopy)
-    };
-}
-
-ServiceWorkerRouteCondition ServiceWorkerRouteCondition::isolatedCopy() const &
-{
-    std::unique_ptr<ServiceWorkerRouteCondition> notConditionCopy;
-    if (notCondition)
-        notConditionCopy = makeUnique<ServiceWorkerRouteCondition>(notCondition->isolatedCopy());
-    return {
-        crossThreadCopy(urlPattern),
-        crossThreadCopy(requestMethod),
-        requestMode,
-        requestDestination,
-        runningStatus,
-        crossThreadCopy(orConditions),
-        WTF::move(notConditionCopy)
-    };
-}
-
 ServiceWorkerRouteCondition ServiceWorkerRouteCondition::copy() const
 {
     std::unique_ptr<ServiceWorkerRouteCondition> notConditionCopy;
@@ -211,22 +179,6 @@ ServiceWorkerRouteCondition ServiceWorkerRouteCondition::copy() const
         runningStatus,
         orConditions.map([](auto& condition) { return condition.copy(); }),
         WTF::move(notConditionCopy)
-    };
-}
-
-ServiceWorkerRoute ServiceWorkerRoute::isolatedCopy() &&
-{
-    return {
-        WTF::move(condition).isolatedCopy(),
-        WTF::move(source)
-    };
-}
-
-ServiceWorkerRoute ServiceWorkerRoute::isolatedCopy() const &
-{
-    return {
-        condition.isolatedCopy(),
-        source
     };
 }
 

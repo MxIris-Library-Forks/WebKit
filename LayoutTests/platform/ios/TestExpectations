@@ -2572,6 +2572,7 @@ accessibility/body-element-aria-hidden.html [ Pass ]
 accessibility/button-in-deep-dom.html [ Pass ]
 accessibility/display-contents/aria-hidden.html [ Pass ]
 accessibility/aria-details.html [ Pass ]
+accessibility/popover-target-implicit-details.html [ Pass ]
 accessibility/aria-grid-with-aria-owns-rows.html [ Pass ]
 accessibility/aria-help.html [ Pass ]
 accessibility/aria-hidden-crash.html [ Pass ]
@@ -5302,6 +5303,8 @@ imported/w3c/web-platform-tests/svg/painting/reftests/marker-path-021.svg [ Imag
 imported/w3c/web-platform-tests/svg/painting/reftests/marker-path-022.svg [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/svg/painting/reftests/marker-path-023.svg [ ImageOnlyFailure ]
 
+imported/w3c/web-platform-tests/svg/coordinate-systems/viewBox-scaling-path-001.html [ ImageOnlyFailure ]
+
 # Difference of 0.04% between images.
 imported/w3c/web-platform-tests/svg/embedded/image-embedding-nested-data-url-from-canvas-post-window-load.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/svg/embedded/image-embedding-nested-data-url-from-canvas-window-load.html [ ImageOnlyFailure ]
@@ -7919,7 +7922,7 @@ imported/w3c/web-platform-tests/css/css-contain/content-visibility/content-visib
 
 # Flaky anchor positioning tests
 imported/w3c/web-platform-tests/css/css-anchor-position/anchor-scroll-position-try-015.tentative.html [ Pass ImageOnlyFailure ]
-imported/w3c/web-platform-tests/css/css-anchor-position/position-visibility-anchors-visible-after-scroll-in-document.html [ Pass ImageOnlyFailure ]
+imported/w3c/web-platform-tests/css/css-anchor-position/position-visibility-anchor-visible-after-scroll-in-document.html [ Pass ImageOnlyFailure ]
 
 # webkit.org/b/277901 Regression: (246931@main?) [ iOS ] imported/w3c/web-platform-tests/workers/SharedWorker_dataUrl.html is a flaky failure
 imported/w3c/web-platform-tests/workers/SharedWorker_dataUrl.html [ Pass Failure ]

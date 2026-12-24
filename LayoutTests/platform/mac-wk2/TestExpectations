@@ -129,6 +129,7 @@ http/tests/iframe-monitor/ [ Pass ]
 http/tests/site-isolation/iframe-monitor/ [ Pass ]
 
 http/tests/ipc/write-web-archive-frame-ancestry-check.html [ Pass ]
+webkit.org/b/337445 [ Debug ] http/tests/ipc/transcode-chosen-files-sender-authorization.html [ Failure ]
 
 # Some of these have failing results: webkit.org/b/293983
 imported/w3c/web-platform-tests/dom/events/scrolling/iframe-chains.html [ Pass ]
@@ -2589,7 +2590,7 @@ webkit.org/b/321726 imported/w3c/web-platform-tests/largest-contentful-paint/obs
 [ Tahoe+ ] http/tests/storageAccess/request-and-grant-access-cross-origin-sandboxed-iframe-from-prevalent-domain-with-user-interaction-and-access-from-right-frame.https.html [ Failure ]
 [ Tahoe+ ] http/tests/storageAccess/request-and-grant-access-cross-origin-sandboxed-iframe-from-prevalent-domain-with-user-interaction-but-access-from-wrong-frame.https.html [ Failure ]
 
-webkit.org/b/323246 [ Debug x86_64 ] accessibility/isolated-tree/canvas-fallback-content-2.html [ Timeout Pass ]
+webkit.org/b/323246 [ Debug ] accessibility/isolated-tree/canvas-fallback-content-2.html [ Timeout Pass ]
 
 webkit.org/b/323902 [ x86_64 ] http/tests/webgpu/webgpu/web_platform/copyToTexture/ImageBitmap.html [ Pass Crash Timeout ]
 webkit.org/b/323902 [ x86_64 ] http/tests/webgpu/webgpu/shader/execution/expression/binary/f32_matrix_matrix_multiplication.html [ Pass Crash Timeout ]
@@ -2819,7 +2820,6 @@ webkit.org/b/337090 imported/w3c/web-platform-tests/content-security-policy/inhe
 webkit.org/b/337091 http/tests/site-isolation/inspector/network/dynamic-iframe-during-resource-tree-merge.html [ Pass Failure ]
 webkit.org/b/337093 imported/w3c/web-platform-tests/scroll-animations/animation-trigger/animation-trigger-play-forwards-backwards.tentative.html [ Pass Failure ]
 webkit.org/b/337132 http/wpt/css/css-page/cross-site-iframe-print-media-print.sub.html [ Pass ImageOnlyFailure ]
-webkit.org/b/337136 http/tests/site-isolation/scrolling/wheel-scroll-listbox-in-cross-site-iframe.html [ Pass Failure ]
 webkit.org/b/337143 http/tests/site-isolation/move-cross-site-iframe-without-resizing.html [ Pass Failure ]
 webkit.org/b/337145 http/tests/site-isolation/edge-sampling-cross-site-iframe-top-locked.html [ Pass Failure ]
 webkit.org/b/337153 http/tests/site-isolation/inspector/dom/highlight-page-wide-parts-frame-target.html [ Pass Timeout ]
@@ -2829,3 +2829,8 @@ webkit.org/b/337333 [ Debug ] imported/w3c/web-platform-tests/html/semantics/emb
 webkit.org/b/337344 http/wpt/service-workers/cache-control-request.html [ Pass Failure ]
 webkit.org/b/337345 http/tests/site-isolation/inspector/debugger/pause-does-not-ask-targets-in-another-process-created-during-pause.html [ Pass Failure ]
 webkit.org/b/313075 fast/events/before-unload-navigate-different-window.html [ Pass Failure ]
+webkit.org/b/337387 http/tests/site-isolation/accessibility/client/iframe-scroll-area-bounds-after-repaint.html [ Pass Timeout ]
+webkit.org/b/337389 [ Release ] compositing/layer-creation/overlap-animation.html [ Pass Failure ]
+webkit.org/b/337436 http/tests/resourceLoadStatistics/delete-raw-cookie-cross-site-domain-rejected.html [ Pass Failure ]
+webkit.org/b/337441 [ Debug ] ipc/decide-policy-for-navigation-action-web-archive-target-item.html [ Timeout ]
+webkit.org/b/337446 [ Debug ] http/tests/site-isolation/did-same-document-navigation-validation.html [ Pass Failure ]

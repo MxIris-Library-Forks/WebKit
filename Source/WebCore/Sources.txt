@@ -1443,6 +1443,7 @@ dom/InternalObserverMap.cpp
 dom/InternalObserverReduce.cpp
 dom/InternalObserverSome.cpp
 dom/InternalObserverTake.cpp
+dom/InternalObserverToArray.cpp
 dom/KeyboardEvent.cpp
 dom/LiveNodeList.cpp
 dom/LoadableClassicScript.cpp
@@ -1471,6 +1472,7 @@ dom/NodeList.cpp
 dom/NodeRareData.cpp
 dom/NodeTraversal.cpp
 dom/Observable.cpp
+dom/ObservableEventTarget.cpp
 dom/PageRevealEvent.cpp
 dom/PageSwapEvent.cpp
 dom/PageTransitionEvent.cpp
@@ -1832,6 +1834,7 @@ html/ValidatedFormListedElement.cpp
 html/ValidationMessage.cpp @header:RenderStyleGetters @cost:5
 html/WeekInputType.cpp
 html/canvas/ANGLEInstancedArrays.cpp
+html/canvas/CanvasElementGeometryUpdateEvent.cpp
 html/canvas/CanvasElementImage.cpp
 html/canvas/CanvasFilterContextSwitcher.cpp
 html/canvas/CanvasGradient.cpp
@@ -2740,7 +2743,6 @@ platform/graphics/FontCache.cpp
 platform/graphics/FontDescription.cpp
 platform/graphics/FontDescriptionKey.cpp
 platform/graphics/FontFamilySpecificationNull.cpp
-platform/graphics/FontFeatureResolution.cpp
 platform/graphics/FontGenericFamilies.cpp
 platform/graphics/FontPlatformData.cpp
 platform/graphics/FontPalette.cpp
@@ -3306,6 +3308,7 @@ rendering/text/FontCascade.cpp
 rendering/text/FontCascadeCache.cpp
 rendering/text/FontCascadeDescription.cpp
 rendering/text/FontCascadeFonts.cpp
+rendering/text/FontFeatureResolution.cpp
 rendering/text/FontSelector.cpp
 rendering/text/GlyphInkIntersections.cpp
 rendering/text/GlyphPainter.cpp
@@ -3569,8 +3572,8 @@ style/values/images/StyleImageOrientation.cpp
 style/values/images/StyleImageWrapper.cpp
 style/values/images/StyleMeshGradient.cpp
 style/values/images/StyleObjectViewBox.cpp
+style/values/inline/StyleBaselineShift.cpp
 style/values/inline/StyleLineHeight.cpp @header:RenderStyleGetters @cost:5
-style/values/inline/StyleVerticalAlign.cpp
 style/values/inline/StyleWebKitInitialLetter.cpp
 style/values/link-params/StyleLinkParameters.cpp
 style/values/lists/StyleCounterIncrement.cpp
@@ -3651,7 +3654,6 @@ style/values/sizing/StylePreferredSize.cpp
 style/values/spatial/StyleEnvironmentMap.cpp
 style/values/spatial/StylePortalStage.cpp
 style/values/speech/StyleSpeakAs.cpp
-style/values/svg/StyleSVGBaselineShift.cpp
 style/values/svg/StyleSVGGlyphOrientationVertical.cpp
 style/values/svg/StyleSVGPaint.cpp @header:RenderStyleGetters @cost:6
 style/values/svg/StyleSVGPaintOrder.cpp
@@ -4170,6 +4172,7 @@ JSCanvasDrawElementImage.cpp
 JSCanvasDrawElementImageOptions.cpp
 JSCanvasDrawImage.cpp
 JSCanvasDrawPath.cpp
+JSCanvasElementGeometryUpdateEvent.cpp
 JSCanvasElementImage.cpp
 JSCanvasFillRule.cpp
 JSCanvasFillStrokeStyles.cpp
@@ -4886,6 +4889,7 @@ JSOESTextureHalfFloat.cpp
 JSOESTextureHalfFloatLinear.cpp
 JSOESVertexArrayObject.cpp
 JSObservable.cpp
+JSObservableEventListenerOptions.cpp
 JSObservableInspector.cpp
 JSObservableInspectorAbortCallback.cpp
 JSOfflineAudioCompletionEvent.cpp

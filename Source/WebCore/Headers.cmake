@@ -2457,7 +2457,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/FontDescription.h
     platform/graphics/FontDescriptionKey.h
     platform/graphics/FontFamilySpecificationNull.h
-    platform/graphics/FontFeatureResolution.h
     platform/graphics/FontGenericFamilies.h
     platform/graphics/FontMetrics.h
     platform/graphics/FontMetricsOverrides.h
@@ -2748,6 +2747,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     platform/graphics/opentype/OpenTypeVerticalData.h
 
+    platform/graphics/re/DynamicContentScalingCommandsContext.h
     platform/graphics/re/DynamicContentScalingResourceCache.h
     platform/graphics/re/DynamicContentScalingTypes.h
 
@@ -3314,11 +3314,11 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     style/values/images/kinds/StyleImageClient.h
     style/values/images/kinds/StyleImageClientSet.h
 
+    style/values/inline/StyleBaselineShift.h
     style/values/inline/StyleLineFitEdge.h
     style/values/inline/StyleLineHeight.h
     style/values/inline/StyleTextBoxEdge.h
     style/values/inline/StyleTextEdge.h
-    style/values/inline/StyleVerticalAlign.h
     style/values/inline/StyleWebKitInitialLetter.h
 
     style/values/line-grid/StyleWebKitLineGrid.h
@@ -3457,7 +3457,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     style/values/speech/StyleSpeakAs.h
 
-    style/values/svg/StyleSVGBaselineShift.h
     style/values/svg/StyleSVGCenterCoordinateComponent.h
     style/values/svg/StyleSVGCoordinateComponent.h
     style/values/svg/StyleSVGGlyphOrientationVertical.h

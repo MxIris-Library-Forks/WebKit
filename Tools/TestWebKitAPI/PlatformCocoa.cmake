@@ -844,7 +844,9 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/HTTP3Server.swift
     Tests/WebKit/WKWebView/IDBDeleteRecovery.swift
     Tests/WebKit/WKWebView/ImageServicesMenuTests.swift
+    Tests/WebKit/WKWebView/IndexedDBDatabaseProcessKill.swift
     Tests/WebKit/WKWebView/IndexedDBFileName.swift
+    Tests/WebKit/WKWebView/IndexedDBMultiProcess.swift
     Tests/WebKit/WKWebView/IndexedDBPersistenceTests.swift
     Tests/WebKit/WKWebView/IndexedDBSuspendImminentlyTests.swift
     Tests/WebKit/WKWebView/IndexedDBTempFileSize.swift
@@ -857,6 +859,8 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/ProcessSwapStaleNavigationTests.swift
     Tests/WebKit/WKWebView/ProcessSwapWebInspectorTests.swift
     Tests/WebKit/WKWebView/ProvisionalNavigationPageStateTests.swift
+    Tests/WebKit/WKWebView/RestoreLocalStorage.swift
+    Tests/WebKit/WKWebView/RestoreSessionStorage.swift
     Tests/WebKit/WKWebView/SessionStorageTests.swift
     Tests/WebKit/WKWebView/SiteIsolationAnimationControlTests.swift
     Tests/WebKit/WKWebView/SiteIsolationAppPrivacyReportTests.swift
@@ -945,6 +949,7 @@ list(APPEND TestWebKit_SOURCES
     Tests/WebKit/WKWebView/WKWebViewHitTestTests.swift
     Tests/WebKit/WKWebView/WKWebViewSwiftOverlayTests.swift
     Tests/WebKit/WKWebView/WebAutomationWebExtensionPages.swift
+    Tests/WebKit/WKWebView/WebProcessKillIDBCleanup.swift
 
     Tests/WebKit/WebPage/ControlledByExternalAgent.swift
     Tests/WebKit/WebPage/EditingFontSizeTests.swift

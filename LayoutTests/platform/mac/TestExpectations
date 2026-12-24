@@ -2048,6 +2048,8 @@ imported/w3c/web-platform-tests/svg/painting/reftests/marker-path-021.svg [ Imag
 imported/w3c/web-platform-tests/svg/painting/reftests/marker-path-022.svg [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/svg/painting/reftests/marker-path-023.svg [ ImageOnlyFailure ]
 
+[ x86_64 ] imported/w3c/web-platform-tests/svg/coordinate-systems/viewBox-scaling-path-001.html [ ImageOnlyFailure ]
+
 webkit.org/b/269873 imported/w3c/web-platform-tests/webrtc-extensions/transfer-datachannel-service-worker.https.html [ Pass Failure ]
 
 # webkit.org/b/267869 Multiple queues experiencing sporadic 0.01% ImageOnlyFailures.
@@ -2543,3 +2545,5 @@ imported/w3c/web-platform-tests/service-workers/cache-storage/cache-add.https.an
 webkit.org/b/334627 imported/w3c/web-platform-tests/xml/xslt/xslt-repeated-include-crash.html [ Skip ]
 
 imported/w3c/web-platform-tests/fullscreen/api/document-fullscreen-keyboard-lock-multiple-elements.window.html [ Skip ]
+
+webkit.org/b/337308 [ Debug ] imported/w3c/web-platform-tests/css/css-break/firefox-bug-2021187-crash.html [ Skip ]

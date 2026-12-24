@@ -96,6 +96,7 @@ class WeakPtrImplWithEventTargetData;
 
 struct InlineBoxAndOffset;
 struct PaintInfo;
+struct RenderElementFormControlValues;
 struct ScrollRectToVisibleOptions;
 struct SimpleRange;
 struct VisibleRectContext;
@@ -1350,6 +1351,7 @@ private:
         // From RenderElement
         std::unique_ptr<ReferencedSVGResources> referencedSVGResources;
         std::array<SingleThreadWeakPtr<RenderBox>, 3> pseudoElementRenderers;
+        std::unique_ptr<RenderElementFormControlValues> formControlValues;
 
         // From RenderBox
         RefPtr<ControlPart> controlPart;

@@ -284,7 +284,7 @@ void SVGSVGElement::svgAttributeChanged(const QualifiedName& attrName)
             if (CheckedPtr svgRoot = dynamicDowncast<RenderSVGRoot>(renderer())) {
                 ASSERT(svgRoot->viewportContainer());
                 protect(svgRoot->viewportContainer())->updateHasSVGTransformFlags();
-                svgRoot->setNeedsLayoutIfNeededAfterIntrinsicSizeChange();
+                svgRoot->setNeedsLayoutIfNeededAfterNaturalSizeChange();
             } else if (CheckedPtr viewportContainer = dynamicDowncast<RenderSVGViewportContainer>(renderer()))
                 viewportContainer->updateHasSVGTransformFlags();
 
@@ -294,7 +294,7 @@ void SVGSVGElement::svgAttributeChanged(const QualifiedName& attrName)
             if (CheckedPtr renderer = this->renderer()) {
                 renderer->setNeedsTransformUpdate();
                 if (CheckedPtr svgRoot = dynamicDowncast<LegacyRenderSVGRoot>(*renderer))
-                    svgRoot->setNeedsLayoutIfNeededAfterIntrinsicSizeChange();
+                    svgRoot->setNeedsLayoutIfNeededAfterNaturalSizeChange();
             }
 
             invalidateResourceImageBuffersIfNeeded();
@@ -849,6 +849,14 @@ NaturalDimensions SVGSVGElement::naturalDimensionsForFragment(StringView fragmen
     if (!viewBox && fragmentIdentifier.contains('%'))
         viewBox = viewBoxForFragment(decodeURLEscapeSequences(fragmentIdentifier), allowsSpatialMediaFragments);
     return viewBox ? naturalDimensions(*viewBox) : naturalDimensions();
+}
+
+NaturalDimensions SVGSVGElement::naturalDimensionsInCurrentView() const
+{
+    // https://svgwg.org/svg2-draft/coords.html#SizingSVGInCSS
+    if (m_useCurrentView && m_viewSpec && m_viewSpec->hasValidViewBox())
+        return naturalDimensions(m_viewSpec->viewBox());
+    return naturalDimensions();
 }
 
 NaturalDimensions SVGSVGElement::naturalDimensions(const FloatRect& viewBox) const

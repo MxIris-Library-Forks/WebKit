@@ -32,6 +32,7 @@
 #include <WebCore/FontCascadeInlines.h>
 #include <WebCore/ShapedTextAndDisplayList.h>
 #include <WebCore/TextRun.h>
+#include <algorithm>
 #include <wtf/unicode/CharacterNames.h>
 
 namespace TestWebKitAPI {
@@ -237,9 +238,14 @@ static void testPositions(const ShapedText& shapedText, const String& text)
     for (unsigned i = 0; i < widthsBefore.size(); ++i)
         EXPECT_NEAR(widthsBefore[i], shapedText.widthOfCharactersBefore(i), 0.01);
 
+    auto advances = shapedText.glyphAdvancesByCharacter();
+    EXPECT_EQ(advances.size(), text.length());
+    EXPECT_NEAR(std::ranges::fold_left(advances, 0.0f, std::plus<> { }), shapedText.width, 0.01);
+
     for (unsigned i = 0; i < text.length(); ++i) {
         auto width = shapedText.widthOfCharactersBefore(i + 1) - shapedText.widthOfCharactersBefore(i);
         EXPECT_GT(width, 0);
+        EXPECT_NEAR(advances[i], width, 0.01);
         auto left = isLTR ? shapedText.widthOfCharactersBefore(i) : shapedText.totalWidth() - shapedText.widthOfCharactersBefore(i + 1);
         EXPECT_EQ(shapedText.offsetForPosition(text, left + width / 2, false), i);
         EXPECT_EQ(shapedText.offsetForPosition(text, left + width / 4, true), isLTR ? i : i + 1);
@@ -324,6 +330,13 @@ TEST(FontCascadeTest, ShapedTextDividesLigatures)
     auto after = shapedText.widthOfCharactersBefore(3);
     EXPECT_GT(after, before);
     EXPECT_NEAR(shapedText.widthOfCharactersBefore(2), (before + after) / 2, 0.01);
+
+    auto advances = shapedText.glyphAdvancesByCharacter();
+    ASSERT_EQ(advances.size(), 4u);
+    EXPECT_NEAR(advances[0], before, 0.01);
+    EXPECT_NEAR(advances[1], after - before, 0.01);
+    EXPECT_EQ(advances[2], 0);
+    EXPECT_NEAR(advances[3], shapedText.width - after, 0.01);
 }
 
 TEST(FontCascadeTest, ShapedTextKeepsInvisibleCharactersOutOfOtherGlyphs)
@@ -419,6 +432,32 @@ TEST(FontCascadeTest, CachedWidthsDependOnRunSpacing)
         EXPECT_NEAR(fontCascade.width(TextRun { text, { .spacing = expanded } }), plainWidth + 10, 0.001);
         EXPECT_NEAR(fontCascade.width(TextRun { text }), plainWidth, 0.001);
     }
+}
+
+TEST(FontCascadeTest, RunsCanIgnoreLetterSpacingAndWordSpacing)
+{
+    auto fontCascade = createFontCascadeWithFamily("Times"_s);
+    fontCascade.setLetterSpacing(5);
+    fontCascade.setWordSpacing(20);
+
+    auto test = [&](const String& text, TextDirection direction) {
+        auto width = [&](TextRun::Spacing spacing) {
+            return fontCascade.layoutText(TextRun { text, { .direction = direction, .spacing = spacing } }, 0, text.length()).width;
+        };
+        auto widthWithoutSpacing = width({ .ignoresLetterSpacing = true, .ignoresWordSpacing = true });
+        auto widthWithLetterSpacing = width({ .ignoresWordSpacing = true });
+        EXPECT_GT(widthWithLetterSpacing, widthWithoutSpacing + 5);
+        EXPECT_NEAR(width({ .ignoresLetterSpacing = true }), widthWithoutSpacing + 20, 0.01);
+        EXPECT_NEAR(width({ }), widthWithLetterSpacing + 20, 0.01);
+    };
+
+    auto latin = "quick fox"_str;
+    test(latin, TextDirection::LTR);
+
+    static constexpr std::array<char16_t, 7> arabicCharacters { 0x0633, 0x0644, 0x0645, ' ', 0x0639, 0x0644, 0x0645 };
+    String arabic { std::span<const char16_t> { arabicCharacters } };
+    ASSERT_EQ(fontCascade.codePathForShaping(TextRun { arabic }), CodePath::Complex);
+    test(arabic, TextDirection::RTL);
 }
 
 #if PLATFORM(COCOA)

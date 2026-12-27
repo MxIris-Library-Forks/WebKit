@@ -1865,6 +1865,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/images/ImageDrawDescriptorTypes.h
     loader/images/ImageObserver.h
     loader/images/ImageRenditionOptions.h
+    loader/images/ParsedImageURL.h
 
     loader/images/bitmap/BitmapImage.h
     loader/images/bitmap/ImageSource.h
@@ -3060,8 +3061,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     rendering/svg/legacy/LegacyRenderSVGModelObject.h
 
-    rendering/text/ClusterFontRuns.h
-    rendering/text/ComplexTextController.h
+    rendering/text/ComplexTextBuilder.h
     rendering/text/ControlCharacterDisplay.h
     rendering/text/FontCascade.h
     rendering/text/FontCascadeCache.h
@@ -3077,7 +3077,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/text/TextExpansion.h
     rendering/text/TextMeasurementCache.h
     rendering/text/TextRun.h
-    rendering/text/WidthIterator.h
 
     storage/Storage.h
     storage/StorageArea.h

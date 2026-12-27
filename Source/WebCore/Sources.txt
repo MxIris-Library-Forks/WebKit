@@ -2284,6 +2284,7 @@ loader/images/ImageAnimationTimeline.cpp
 loader/images/ImageContentSettings.cpp
 loader/images/ImageDrawDescriptor.cpp
 loader/images/ImageRenditionOptions.cpp
+loader/images/ParsedImageURL.cpp
 loader/images/bitmap/BitmapImage.cpp
 loader/images/bitmap/BitmapImageDescriptor.cpp
 loader/images/bitmap/BitmapImageSource.cpp
@@ -3304,7 +3305,7 @@ rendering/svg/legacy/SVGResources.cpp @header:RenderStyleGetters
 rendering/svg/legacy/SVGResourcesCache.cpp @header:RenderStyleGetters
 rendering/svg/legacy/SVGResourcesCycleSolver.cpp
 rendering/text/ClusterFontRuns.cpp
-rendering/text/ComplexTextController.cpp
+rendering/text/ComplexTextBuilder.cpp
 rendering/text/FontCascade.cpp
 rendering/text/FontCascadeCache.cpp
 rendering/text/FontCascadeDescription.cpp
@@ -3313,11 +3314,11 @@ rendering/text/FontFeatureResolution.cpp
 rendering/text/FontSelector.cpp
 rendering/text/GlyphInkIntersections.cpp
 rendering/text/GlyphPainter.cpp
+rendering/text/SimpleTextBuilder.cpp
 rendering/text/SmallCapsSynthesis.cpp
 rendering/text/StringTruncator.cpp
 rendering/text/TextExpansion.cpp
 rendering/text/TextRun.cpp
-rendering/text/WidthIterator.cpp
 rendering/updating/RenderTreeBuilder.cpp @header:RenderStyleGetters
 rendering/updating/RenderTreeBuilderBlock.cpp @header:RenderStyleGetters
 rendering/updating/RenderTreeBuilderBlockFlow.cpp
@@ -3757,6 +3758,8 @@ svg/SVGFontFaceNameElement.cpp
 svg/SVGFontFaceSrcElement.cpp
 svg/SVGFontFaceUriElement.cpp
 svg/SVGForeignObjectElement.cpp
+svg/SVGFragmentIdentifier.cpp
+svg/SVGFragmentIdentifierCandidates.cpp
 svg/SVGGElement.cpp @header:RenderStyleGetters
 svg/SVGGeometryElement.cpp
 svg/SVGGradientElement.cpp

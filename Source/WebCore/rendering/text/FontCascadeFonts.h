@@ -137,14 +137,12 @@ public:
 
     WEBCORE_EXPORT ~FontCascadeFonts();
 
-    bool isForPlatformFont() const { return m_isForPlatformFont; }
-
     GlyphData glyphDataForCharacter(char32_t, bool mirror, const FontCascadeDescription&, FontSelector*, FontVariant, std::optional<ResolvedEmojiPolicy> = std::nullopt);
     std::optional<char32_t> capitalForSynthesizedSmallCaps(char32_t, const FontCascadeDescription&, FontSelector*);
 
     RefPtr<const Font> fontForCombiningCharacterSequence(StringView, const FontCascadeDescription&, FontSelector*, std::optional<char32_t>& matchedPrecomposedCharacter);
 
-    std::optional<GlyphData> getEmphasisMarkGlyphData(const AtomString&, const FontCascadeDescription&, FontSelector*);
+    std::optional<GlyphData> emphasisMarkGlyphData(const AtomString&, const FontCascadeDescription&, FontSelector*);
     const Font* fontForEmphasisMark(const AtomString&, const FontCascadeDescription&, FontSelector*);
 
     bool isFixedPitch(const FontCascadeDescription&, FontSelector*);
@@ -215,7 +213,7 @@ private:
     GlyphData glyphDataForSystemFallback(char32_t, const FontCascadeDescription&, FontSelector*, FontVariant, ResolvedEmojiPolicy, bool systemFallbackShouldBeInvisible);
     GlyphData glyphDataForVariant(char32_t, const FontCascadeDescription&, FontSelector*, FontVariant, ResolvedEmojiPolicy, unsigned fallbackIndex = 0);
 
-    const FontRanges& appendRealizedFallbackRanges(FontRanges&&);
+    const FontRanges& appendRealizedFallbackRanges(UniqueRef<FontRanges>&&);
 
     WEBCORE_EXPORT void determinePitch(const FontCascadeDescription&, FontSelector*);
     WEBCORE_EXPORT void determineCanTakeFixedPitchFastContentMeasuring(const FontCascadeDescription&, FontSelector*);
@@ -291,16 +289,16 @@ inline const Font& FontCascadeFonts::primaryFont(const FontCascadeDescription& d
         // CSS Fonts 4 §5.2: "The first available font [...] is defined to be the first font for which
         // the character U+0020 (space) is not excluded by a unicode-range [...]. Note: it does not
         // matter whether that font actually has a glyph for the space character."
-        auto& primaryRanges = realizeFallbackRangesAt(description, fontSelector, 0);
-        m_cachedPrimaryFont = primaryRanges.glyphDataForCharacter(space, ExternalResourceDownloadPolicy::Allow).font.get();
-        if (!m_cachedPrimaryFont && primaryRanges.hasRangeContaining(space))
-            m_cachedPrimaryFont = primaryRanges.rangeAt(0).font(ExternalResourceDownloadPolicy::Allow);
+        CheckedRef primaryRanges = realizeFallbackRangesAt(description, fontSelector, 0);
+        m_cachedPrimaryFont = primaryRanges->glyphDataForCharacter(space, ExternalResourceDownloadPolicy::Allow).font.get();
+        if (!m_cachedPrimaryFont && primaryRanges->hasRangeContaining(space))
+            m_cachedPrimaryFont = primaryRanges->rangeAt(0).font(ExternalResourceDownloadPolicy::Allow);
         if (!m_cachedPrimaryFont || m_cachedPrimaryFont->isInterstitial()) {
             for (unsigned index = 1; ; ++index) {
-                auto& localRanges = realizeFallbackRangesAt(description, fontSelector, index);
-                if (localRanges.isNull())
+                CheckedRef localRanges = realizeFallbackRangesAt(description, fontSelector, index);
+                if (localRanges->isNull())
                     break;
-                WeakPtr font = localRanges.glyphDataForCharacter(space, ExternalResourceDownloadPolicy::Forbid).font.get();
+                WeakPtr font = localRanges->glyphDataForCharacter(space, ExternalResourceDownloadPolicy::Forbid).font;
                 if (font && !font->isInterstitial()) {
                     m_cachedPrimaryFont = WTF::move(font);
                     break;

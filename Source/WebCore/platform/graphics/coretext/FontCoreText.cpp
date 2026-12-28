@@ -237,23 +237,6 @@ void Font::platformCharHeightInit()
     m_fontMetrics.setXHeight(xHeight);
 }
 
-bool Font::variantCapsSupportedForSynthesis(FontVariantCaps fontVariantCaps) const
-{
-    switch (fontVariantCaps) {
-    case FontVariantCaps::Small:
-        return supportsSmallCaps();
-    case FontVariantCaps::Petite:
-        return supportsPetiteCaps();
-    case FontVariantCaps::AllSmall:
-        return supportsAllSmallCaps();
-    case FontVariantCaps::AllPetite:
-        return supportsAllPetiteCaps();
-    default:
-        // Synthesis only supports the variant-caps values listed above.
-        return true;
-    }
-}
-
 static RetainPtr<CFDictionaryRef> smallCapsOpenTypeDictionary(CFStringRef key, int rawValue)
 {
     RetainPtr<CFNumberRef> value = adoptCF(CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &rawValue));
@@ -746,6 +729,13 @@ GlyphBufferAdvance Font::applyTransforms(GlyphBuffer& glyphBuffer, unsigned begi
 
     for (unsigned i = 0; i < glyphBuffer.size() - beginningGlyphIndex; ++i)
         glyphBuffer.offsetsInString(beginningGlyphIndex)[i] += beginningStringIndex;
+
+    // GlyphBuffer's y-axis needs to be the opposite of Core Text's, so flip it here.
+    for (auto& advance : glyphBuffer.advances(beginningGlyphIndex))
+        setHeight(advance, -height(advance));
+    for (auto& origin : glyphBuffer.origins(beginningGlyphIndex))
+        setY(origin, -y(origin));
+    setHeight(initialAdvance, -height(initialAdvance));
 
     if (textDirection == TextDirection::RTL)
         glyphBuffer.reverse(beginningGlyphIndex, glyphBuffer.size() - beginningGlyphIndex);

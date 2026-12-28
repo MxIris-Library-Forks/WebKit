@@ -46,8 +46,9 @@ struct SpacingState;
 
 struct GlyphOverflow;
 class FontCascade;
-class RenderText;
+class TextAnalysis;
 class TextRun;
+enum class TextSecurity : uint8_t;
 
 namespace Layout {
 
@@ -72,7 +73,7 @@ public:
     static InlineLayoutUnit width(const InlineTextBox&, const FontCascade&, unsigned from, unsigned to, InlineLayoutUnit contentLogicalLeft, UseTrailingWhitespaceMeasuringOptimization = UseTrailingWhitespaceMeasuringOptimization::Yes, TextSpacing::SpacingState spacingState = { }, GlyphOverflow* = nullptr);
 
     static InlineLayoutUnit trailingWhitespaceWidth(const InlineTextBox&, const FontCascade&, size_t startPosition, size_t endPosition);
-    static InlineLayoutUnit singleSpaceWidth(const FontCascade&, bool canUseSimplifiedContentMeasuring);
+    static InlineLayoutUnit singleSpaceWidth(const FontCascade&, TextAnalysis);
 
     using FallbackFontList = SingleThreadWeakHashSet<const Font>;
     enum class IncludeHyphen : bool { No, Yes };
@@ -82,8 +83,7 @@ public:
         InlineLayoutUnit ascent { 0.f };
         InlineLayoutUnit descent { 0.f };
     };
-    enum class ShouldUseSimpleGlyphOverflowCodePath : bool { No, Yes };
-    static EnclosingAscentDescent enclosingGlyphBoundsForText(StringView, const Style::ComputedStyle&, ShouldUseSimpleGlyphOverflowCodePath);
+    static EnclosingAscentDescent enclosingGlyphBoundsForText(StringView, const Style::ComputedStyle&, TextAnalysis);
 
     struct WordBreakLeft {
         size_t length { 0 };
@@ -108,7 +108,6 @@ public:
     static bool containsStrongDirectionalityText(StringView);
 
     static std::optional<TextDirection> overridingDirection(const InlineTextBox&);
-    static std::optional<TextDirection> overridingDirection(const RenderText&);
 
     static AtomString ellipsisText();
     // For the <string> values of text-overflow and block-ellipsis.
@@ -116,7 +115,12 @@ public:
 
     static InlineLayoutUnit hyphenWidth(const Style::ComputedStyle&);
 
-    static TextRun textRunForShapingAcrossInlineBoxes(StringView, const Style::ComputedStyle&);
+    NODELETE static std::optional<char16_t> maskingCharacter(TextSecurity);
+    static String updateSecurityDiscCharacters(const Style::ComputedStyle&, String&&);
+
+    static TextRun textRunForShapingAcrossInlineBoxes(StringView text LIFETIME_BOUND, const Style::ComputedStyle&);
+    static TextRun textRunForMeasuring(StringView text LIFETIME_BOUND, const Style::ComputedStyle&);
+    static TextRun textRunForPainting(StringView text LIFETIME_BOUND, const Style::ComputedStyle&);
 
     static size_t firstUserPerceivedCharacterLength(const InlineTextItem&);
     static size_t firstUserPerceivedCharacterLength(const InlineTextBox&, size_t startPosition, size_t length);
@@ -133,9 +137,6 @@ public:
 
     static bool hasHangableStopOrCommaEnd(const InlineTextItem&, const Style::ComputedStyle&);
     static float hangableStopOrCommaEndWidth(const InlineTextItem&, const Style::ComputedStyle&);
-
-    static bool canUseSimplifiedTextMeasuring(StringView, const FontCascade&, const Style::ComputedStyle* firstLineStyle);
-    static bool hasPositionDependentContentWidth(StringView);
 
     NODELETE static char32_t lastBaseCharacterFromText(StringView);
 };

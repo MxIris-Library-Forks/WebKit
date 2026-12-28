@@ -64,16 +64,14 @@ static ShapedGlyphRun missingGlyphRun(const Font& primaryFont, std::span<const c
     advances.reserveInitialCapacity(end - begin);
     stringIndices.reserveInitialCapacity(end - begin);
     FloatSize missingGlyphAdvance { primaryFont.widthForGlyph(missingGlyph), 0 };
-    unsigned characterIndex = begin;
-    for (auto character : StringView { characters.subspan(begin, end - begin) }.codePoints()) {
+    for (auto [index, character] : StringView { characters.subspan(begin, end - begin) }.codePointsWithIndices()) {
         // https://drafts.csswg.org/css-text-3/#white-space-processing
         // "Unsupported Default_ignorable characters must be ignored for text rendering."
         // They still need a glyph, so that they aren't treated as part of the previous character's glyph.
         bool isIgnored = isCharacterWhoseGlyphsShouldBeDeletedForTextRendering(character);
         glyphs.append(isIgnored ? deletedGlyph : missingGlyph);
         advances.append(isIgnored ? FloatSize { } : missingGlyphAdvance);
-        stringIndices.append(characterIndex);
-        characterIndex += U16_LENGTH(character);
+        stringIndices.append(begin + index);
     }
     if (!isLTR) {
         glyphs.reverse();
@@ -83,69 +81,20 @@ static ShapedGlyphRun missingGlyphRun(const Font& primaryFont, std::span<const c
     return glyphRun;
 }
 
-class ComplexTextBuilder::ShapingClient final : public TextShaper::Client {
-public:
-    ShapingClient(ShapedGlyphRuns& glyphRuns, const FontCascade& fontCascade, const Font& font, std::span<const char16_t> characters, char32_t firstCharacter, bool isLTR)
-        : m_glyphRuns(glyphRuns)
-        , m_fontCascade(fontCascade)
-        , m_font(font)
-        , m_characters(characters)
-        , m_firstCharacter(firstCharacter)
-        , m_isLTR(isLTR)
-    {
+static RefPtr<const Font> fontInFallbackList(const FontCascade& fontCascade, char32_t firstCharacter, const TextShaper::SubstitutedFont& substitutedFont)
+{
+    Ref fonts = *fontCascade.fonts();
+    for (unsigned fallbackIndex = 0; ; ++fallbackIndex) {
+        CheckedRef fontRanges = fontCascade.fallbackRangesAt(fonts, fallbackIndex);
+        if (fontRanges->isNull())
+            return nullptr;
+        RefPtr font = fontRanges->fontForCharacter(firstCharacter);
+        if (font && substitutedFont.isSameFont(font->platformData()))
+            return font;
     }
+}
 
-    ShapedGlyphRun& createRun() final
-    {
-        m_glyphRuns.constructAndAppend();
-        return m_glyphRuns.last();
-    }
-
-    void didShapeRun(ShapedGlyphRun& glyphRun, const TextShaper::SubstitutedFont* substitutedFont) final
-    {
-        if (!substitutedFont) {
-            glyphRun.font = m_font.ptr();
-            return;
-        }
-
-        glyphRun.font = fontInFallbackList(*substitutedFont);
-        if (glyphRun.font)
-            return;
-
-        if (substitutedFont->isLastResort()) {
-            glyphRun = missingGlyphRun(protect(m_fontCascade.primaryFont()), m_characters, glyphRun.stringBegin, glyphRun.stringEnd, m_isLTR);
-            return;
-        }
-
-        Ref systemFallbackFont = protect(FontCache::forCurrentThread())->fontForPlatformData(substitutedFont->platformData());
-        // Keep this system fallback alive. The cached glyph buffer references it only weakly.
-        protect(m_fontCascade.fonts())->addSystemFallbackFont(systemFallbackFont.copyRef());
-        glyphRun.font = WTF::move(systemFallbackFont);
-    }
-
-private:
-    RefPtr<const Font> fontInFallbackList(const TextShaper::SubstitutedFont& substitutedFont) const
-    {
-        Ref fonts = *m_fontCascade.fonts();
-        for (unsigned fallbackIndex = 0; ; ++fallbackIndex) {
-            auto& fontRanges = m_fontCascade.fallbackRangesAt(fonts, fallbackIndex);
-            if (fontRanges.isNull())
-                return nullptr;
-            RefPtr font = fontRanges.fontForCharacter(m_firstCharacter);
-            if (font && substitutedFont.isSameFont(font->platformData()))
-                return font;
-        }
-    }
-
-    ShapedGlyphRuns& m_glyphRuns;
-    const FontCascade& m_fontCascade;
-    const Ref<const Font> m_font;
-    std::span<const char16_t> m_characters;
-    char32_t m_firstCharacter;
-    bool m_isLTR;
-};
-
-auto ComplexTextBuilder::shape(const FontCascade& fontCascade, const TextRun& run, WritingDirection writingDirection) -> ShapedGlyphRuns
+ShapedGlyphRuns ComplexTextBuilder::shape(const FontCascade& fontCascade, const TextRun& run, WritingDirection writingDirection)
 {
     if (!run.length() || !fontCascade.size())
         return { };
@@ -172,12 +121,25 @@ auto ComplexTextBuilder::shape(const FontCascade& fontCascade, const TextRun& ru
                 // FIXME: This code path does not support small caps.
                 U16_GET(characters, 0, 0, characters.size(), firstCharacter);
                 Ref fonts = *fontCascade.fonts();
-                font = fontCascade.fallbackRangesAt(fonts, 0).fontForCharacter(firstCharacter);
+                font = protect(fontCascade.fallbackRangesAt(fonts, 0))->fontForCharacter(firstCharacter);
                 if (!font)
-                    font = &fontCascade.fallbackRangesAt(fonts, 0).fontForFirstRange();
+                    font = &protect(fontCascade.fallbackRangesAt(fonts, 0))->fontForFirstRange();
             }
-            ShapingClient client(glyphRuns, fontCascade, *font, characters, firstCharacter, run.ltr());
-            shaper.shape(*font, characters, allowsPlatformFontFallback, borrow(fontRun.precomposedClusters)->span(), client);
+            shaper.shape(*font, characters, allowsPlatformFontFallback, borrow(fontRun.precomposedClusters)->span(), glyphRuns, [&](ShapedGlyphRun& glyphRun, const TextShaper::SubstitutedFont& substitutedFont) {
+                glyphRun.font = fontInFallbackList(fontCascade, firstCharacter, substitutedFont);
+                if (glyphRun.font)
+                    return;
+
+                if (substitutedFont.isLastResort()) {
+                    glyphRun = missingGlyphRun(protect(fontCascade.primaryFont()), characters, glyphRun.stringBegin, glyphRun.stringEnd, run.ltr());
+                    return;
+                }
+
+                Ref systemFallbackFont = protect(FontCache::forCurrentThread())->fontForPlatformData(substitutedFont.platformData());
+                // Keep this system fallback alive. The cached glyph buffer references it only weakly.
+                protect(fontCascade.fonts())->addSystemFallbackFont(systemFallbackFont.copyRef());
+                glyphRun.font = WTF::move(systemFallbackFont);
+            });
         } else
             glyphRuns.append(missingGlyphRun(protect(fontCascade.primaryFont()), characters, 0, characters.size(), run.ltr()));
 
@@ -213,9 +175,7 @@ ShapedText ComplexTextBuilder::buildFromGlyphRuns(const FontCascade& fontCascade
     FloatSize lastAdvance;
     FloatSize lastOffset;
     auto setLastPaintAdvance = [&](FloatSize nextOffset) {
-        auto paintAdvance = lastAdvance + nextOffset - lastOffset;
-        // Shaped positions are y-up, and the glyph buffer's are y-down.
-        glyphBuffer.advanceAt(glyphBuffer.size() - 1) = makeGlyphBufferAdvance(paintAdvance.width(), -paintAdvance.height());
+        glyphBuffer.advanceAt(glyphBuffer.size() - 1) = makeGlyphBufferAdvance(lastAdvance + nextOffset - lastOffset);
     };
 
     size_t totalGlyphCount = 0;
@@ -336,7 +296,7 @@ ShapedText ComplexTextBuilder::buildFromGlyphRuns(const FontCascade& fontCascade
 
             auto offset = i ? shapedOrigin : initialAdvance;
             if (glyphBuffer.isEmpty())
-                glyphBuffer.setInitialAdvance(makeGlyphBufferAdvance(offset.width(), -offset.height()));
+                glyphBuffer.setInitialAdvance(makeGlyphBufferAdvance(offset));
             else
                 setLastPaintAdvance(offset);
             glyphBuffer.add(glyph, font, makeGlyphBufferAdvance(), characterIndex, FloatPoint(autospace, 0));
@@ -348,7 +308,7 @@ ShapedText ComplexTextBuilder::buildFromGlyphRuns(const FontCascade& fontCascade
             if (glyphOverflow) {
                 // FIXME: Apply the origin's x as well, so marks moved sideways get the right horizontal bounds.
                 auto bounds = boundsForGlyphs[i];
-                bounds.move(boundsOrigin.x(), boundsOrigin.y() - shapedOrigin.height());
+                bounds.move(boundsOrigin.x(), boundsOrigin.y() + shapedOrigin.height());
                 glyphBounds.include(bounds);
                 boundsOrigin.move(advance);
             }

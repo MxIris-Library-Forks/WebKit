@@ -54,6 +54,27 @@ std::optional<char32_t> SmallCapsSynthesis::capitalIgnoringLanguageAndContext(ch
     return capital;
 }
 
+static bool needsSynthesisForCaps(const Font& font, FontVariantCaps variantCaps)
+{
+    switch (variantCaps) {
+    case FontVariantCaps::Small:
+        return !font.supportsSmallCaps();
+    case FontVariantCaps::AllSmall:
+        return !font.supportsAllSmallCaps();
+    case FontVariantCaps::Petite:
+        return !font.supportsPetiteCaps();
+    case FontVariantCaps::AllPetite:
+        return !font.supportsAllPetiteCaps();
+    case FontVariantCaps::Normal:
+    case FontVariantCaps::Unicase:
+    case FontVariantCaps::Titling:
+        // These are never synthesized.
+        return false;
+    }
+    ASSERT_NOT_REACHED();
+    return false;
+}
+
 bool SmallCapsSynthesis::needsSynthesis(const Font* font, char32_t character) const
 {
     if (!font || font->isSystemFontFallbackPlaceholder())
@@ -62,7 +83,7 @@ bool SmallCapsSynthesis::needsSynthesis(const Font* font, char32_t character) co
         return false;
     if (m_appliesToAllCharacters ? isUnicodeCompatibleASCIIWhitespace(character) : !capitalIgnoringLanguageAndContext(character))
         return false;
-    return !font->variantCapsSupportedForSynthesis(m_fontDescription.variantCaps());
+    return needsSynthesisForCaps(*font, m_fontDescription.variantCaps());
 }
 
 void SmallCapsSynthesis::setCurrentCharacter(const Font* font, char32_t character)
@@ -77,7 +98,7 @@ void SmallCapsSynthesis::setCurrentCharacter(const Font* font, char32_t characte
     }
     if (!isSynthesizing() && needsSynthesis(font, character)) {
         m_fullSizeFont = font->noSynthesizableFeaturesFont();
-        m_smallFont = m_fullSizeFont->smallCapsFont(m_fontDescription);
+        m_smallFont = protect(m_fullSizeFont)->smallCapsFont(m_fontDescription);
     }
     m_isSmall = isSynthesizing() && (m_appliesToAllCharacters || capitalIgnoringLanguageAndContext(character));
 }

@@ -501,19 +501,17 @@ void TextBoxPainter::paintForegroundAndDecorations()
         FloatRect textDecorationSelectionClipOutRect;
         if ((m_paintInfo.paintBehavior.contains(PaintBehavior::ExcludeSelection)) && selectionStart < selectionEnd && selectionEnd <= length) {
             textDecorationSelectionClipOutRect = m_paintRect;
-            float logicalWidthBeforeRange;
-            float logicalWidthAfterRange;
-            float logicalSelectionWidth = fontCascade().widthOfTextRange(m_visibleContent.textRun, selectionStart, selectionEnd, logicalWidthBeforeRange, logicalWidthAfterRange);
+            auto widths = fontCascade().subrangeWidths(m_visibleContent.textRun, selectionStart, selectionEnd);
             // FIXME: Do we need to handle vertical bottom to top text?
             if (!textBox().isHorizontal()) {
-                textDecorationSelectionClipOutRect.move(0, logicalWidthBeforeRange);
-                textDecorationSelectionClipOutRect.setHeight(logicalSelectionWidth);
+                textDecorationSelectionClipOutRect.move(0, widths.before);
+                textDecorationSelectionClipOutRect.setHeight(widths.subrange);
             } else if (textBox().direction() == TextDirection::RTL) {
-                textDecorationSelectionClipOutRect.move(logicalWidthAfterRange, 0);
-                textDecorationSelectionClipOutRect.setWidth(logicalSelectionWidth);
+                textDecorationSelectionClipOutRect.move(widths.after, 0);
+                textDecorationSelectionClipOutRect.setWidth(widths.subrange);
             } else {
-                textDecorationSelectionClipOutRect.move(logicalWidthBeforeRange, 0);
-                textDecorationSelectionClipOutRect.setWidth(logicalSelectionWidth);
+                textDecorationSelectionClipOutRect.move(widths.before, 0);
+                textDecorationSelectionClipOutRect.setWidth(widths.subrange);
             }
         }
 
@@ -528,7 +526,7 @@ void TextBoxPainter::paintForegroundAndDecorations()
                 auto snappedPaintRect = snapRectToDevicePixelsWithWritingDirection(LayoutRect { m_paintRect }, m_renderer->documentState().deviceScaleFactor, m_visibleContent.textRun.ltr());
                 if (startOffset || endOffset != m_visibleContent.textRun.length()) {
                     LayoutRect selectionRect = { m_paintRect.x(), m_paintRect.y(), m_paintRect.width(), m_paintRect.height() };
-                    fontCascade().adjustSelectionRectForText(m_renderer->canUseSimplifiedTextMeasuring(), m_visibleContent.textRun, selectionRect, startOffset, endOffset);
+                    fontCascade().adjustSelectionRectForText(m_visibleContent.textRun, m_renderer->layoutBox().textAnalysis(), selectionRect, startOffset, endOffset);
                     snappedPaintRect = snapRectToDevicePixelsWithWritingDirection(selectionRect, m_renderer->documentState().deviceScaleFactor, m_visibleContent.textRun.ltr());
                 }
                 auto decorationPaintRect = writingMode().isHorizontal() ? FloatRect { snappedPaintRect.x(), m_paintRect.y(), snappedPaintRect.width(), snappedPaintRect.height() } : snappedPaintRect;
@@ -648,7 +646,7 @@ LayoutRect TextBoxPainter::measuredSelectionRectForRange(unsigned startOffset, u
 
         buildTextForShaping(shapedContent, makeIterator(), true);
         if (shapedContent.text.isEmpty()) {
-            fontCascade().adjustSelectionRectForText(m_renderer->canUseSimplifiedTextMeasuring(), m_visibleContent.textRun, rect, startOffset, endOffset);
+            fontCascade().adjustSelectionRectForText(m_visibleContent.textRun, m_renderer->layoutBox().textAnalysis(), rect, startOffset, endOffset);
             return rect;
         }
         rect.setX(rect.x() - shapedContent.textBoxVisualLeft);
@@ -668,11 +666,11 @@ LayoutRect TextBoxPainter::measuredSelectionRectForRange(unsigned startOffset, u
             },
         } };
 
-        fontCascade().adjustSelectionRectForText(false, run, rect, adjustedStartOffset, adjustedStartOffset + rangeLength);
+        fontCascade().adjustSelectionRectForText(run, { }, rect, adjustedStartOffset, adjustedStartOffset + rangeLength);
         return rect;
     }
 
-    fontCascade().adjustSelectionRectForText(m_renderer->canUseSimplifiedTextMeasuring(), m_visibleContent.textRun, rect, startOffset, endOffset);
+    fontCascade().adjustSelectionRectForText(m_visibleContent.textRun, m_renderer->layoutBox().textAnalysis(), rect, startOffset, endOffset);
     return rect;
 }
 
@@ -826,7 +824,7 @@ void TextBoxPainter::paintForeground(const StyledMarkedText& markedText)
     GraphicsContextStateSaver clipStateSaver(context, false);
     if (markedText.style.textStyles.strokeWidth > 0 && markedText.endOffset < m_visibleContent.textRun.length()) {
         LayoutRect segmentRect { m_paintRect };
-        fontCascade().adjustSelectionRectForText(m_renderer->canUseSimplifiedTextMeasuring(), m_visibleContent.textRun, segmentRect, markedText.startOffset, markedText.endOffset);
+        fontCascade().adjustSelectionRectForText(m_visibleContent.textRun, m_renderer->layoutBox().textAnalysis(), segmentRect, markedText.startOffset, markedText.endOffset);
         auto snapped = snapRectToDevicePixelsWithWritingDirection(segmentRect, m_renderer->documentState().deviceScaleFactor, m_visibleContent.textRun.ltr());
         static constexpr float overflowSlack = 4096;
         bool ltr = m_visibleContent.textRun.ltr();
@@ -1533,10 +1531,9 @@ void TextBoxPainter::paintCompositionUnderline(const CompositionUnderline& under
     if (paintEnd <= paintStart)
         return;
     if (!useWholeWidth) {
-        float widthBeforeRange;
-        float widthAfterRange;
-        width = fontCascade().widthOfTextRange(m_visibleContent.textRun, paintStart - m_visibleContent.selectableRange.start, paintEnd - m_visibleContent.selectableRange.start, widthBeforeRange, widthAfterRange);
-        start = m_visibleContent.textRun.ltr() ? widthBeforeRange : widthAfterRange;
+        auto widths = fontCascade().subrangeWidths(m_visibleContent.textRun, paintStart - m_visibleContent.selectableRange.start, paintEnd - m_visibleContent.selectableRange.start);
+        width = widths.subrange;
+        start = m_visibleContent.textRun.ltr() ? widths.before : widths.after;
     }
 
     fillCompositionUnderline(start, width, underline, radii, hasLiveConversion);
@@ -1753,7 +1750,7 @@ FloatRect calculateDocumentMarkerBounds(const InlineIterator::TextBoxIterator& t
     auto visibleContent = textBox->visibleContent();
     if (markedText.startOffset || markedText.endOffset != visibleContent.selectableRange.clamp(textBox->end())) {
         auto selectionRect = LayoutRect { 0_lu, y, 0_lu, height };
-        font.adjustSelectionRectForText(textBox->renderer().canUseSimplifiedTextMeasuring(), visibleContent.textRun, selectionRect, markedText.startOffset, markedText.endOffset);
+        font.adjustSelectionRectForText(visibleContent.textRun, textBox->renderer().layoutBox().textAnalysis(), selectionRect, markedText.startOffset, markedText.endOffset);
         return selectionRect;
     }
 

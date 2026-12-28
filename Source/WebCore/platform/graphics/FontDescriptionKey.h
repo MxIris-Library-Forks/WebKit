@@ -132,16 +132,11 @@ struct FontDescriptionKey {
 private:
     static unsigned makeFlagsKey(const FontDescription& description)
     {
-        return static_cast<unsigned>(description.script()) << 14
-            | static_cast<unsigned>(description.variantEmoji()) << 12
-            | static_cast<unsigned>(description.shouldAllowUserInstalledFonts()) << 11
-            | static_cast<unsigned>(description.opticalSizing()) << 10
-            | static_cast<unsigned>(description.textRenderingMode()) << 8
-            | static_cast<unsigned>(description.fontSynthesisSmallCaps()) << 7
-            | static_cast<unsigned>(description.fontSynthesisStyle()) << 5
-            | static_cast<unsigned>(description.fontSynthesisWeight()) << 4
-            | static_cast<unsigned>(description.widthVariant()) << 2
-            | static_cast<unsigned>(description.nonCJKGlyphOrientation()) << 1
+        return static_cast<unsigned>(description.shouldAllowUserInstalledFonts()) << 8
+            | static_cast<unsigned>(description.resolvedOpticalSizing()) << 6
+            | static_cast<unsigned>(description.fontSynthesisStyle()) << 4
+            | static_cast<unsigned>(description.fontSynthesisWeight()) << 3
+            | static_cast<unsigned>(description.widthVariant()) << 1
             | static_cast<unsigned>(description.orientation()) << 0;
     }
 

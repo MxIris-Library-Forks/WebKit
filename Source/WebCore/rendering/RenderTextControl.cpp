@@ -41,6 +41,7 @@
 #include "ScrollbarTheme.h"
 #include "StylePrimitiveNumericTypes+Evaluation.h"
 #include "TextControlInnerElements.h"
+#include "TextUtil.h"
 #include "VisiblePosition.h"
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/unicode/CharacterNames.h>
@@ -151,13 +152,12 @@ float RenderTextControl::getAverageCharWidth()
 {
     CheckedRef style = this->style();
     auto& font = style->fontCascade();
-    float width;
-    if (font.fastAverageCharWidthIfAvailable(width))
-        return width;
+    if (auto width = font.fastAverageCharWidthIfAvailable())
+        return *width;
 
     const char16_t ch = '0';
     const String str = span(ch);
-    TextRun textRun = constructTextRun(str, style);
+    auto textRun = Layout::TextUtil::textRunForMeasuring(str, style);
     return font.width(textRun);
 }
 

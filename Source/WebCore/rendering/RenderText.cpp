@@ -399,7 +399,7 @@ static LayoutRect selectionRectForTextBox(const InlineIterator::TextBox& textBox
 
     auto& textRun = visibleContent.textRun;
     if (clampedStart || clampedEnd != textRun.length())
-        textBox.fontCascade().adjustSelectionRectForText(textBox.renderer().canUseSimplifiedTextMeasuring(), textRun, selectionRect, clampedStart, clampedEnd);
+        textBox.fontCascade().adjustSelectionRectForText(textRun, textBox.renderer().layoutBox().textAnalysis(), selectionRect, clampedStart, clampedEnd);
 
     if (!textBox.writingMode().isLogicalLeftLineLeft())
         selectionRect.setX(textRect.width() - selectionRect.maxX());
@@ -424,19 +424,12 @@ static unsigned offsetForPositionInRun(const InlineIterator::TextBox& textBox, f
     return textBox.fontCascade().offsetForPosition(textBox.textRun(InlineIterator::TextRunMode::Editing), runPosition, true);
 }
 
-static FontCascade::CodePath computeFontCodePath(const String& text, bool containsOnlyASCII)
-{
-    ASSERT(containsOnlyASCII == text.impl()->containsOnlyASCII());
-    return (containsOnlyASCII || text.is8Bit()) ? FontCascade::CodePath::Simple : FontCascade::characterRangeCodePath(text.span16());
-}
-
 inline RenderText::RenderText(Type type, Node& node, const String& text, std::optional<SynthesizedGlyph> contentGlyph)
     : RenderObject(type, node, TypeFlag::IsText, { })
     // The initial values of an anonymous inline box. The inherited ones come on attach, see inheritStyleFromParent().
     , Layout::InlineTextBox(Style::ComputedStyle::defaultStyleSingleton(), contentGlyph)
     , m_text(text)
     , m_containsOnlyASCII(text.impl()->containsOnlyASCII())
-    , m_fontCodePath(std::to_underlying(computeFontCodePath(m_text, m_containsOnlyASCII)))
 {
     ASSERT(!m_text.isNull());
     ASSERT(isRenderText());
@@ -503,7 +496,7 @@ void RenderText::inheritStyleFromParent()
     // Measuring depends on the first-line font. It can change with the parent style or with a move to another parent,
     // which doesn't run StyleChangeInvalidation::invalidateTextAfterChange().
     if (mayHaveFirstLineStyle)
-        LayoutIntegration::BoxTreeUpdater::updateSimplifiedMeasuring(*this);
+        LayoutIntegration::BoxTreeUpdater::updateTextAnalysis(*this);
 }
 
 void RenderText::setStyleInheritedFromDisplayContentsParent(UniqueRef<Style::ComputedStyle>&& style)
@@ -1245,35 +1238,10 @@ void RenderText::setRenderedText(const String& newText)
     if (!style->textTransform().isNone())
         m_text = applyTextTransform(style, m_text, previousCharacter());
 
-    // At rendering time, if certain fonts are used, these characters get swapped out with higher-quality PUA characters.
-    // See RenderBlock::updateSecurityDiscCharacters().
-    switch (style->textSecurity()) {
-    case TextSecurity::None:
-        break;
-#if !PLATFORM(IOS_FAMILY)
-    // We use the same characters here as for list markers.
-    // See listMarkerTextContent() in RenderListItem.cpp.
-    case TextSecurity::Circle:
-        secureText(whiteBullet);
-        break;
-    case TextSecurity::Disc:
-        secureText(bullet);
-        break;
-    case TextSecurity::Square:
-        secureText(blackSquare);
-        break;
-#else
-    // FIXME: Why this quirk on iOS?
-    case TextSecurity::Circle:
-    case TextSecurity::Disc:
-    case TextSecurity::Square:
-        secureText(blackCircle);
-        break;
-#endif
-    }
+    if (auto maskingCharacter = Layout::TextUtil::maskingCharacter(style->textSecurity()))
+        secureText(*maskingCharacter);
 
     m_containsOnlyASCII = text().containsOnlyASCII();
-    m_fontCodePath = std::to_underlying(computeFontCodePath(text(), m_containsOnlyASCII));
 
     if (m_text != originalText) {
         originalTextMap().set(*this, originalText);

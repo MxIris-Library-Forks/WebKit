@@ -128,7 +128,7 @@ JSTestNamedDeleterThrowingException::JSTestNamedDeleterThrowingException(Structu
 {
 }
 
-static_assert(!std::is_base_of<ActiveDOMObject, TestNamedDeleterThrowingException>::value, "Interface is not marked as [ActiveDOMObject] even though implementation class subclasses ActiveDOMObject.");
+static_assert(!std::is_base_of<ActiveDOMObject, TestNamedDeleterThrowingException>::value, "Interface is not marked as [ActiveDOMObject] even though implementation class derives from ActiveDOMObject.");
 
 JSTestNamedDeleterThrowingException* JSTestNamedDeleterThrowingException::create(JSC::Structure* structure, JSDOMGlobalObject* globalObject, Ref<TestNamedDeleterThrowingException>&& impl)
 {
@@ -220,7 +220,7 @@ void JSTestNamedDeleterThrowingException::getOwnPropertyNames(JSObject* object, 
     auto* thisObject = uncheckedDowncast<JSTestNamedDeleterThrowingException>(object);
     ASSERT_GC_OBJECT_INHERITS(object, info());
     SUPPRESS_UNCOUNTED_ARG SUPPRESS_UNCHECKED_ARG for (auto& propertyName : thisObject->wrapped().supportedPropertyNames())
-        propertyNames.add(Identifier::fromString(vm, propertyName));
+        propertyNames.add(Identifier::fromString(vm, propertyName.impl()));
     JSObject::getOwnPropertyNames(object, lexicalGlobalObject, propertyNames, mode);
 }
 

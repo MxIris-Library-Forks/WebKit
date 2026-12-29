@@ -3017,7 +3017,7 @@ enum class WebCore::IncludeSecureCookies : bool;
     int64_t m_identifier;
     bool m_alwaysStream;
     Vector<uint8_t> m_boundary;
-    [NotSerialized] std::optional<uint64_t> m_lengthInBytes;
+    [NotSerialized] std::atomic<uint64_t> m_lengthInBytes;
     [NotSerialized] RefPtr<WebCore::PendingStreamState> m_pendingStreamState;
 };
 
@@ -6403,7 +6403,7 @@ struct WebCore::SerializedScriptValueInternals {
     [NotSerialized] std::unique_ptr<Vector<RefPtr<JSC::SharedArrayBufferContents>>> wasmMemoryHandlesArray;
 #endif
     [NotSerialized] Vector<WebCore::URLKeepingBlobAlive> blobHandles;
-    [NotSerialized] Vector<AtomString> sharedStrings;
+    [NotSerialized] Vector<RefPtr<AtomStringImpl>> sharedStrings;
     [NotSerialized] uint64_t memoryCost;
 };
 

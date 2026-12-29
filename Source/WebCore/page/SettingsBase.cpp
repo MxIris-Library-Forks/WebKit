@@ -328,10 +328,6 @@ void SettingsBase::resetToConsistentState()
     setAllowedMediaVideoCodecIDs(std::nullopt);
     setAllowedMediaAudioCodecIDs(std::nullopt);
     setAllowedMediaCaptionFormatTypes(std::nullopt);
-
-    m_oneLineTextMultiplierCoefficient = defaultOneLineTextMultiplierCoefficient;
-    m_multiLineTextMultiplierCoefficient = defaultMultiLineTextMultiplierCoefficient;
-    m_maxTextAutosizingScaleIncrease = defaultMaxTextAutosizingScaleIncrease;
 }
 
 // MARK - onChange handlers
@@ -354,6 +350,7 @@ void SettingsBase::setNeedsRelayoutAllFrames()
         if (CheckedPtr ownerRenderer = localFrame->ownerRenderer())
             ownerRenderer->setNeedsLayoutAndInvalidateContentLogicalWidths();
     }
+    renderTreeSettingChanged();
 }
 
 void SettingsBase::updateDisplayEDRHeadroom()
@@ -418,19 +415,6 @@ void SettingsBase::iceCandidateFilteringEnabledChanged()
         protect(m_page)->enableICECandidateFiltering();
     else
         protect(m_page)->disableICECandidateFiltering();
-}
-
-void SettingsBase::shouldEnableTextAutosizingBoostChanged()
-{
-    if (!m_page)
-        return;
-
-    bool boostAutosizing = m_page->settings().shouldEnableTextAutosizingBoost();
-    m_oneLineTextMultiplierCoefficient = boostAutosizing ? boostedOneLineTextMultiplierCoefficient : defaultOneLineTextMultiplierCoefficient;
-    m_multiLineTextMultiplierCoefficient = boostAutosizing ? boostedMultiLineTextMultiplierCoefficient : defaultMultiLineTextMultiplierCoefficient;
-    m_maxTextAutosizingScaleIncrease = boostAutosizing ? boostedMaxTextAutosizingScaleIncrease : defaultMaxTextAutosizingScaleIncrease;
-
-    setNeedsRecalcStyleInAllFrames();
 }
 
 void SettingsBase::textAutosizingUsesIdempotentModeChanged()
@@ -556,6 +540,7 @@ void SettingsBase::useSystemAppearanceChanged()
 {
     if (m_page)
         protect(m_page)->useSystemAppearanceChanged();
+    renderTreeSettingChanged();
 }
 
 void SettingsBase::fontFallbackPrefersPictographsChanged()

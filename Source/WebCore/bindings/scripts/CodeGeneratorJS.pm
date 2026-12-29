@@ -809,6 +809,24 @@ sub GetCustomIsReachable
     return $interface->extendedAttributes->{CustomIsReachable};
 }
 
+sub AssertEventTargetHasWrapperLifetimeStrategy
+{
+    my $interface = shift;
+
+    my $interfaceName = $interface->type->name;
+    return if $interfaceName eq "EventTarget";
+    return if !$codeGenerator->InheritsInterface($interface, "EventTarget");
+    return if $interface->extendedAttributes->{SuppressToJSObject};
+    return if $codeGenerator->InheritsInterface($interface, "Node");
+    return if IsDOMGlobalObject($interface);
+    return if $codeGenerator->InheritsExtendedAttribute($interface, "ActiveDOMObject");
+    return if $codeGenerator->InheritsExtendedAttribute($interface, "GenerateIsReachable");
+    return if $codeGenerator->InheritsExtendedAttribute($interface, "CustomIsReachable");
+
+    assert("${interfaceName} is an EventTarget but nothing keeps its JS wrapper (and thus its event listeners) alive while events may be dispatched. "
+        . "Use [ActiveDOMObject], [GenerateIsReachable] or [CustomIsReachable].");
+}
+
 sub IsDOMGlobalObject
 {
     my $interface = shift;
@@ -1191,11 +1209,11 @@ sub GenerateGetOwnPropertyNames
     if ($namedGetterOperation) {
         if (!$interface->extendedAttributes->{LegacyUnenumerableNamedProperties}) {
             push(@$outputArray, "    SUPPRESS_UNCOUNTED_ARG SUPPRESS_UNCHECKED_ARG for (auto& propertyName : thisObject->wrapped().supportedPropertyNames())\n");
-            push(@$outputArray, "        propertyNames.add(Identifier::fromString(vm, propertyName));\n");
+            push(@$outputArray, "        propertyNames.add(Identifier::fromString(vm, propertyName.impl()));\n");
         } else {
             push(@$outputArray, "    if (mode == DontEnumPropertiesMode::Include) {\n");
             push(@$outputArray, "        SUPPRESS_UNCOUNTED_ARG SUPPRESS_UNCHECKED_ARG for (auto& propertyName : thisObject->wrapped().supportedPropertyNames())\n");
-            push(@$outputArray, "            propertyNames.add(Identifier::fromString(vm, propertyName));\n");
+            push(@$outputArray, "            propertyNames.add(Identifier::fromString(vm, propertyName.impl()));\n");
             push(@$outputArray, "    }\n");
         }
     }
@@ -5155,7 +5173,7 @@ sub GenerateImplementation
             AddToImplIncludes("WebCoreJSClientData.h");
             my $conditionalString = $codeGenerator->GenerateConditionalString($operation);
             push(@implContent, "#if ${conditionalString}\n") if $conditionalString;
-            push(@implContent, "    putDirect(vm, builtinNames(vm)." . $operation->name . "PrivateName(), JSFunction::create(vm, realm(), 0, String(), " . GetFunctionName($interface, $className, $operation) . ", ImplementationVisibility::Public), JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontEnum);\n");
+            push(@implContent, "    putDirect(vm, builtinNames(vm)." . $operation->name . "PrivateName(), JSFunction::create(vm, realm(), 0, nullptr, " . GetFunctionName($interface, $className, $operation) . ", ImplementationVisibility::Public), JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontEnum);\n");
             push(@implContent, "#endif\n") if $conditionalString;
         }
 
@@ -5296,12 +5314,14 @@ sub GenerateImplementation
         push(@finishCreation, "    ASSERT(inherits(info()));\n\n");
     }
 
+    AssertEventTargetHasWrapperLifetimeStrategy($interface);
+
     if (!$codeGenerator->InheritsExtendedAttribute($interface, "JSBuiltin")) {
         AddToImplIncludes("ActiveDOMObject.h");
         if ($codeGenerator->InheritsExtendedAttribute($interface, "ActiveDOMObject")) {
-            push(@implContent, "static_assert(std::is_base_of<ActiveDOMObject, ${implType}>::value, \"Interface is marked as [ActiveDOMObject] but implementation class does not subclass ActiveDOMObject.\");\n\n");
+            push(@implContent, "static_assert(std::is_base_of<ActiveDOMObject, ${implType}>::value, \"Interface is marked as [ActiveDOMObject] but implementation class does not derive from ActiveDOMObject.\");\n\n");
         } elsif (!$codeGenerator->InheritsExtendedAttribute($interface, "CustomIsReachable")) {
-            push(@implContent, "static_assert(!std::is_base_of<ActiveDOMObject, ${implType}>::value, \"Interface is not marked as [ActiveDOMObject] even though implementation class subclasses ActiveDOMObject.\");\n\n");
+            push(@implContent, "static_assert(!std::is_base_of<ActiveDOMObject, ${implType}>::value, \"Interface is not marked as [ActiveDOMObject] even though implementation class derives from ActiveDOMObject.\");\n\n");
         }
     }
 

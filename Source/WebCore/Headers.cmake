@@ -1874,6 +1874,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     loader/images/sizing/DefaultSizing.h
     loader/images/sizing/ImageSizingContext.h
     loader/images/sizing/NaturalDimensions.h
+    loader/images/sizing/NaturalSize.h
     loader/images/sizing/ObjectSizeNegotiation.h
 
     loader/images/svg/SVGImage.h
@@ -3014,7 +3015,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/RenderTheme.h
     rendering/RenderTreeAsText.h
     rendering/RenderTreeDocumentState.h
-    rendering/RenderTreePageSettings.h
     rendering/RenderVideo.h
     rendering/RenderVideoInlines.h
     rendering/RenderView.h
@@ -3721,6 +3721,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     ${WebCore_DERIVED_SOURCES_DIR}/NodeName.h
     ${WebCore_DERIVED_SOURCES_DIR}/QuirkBehaviorID.h
     ${WebCore_DERIVED_SOURCES_DIR}/QuirksAccessors.h
+    ${WebCore_DERIVED_SOURCES_DIR}/RenderTreePageSettings.h
     ${WebCore_DERIVED_SOURCES_DIR}/SVGNames.h
     ${WebCore_DERIVED_SOURCES_DIR}/Settings.h
     ${WebCore_DERIVED_SOURCES_DIR}/StyleComputedStyleProperties.h

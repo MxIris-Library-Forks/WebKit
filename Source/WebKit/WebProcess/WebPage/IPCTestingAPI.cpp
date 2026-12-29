@@ -2809,7 +2809,7 @@ JSValueRef JSIPC::serializedTypeInfo(JSContextRef context, JSObjectRef thisObjec
             RETURN_IF_EXCEPTION(scope, JSValueMakeUndefined(context));
         }
 
-        object->putDirect(vm, JSC::Identifier::fromString(vm, String(type.name)), membersArray);
+        object->putDirect(vm, JSC::Identifier::fromString(vm, String(type.name).impl()), membersArray);
         RETURN_IF_EXCEPTION(scope, JSValueMakeUndefined(context));
     }
 
@@ -2869,7 +2869,7 @@ JSValueRef JSIPC::serializedEnumInfo(JSContextRef context, JSObjectRef thisObjec
         enumObject->putDirect(vm, JSC::Identifiers::sizeAtom(), JSC::jsNumber(enumeration.size));
         RETURN_IF_EXCEPTION(scope, JSValueMakeUndefined(context));
 
-        object->putDirect(vm, JSC::Identifier::fromString(vm, String(enumeration.name)), enumObject);
+        object->putDirect(vm, JSC::Identifier::fromString(vm, String(enumeration.name).impl()), enumObject);
         RETURN_IF_EXCEPTION(scope, JSValueMakeUndefined(context));
     }
 
@@ -3045,8 +3045,11 @@ JSValueRef JSIPC::messages(JSContextRef context, JSObjectRef thisObject, JSStrin
     auto dispatchedFromIdent = JSC::Identifiers::dispatchedFromAtom();
     auto dispatchedToIdent = JSC::Identifiers::dispatchedToAtom();
     auto isAsyncReplyIdent = JSC::Identifiers::isAsyncReplyAtom();
-    for (unsigned i = 0; i < static_cast<unsigned>(IPC::MessageName::Last); ++i) {
+    for (unsigned i = 0; i < static_cast<unsigned>(IPC::MessageName::Count); ++i) {
         auto name = static_cast<IPC::MessageName>(i);
+        // A message that this build compiles out has a number and nothing else.
+        if (IPC::receiverName(name) == IPC::ReceiverName::Invalid)
+            continue;
 
         JSC::JSObject* dictionary = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype());
         RETURN_IF_EXCEPTION(scope, JSValueMakeUndefined(context));

@@ -50,12 +50,16 @@ WTF_MAKE_TZONE_ALLOCATED_IMPL(WebXRBoundedReferenceSpace);
 
 Ref<WebXRBoundedReferenceSpace> WebXRBoundedReferenceSpace::create(Document& document, WebXRSession& session, XRReferenceSpaceType type)
 {
-    return adoptRef(*new WebXRBoundedReferenceSpace(document, session, WebXRRigidTransform::create(), type));
+    Ref space = adoptRef(*new WebXRBoundedReferenceSpace(document, session, WebXRRigidTransform::create(), type));
+    space->suspendIfNeeded();
+    return space;
 }
 
 Ref<WebXRBoundedReferenceSpace> WebXRBoundedReferenceSpace::create(Document& document, WebXRSession& session, Ref<WebXRRigidTransform>&& offset, XRReferenceSpaceType type)
 {
-    return adoptRef(*new WebXRBoundedReferenceSpace(document, session, WTF::move(offset), type));
+    Ref space = adoptRef(*new WebXRBoundedReferenceSpace(document, session, WTF::move(offset), type));
+    space->suspendIfNeeded();
+    return space;
 }
 
 WebXRBoundedReferenceSpace::WebXRBoundedReferenceSpace(Document& document, WebXRSession& session, Ref<WebXRRigidTransform>&& offset, XRReferenceSpaceType type)
@@ -80,7 +84,8 @@ const Vector<Ref<DOMPointReadOnly>>& WebXRBoundedReferenceSpace::boundsGeometry(
 
 ExceptionOr<Ref<WebXRReferenceSpace>> WebXRBoundedReferenceSpace::getOffsetReferenceSpace(const WebXRRigidTransform& offsetTransform)
 {
-    if (!m_session)
+    RefPtr session = m_session;
+    if (!session)
         return Exception { ExceptionCode::InvalidStateError };
 
     RefPtr document = downcast<Document>(scriptExecutionContext());
@@ -91,7 +96,7 @@ ExceptionOr<Ref<WebXRReferenceSpace>> WebXRBoundedReferenceSpace::getOffsetRefer
     // Set offsetSpace’s origin offset to the result of multiplying base’s origin offset by originOffset in the relevant realm of base.
     auto offset = WebXRRigidTransform::create(originOffset().rawTransform() * offsetTransform.rawTransform());
 
-    return { create(*document, *m_session.get(), WTF::move(offset), m_type) };
+    return { create(*document, *session, WTF::move(offset), m_type) };
 }
 
 // https://immersive-web.github.io/webxr/#dom-xrboundedreferencespace-boundsgeometry

@@ -788,36 +788,7 @@ RenderTreeDocumentState RenderTreeUpdater::documentState(const Document& documen
 
 RenderTreePageSettings RenderTreeUpdater::pageSettings(const Document& document)
 {
-    auto& settings = document.settings();
-    return {
-        .anonymousBlockGenerationDisabled = settings.anonymousBlockGenerationDisabled(),
-        .animatedImageAsyncDecodingEnabled = settings.animatedImageAsyncDecodingEnabled(),
-        .appleMailPaginationQuirkEnabled = settings.appleMailPaginationQuirkEnabled(),
-        .backgroundShouldExtendBeyondPage = settings.backgroundShouldExtendBeyondPage(),
-        .blockFormattingContextIntegrationEnabled = settings.blockFormattingContextIntegrationEnabled(),
-        .caretBrowsingEnabled = settings.caretBrowsingEnabled(),
-        .coreMathMLDeprecateLegacyMathvariant = settings.coreMathMLDeprecateLegacyMathvariant(),
-        .coreMathMLEnabled = settings.coreMathMLEnabled(),
-        .cssAlignmentBaselineOnInlineBoxesEnabled = settings.cssAlignmentBaselineOnInlineBoxesEnabled(),
-        .cssContentReplacementForBeforeAfterEnabled = settings.cssContentReplacementForBeforeAfterEnabled(),
-        .cssMarkerContentEnabled = settings.cssMarkerContentEnabled(),
-        .cssScrollAnchoringEnabled = settings.cssScrollAnchoringEnabled(),
-        .fixedBackgroundsPaintRelativeToDocument = settings.fixedBackgroundsPaintRelativeToDocument(),
-#if ENABLE(FORM_CONTROL_REFRESH)
-        .formControlRefreshEnabled = settings.formControlRefreshEnabled(),
-#endif
-        .gridFormattingContextIntegrationEnabled = settings.gridFormattingContextIntegrationEnabled(),
-        .imageSubsamplingEnabled = settings.imageSubsamplingEnabled(),
-        .incompleteImageBorderEnabled = settings.incompleteImageBorderEnabled(),
-        .largeImageAsyncDecodingEnabled = settings.largeImageAsyncDecodingEnabled(),
-        .layerBasedSVGEngineEnabled = settings.layerBasedSVGEngineEnabled(),
-        .layerBasedSVGEngineForceLayerCreationEnabled = settings.layerBasedSVGEngineForceLayerCreationEnabled(),
-        .legacyLineLayoutVisualCoverageEnabled = settings.legacyLineLayoutVisualCoverageEnabled(),
-        .punchOutWhiteBackgroundsInDarkMode = settings.punchOutWhiteBackgroundsInDarkMode(),
-        .selectionPaintWithoutOverlapEnabled = settings.selectionPaintWithoutOverlapEnabled(),
-        .shouldPrintBackgrounds = settings.shouldPrintBackgrounds(),
-        .textShapingAcrossInlineBoxes = settings.textShapingAcrossInlineBoxes(),
-    };
+    return RenderTreePageSettings::fromSettings(protect(document.settings()));
 }
 
 void RenderTreeUpdater::updateRenderViewStyle()

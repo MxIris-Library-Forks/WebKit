@@ -223,9 +223,9 @@ SynthesisPair computeNecessarySynthesis(CTFontRef font, const FontDescription& f
     if (isPlatformFont)
         return SynthesisPair(false, false);
 
-    bool needsSyntheticBold = fontDescription.hasAutoFontSynthesisWeight()
+    bool needsSyntheticBold = fontDescription.allowsSyntheticBold()
         && !synthesisOptions.contains(FontLookupOptions::DisallowBoldSynthesis);
-    bool needsSyntheticOblique = fontDescription.allowsItalicOrObliqueFontSynthesisStyle() && !synthesisOptions.contains(FontLookupOptions::DisallowObliqueSynthesis);
+    bool needsSyntheticOblique = fontDescription.allowsSyntheticOblique() && !synthesisOptions.contains(FontLookupOptions::DisallowObliqueSynthesis);
 
     if (!needsSyntheticBold && !needsSyntheticOblique)
         return SynthesisPair(false, false);
@@ -531,7 +531,7 @@ struct SpecialCaseFontLookupResult {
 
 static std::optional<SpecialCaseFontLookupResult> fontDescriptorWithFamilySpecialCase(const AtomString& family, const FontDescription& fontDescription, float size, AllowUserInstalledFonts allowUserInstalledFonts)
 {
-    // FIXME: See comment in FontCascadeDescription::effectiveFamilyAt()
+    // FIXME: See comment in FontDescription::platformSystemFontFamilies()
     std::optional<SystemFontKind> systemDesign;
 
     if (equalLettersIgnoringASCIICase(family, "ui-serif"_s))

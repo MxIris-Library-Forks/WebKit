@@ -28,6 +28,7 @@ namespace WebCore {
 class ConcreteObjectSize;
 
 struct NaturalDimensions;
+struct NaturalSize;
 
 namespace Paint {
 class ReplacedPainter;
@@ -39,9 +40,6 @@ class RenderReplaced : public RenderBox {
     friend class Paint::ReplacedPainter;
 public:
     virtual ~RenderReplaced();
-
-    bool shouldRespectZeroNaturalWidth() const;
-    bool shouldRespectZeroNaturalHeight() const;
 
     void computeReplacedOutOfFlowPositionedLogicalHeight(LogicalExtentComputedValues&) const;
     void computeReplacedOutOfFlowPositionedLogicalWidth(LogicalExtentComputedValues&) const;
@@ -96,8 +94,7 @@ public:
 
 protected:
     RenderReplaced(Type, Element&, UniqueRef<Style::ComputedStyle>&&, OptionSet<ReplacedFlag> = { });
-    RenderReplaced(Type, Element&, UniqueRef<Style::ComputedStyle>&&, const LayoutSize& naturalSize, OptionSet<ReplacedFlag> = { });
-    RenderReplaced(Type, Document&, UniqueRef<Style::ComputedStyle>&&, const LayoutSize& naturalSize, OptionSet<ReplacedFlag> = { });
+    RenderReplaced(Type, Document&, UniqueRef<Style::ComputedStyle>&&, OptionSet<ReplacedFlag> = { });
 
     void layout() override;
 
@@ -108,9 +105,6 @@ protected:
     virtual LayoutUnit minimumReplacedHeight() const { return 0_lu; }
 
     NODELETE bool isSelected() const;
-
-
-    void setNaturalSize(const LayoutSize& naturalSize) { m_naturalSize = naturalSize; }
 
     NODELETE LayoutRect localSelectionRect(bool checkWhetherSelected = true) const; // This is in local coordinates, but it's a physical rect (so the top left corner is physical top left).
 
@@ -124,7 +118,7 @@ protected:
     template<typename T> LayoutUnit computeReplacedLogicalHeightRespectingMinMaxHeight(T logicalHeight) const { return computeReplacedLogicalHeightRespectingMinMaxHeight(LayoutUnit(logicalHeight)); }
 
     virtual NaturalDimensions zoomedNaturalDimensions() const = 0;
-    virtual bool isSizedByNaturalDimensions() const { return false; }
+    virtual NaturalSize zoomedNaturalLogicalSize() const;
 
     // https://drafts.csswg.org/css-images-3/#concrete-object-size
     virtual ConcreteObjectSize concreteObjectSize(NaturalDimensions zoomedNaturalDimensions) const;
@@ -154,7 +148,7 @@ private:
     bool canBeSelectionLeaf() const override { return true; }
 
     LayoutRect selectionRectForRepaint(const RenderLayerModelObject* repaintContainer, bool clipToVisibleContent = true) final;
-    void computeNaturalSizeConstrainedByTransferredMinMaxSizes(FloatSize& constrainedSize, FloatSize& preferredAspectRatio) const;
+    void computeNaturalSizeConstrainedByTransferredMinMaxSizes(NaturalSize& constrainedSize, FloatSize& preferredAspectRatio) const;
 
     virtual bool shouldDrawSelectionTint() const;
     
@@ -162,8 +156,6 @@ private:
     NODELETE bool isHighlighted(HighlightState, const RenderHighlight&) const;
 
     bool hasReplacedLogicalHeight() const;
-
-    LayoutSize m_naturalSize;
 };
 
 } // namespace WebCore

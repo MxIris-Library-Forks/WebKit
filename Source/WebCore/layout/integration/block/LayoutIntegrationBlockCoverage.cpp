@@ -63,7 +63,6 @@ enum class BlockAvoidanceReason : uint8_t {
     ContentHasLayer,
     ContentHasInlineContent,
     ContentHasUnsupportedSize,
-    ContentHasBlockAxisMargin,
     ContentHasUnsupportedStyle
 };
 
@@ -130,19 +129,21 @@ static std::optional<BlockAvoidanceReason> contentAvoidanceReason(const RenderEl
         return BlockAvoidanceReason::ContentHasInlineContent;
 
     CheckedRef style = blockContainer->style();
-    auto isFixedOrAuto = [](auto& size) {
-        return (size.isFixed() || size.isAuto()) && !size.isCalcSize();
+    // Lengths, percentages and calc(), not the sizing keywords, stretch(), fit-content() or calc-size().
+    auto isSupportedSize = [](const auto& size) {
+        return size.isSpecified() && !size.isCalcSize() && !size.isStretchFunction() && !size.isFitContentFunction();
     };
-    if (!isFixedOrAuto(style->logicalWidth()) || !isFixedOrAuto(style->logicalHeight()) || !style->logicalMinWidth().isAuto() || !style->logicalMinHeight().isAuto()
-        || !style->logicalMaxWidth().isNone() || !style->logicalMaxHeight().isNone() || style->aspectRatio().hasRatio() || blockContainer->shouldApplySizeContainment())
+    auto isAuto = [](const auto& size) {
+        return size.isAuto() && !size.isCalcSize();
+    };
+    if ((!isAuto(style->logicalWidth()) && !isSupportedSize(style->logicalWidth()))
+        || (!isAuto(style->logicalMinWidth()) && !isSupportedSize(style->logicalMinWidth()))
+        || (!style->logicalMaxWidth().isNone() && !isSupportedSize(style->logicalMaxWidth()))
+        || (!isAuto(style->logicalHeight()) && !isSupportedSize(style->logicalHeight()))
+        || (!isAuto(style->logicalMinHeight()) && !isSupportedSize(style->logicalMinHeight()))
+        || (!style->logicalMaxHeight().isNone() && !isSupportedSize(style->logicalMaxHeight()))
+        || style->aspectRatio().hasRatio() || blockContainer->shouldApplySizeContainment())
         return BlockAvoidanceReason::ContentHasUnsupportedSize;
-    // The margins in the block axis do not collapse yet (CSS 2.2 §8.3.1).
-    auto isZeroOrAuto = [](auto& margin) {
-        return margin.isAuto() || margin.isKnownZero();
-    };
-    if (!isZeroOrAuto(style->marginBefore()) || !isZeroOrAuto(style->marginAfter()))
-        return BlockAvoidanceReason::ContentHasBlockAxisMargin;
-
     // An empty editable box gets a line (RenderBlock::hasLineIfEmpty).
     if (style->clear() != Clear::None || !style->marginTrim().isNone() || alignsBlockLevelChildren(style.get()) || blockContainer->hasLineIfEmpty())
         return BlockAvoidanceReason::ContentHasUnsupportedStyle;

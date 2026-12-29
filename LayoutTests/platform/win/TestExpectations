@@ -506,6 +506,7 @@ fast/canvas/offscreen-canvas-placeholder-16-bit-image-bitmap.html [ Skip ]
 fast/canvas/offscreen-canvas-placeholder-over-accelerated-image-buffer-limit.html [ Skip ]
 http/tests/security/offscreen-canvas-placeholder-reset-does-not-leak-tainted-buffer.html [ Skip ] # Timeout
 fast/canvas/offscreen-canvas-worker-calc-font-race-crash.html [ Skip ]
+fast/canvas/offscreen-canvas-worker-data-url-font.html [ Skip ]
 fast/canvas/offscreen-canvas2d-measuretext-font-metrics-uaf.html [ Skip ]
 fast/canvas/offscreen-canvas2d-measuretext-null-deref.html [ Skip ]
 fast/canvas/offscreen-canvas2d-measuretext-uaf.html [ Skip ]
@@ -4646,6 +4647,7 @@ compositing/backing/backing-store-attachment-animating-pseudo-element-outside-vi
 
 # Consistent image failures, in every run
 fast/canvas/webgl/composited-alpha-modes-match-drawImage.html [ ImageOnlyFailure ]
+fast/canvas/webgl/webgl-canvas-display-none-toggle.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-borders/corner-shape/corner-shape-backdrop-filter-overflow.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-borders/corner-shape/corner-shape-backdrop-filter.html [ ImageOnlyFailure ]
 transforms/3d/general/preserve-3d-intersecting-planes-across-camera-plane.html [ ImageOnlyFailure ]

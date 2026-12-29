@@ -17,6 +17,7 @@
 #////////////////////////////////////////////////////////////////////////////////////////
 
 editing/pasteboard/drag-drop-dead-frame.html [ Pass ]
+editing/pasteboard/drag-drop-list.html [ Pass ]
 
 fast/animation/request-animation-frame-in-two-pages.html [ Pass ]
 
@@ -333,16 +334,6 @@ webkit.org/b/285785 printing/light-text-dark-background-economy.html [ ImageOnly
 
 webkit.org/b/208985 fast/viewport/ios/shrink-to-fit-large-content-width.html [ Failure ]
 
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/central-baseline-alignment-002.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/inline-block-alignment-004.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/inline-block-alignment-orthogonal-vlr-005.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/inline-block-alignment-orthogonal-vrl-004.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/inline-table-alignment-004.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/text-baseline-vlr-005.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/text-baseline-vrl-004.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/vertical-alignment-vlr-023.xht [ ImageOnlyFailure ]
-webkit.org/b/209275 imported/w3c/web-platform-tests/css/css-writing-modes/vertical-alignment-vrl-022.xht [ ImageOnlyFailure ]
-
 webkit.org/b/214290 imported/w3c/web-platform-tests/css/css-text/hyphens/hyphens-out-of-flow-002.html [ Pass ]
 
 webkit.org/b/212351 fast/events/mouse-cursor-update-during-raf.html [ Failure ]
@@ -376,7 +367,6 @@ editing/pasteboard/datatransfer-items-drop-plaintext-file.html [ Failure ]
 editing/pasteboard/drag-and-drop-color-input-events.html [ Skip ]
 editing/pasteboard/drag-and-drop-color-input.html [ Failure ]
 editing/pasteboard/drag-drop-copy-content.html [ Failure ]
-editing/pasteboard/drag-drop-list.html [ Failure ]
 editing/pasteboard/drag-drop-modifies-page.html [ Skip ]
 editing/pasteboard/drag-image-to-contenteditable-in-iframe.html [ Skip ]
 editing/pasteboard/drag-selected-image-to-contenteditable.html [ Skip ]
@@ -388,7 +378,6 @@ editing/pasteboard/emacs-ctrl-k-y-001.html [ Skip ]
 editing/pasteboard/emacs-killring-alternating-append-prepend.html [ Failure ]
 editing/pasteboard/emacs-killring-backward-delete-prepend.html [ Failure ]
 editing/pasteboard/files-during-page-drags.html [ Failure ]
-editing/pasteboard/get-data-text-plain-drop.html [ Failure ]
 editing/pasteboard/image-in-iframe.html [ Failure ]
 editing/pasteboard/img-srcset-copy-paste-canonicalization.html [ Failure ]
 editing/pasteboard/paste-RTFD.html [ Skip ]
@@ -398,7 +387,6 @@ editing/pasteboard/paste-image-as-blob-url.html [ Skip ]
 editing/pasteboard/paste-image-does-not-reveal-file-url.html [ Failure ]
 editing/pasteboard/paste-image-using-image-data.html [ ImageOnlyFailure ]
 editing/pasteboard/paste-rtl-paragraph-with-leading-ltr-text.html [ ImageOnlyFailure ]
-editing/pasteboard/smart-drag-drop.html [ Failure ]
 editing/pasteboard/smart-paste-paragraph-001.html [ Failure ]
 editing/pasteboard/smart-paste-paragraph-002.html [ Failure ]
 editing/pasteboard/smart-paste-paragraph-004.html [ Failure ]
@@ -746,8 +734,6 @@ webkit.org/b/213507 fast/text/text-styles/status-bar.html [ ImageOnlyFailure ]
 webkit.org/b/214471 imported/w3c/web-platform-tests/css/css-backgrounds/background-repeat/background-repeat-round.xht [ ImageOnlyFailure ]
 webkit.org/b/214471 imported/w3c/web-platform-tests/css/css-backgrounds/background-size/background-size-contain.xht [ ImageOnlyFailure ]
 webkit.org/b/214470 imported/w3c/web-platform-tests/css/css-images/image-orientation/image-orientation-border-image.html [ ImageOnlyFailure ]
-webkit.org/b/214471 imported/w3c/web-platform-tests/css/css-values/ch-unit-002.html [ ImageOnlyFailure ]
-webkit.org/b/214471 imported/w3c/web-platform-tests/css/css-values/ch-unit-011.html [ ImageOnlyFailure ]
 webkit.org/b/277995 imported/w3c/web-platform-tests/css/css-values/attr-all-types.html [ Pass ]
 
 # text-transform: full-width
@@ -865,7 +851,6 @@ webkit.org/b/287572 svg/animations/animateMotion-accumulate-2a.svg [ ImageOnlyFa
 webkit.org/b/287572 svg/animations/animateMotion-accumulate-2b.svg [ ImageOnlyFailure ]
 webkit.org/b/287572 svg/canvas/canvas-global-alpha-svg.html [ ImageOnlyFailure ]
 webkit.org/b/131347 svg/compositing/hidpi-legacy-svg-compositing-sibling-no-shift.html [ ImageOnlyFailure Pass ]
-webkit.org/b/287572 svg/filters/filter-on-root-tile-boundary.html [ ImageOnlyFailure ]
 
 # The Digital Credentials API is not supported on WPE port.
 http/tests/digital-credentials/ [ Skip ]
@@ -1196,3 +1181,5 @@ webkit.org/b/234352 imported/w3c/web-platform-tests/media-source/mediasource-vid
 webkit.org/b/330503 [ arm64 ] http/tests/workers/service/indexeddb-file-posted-to-message-port-after-release.html [ Pass Timeout ]
 webkit.org/b/337575 [ arm64 ] imported/w3c/web-platform-tests/media-source/mediasource-seek-during-pending-seek.html [ Pass Timeout ]
 [ arm64 ] imported/w3c/web-platform-tests/html/syntax/charset/without-inheritance.html [ Failure ]
+webkit.org/b/337718 [ arm64 ] imported/w3c/web-platform-tests/webrtc/RTCRtpSender-encode-same-track-twice.https.html [ Pass Timeout ]
+webkit.org/b/257624 [ arm64 ] imported/w3c/web-platform-tests/workers/SharedWorker_dataUrl.html [ Failure Pass ]

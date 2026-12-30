@@ -370,6 +370,7 @@ public:
     std::optional<LayoutUnit> computeLogicalHeightUsing(const Style::PreferredSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight) const;
     std::optional<LayoutUnit> computeLogicalHeightUsing(const Style::MinimumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight) const;
     std::optional<LayoutUnit> computeLogicalHeightUsing(const Style::MaximumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight) const;
+    std::optional<LayoutUnit> computeOutOfFlowPositionedContentLogicalHeight(std::optional<LayoutUnit> intrinsicContentHeight) const;
 
     std::optional<LayoutUnit> computeContentLogicalHeight(const Style::PreferredSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight) const;
     std::optional<LayoutUnit> computeContentLogicalHeight(const Style::MinimumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight) const;
@@ -450,7 +451,7 @@ public:
     bool logicalHeightBehavesAsAuto() const;
     bool shouldComputeLogicalHeightFromAspectRatio() const;
     bool shouldComputeLogicalWidthFromAspectRatio() const;
-    NODELETE bool hasFullyConstrainedLogicalHeight() const;
+    bool hasFullyConstrainedLogicalHeight() const;
     NODELETE bool shouldIgnoreLogicalMinMaxHeightSizes() const;
 
     // The explicit intrinsic inner size of contain-intrinsic-size
@@ -483,8 +484,6 @@ public:
     ControlPart* controlPartForDecorations() const;
 
     void imageChanged(const Style::Image&, const IntRect* = nullptr) override;
-
-    virtual void adjustBorderBoxRectForPainting(LayoutRect&) const { };
 
     // Returns true if the background is painted opaque in the given rect.
     // The query rect is given in local coordinate system.
@@ -535,6 +534,8 @@ public:
 
     RepaintRects localRectsForRepaint(RepaintOutlineBounds) const override;
     void repaintDuringLayoutIfMoved(const LayoutRect&);
+    // Repaints a rect collected in this box's coordinate space, flipped against a zero size and before its scroll position and clip, while this box deferred the repaints of its content.
+    void repaintDeferredRect(const RenderLayerModelObject* repaintContainer, const LayoutRect&, ClipRepaintToLayer) const;
 
     // Returns false if the rect has no intersection with the applied clip rect. When the context specifies edge-inclusive
     // intersection, this return value allows distinguishing between no intersection and zero-area intersection.
@@ -694,9 +695,10 @@ private:
 
     template<typename SizeType> LayoutUnit computeOutOfFlowPositionedLogicalWidthUsing(const SizeType&, const PositionedLayoutConstraints&) const;
 
-    LayoutUnit computeOutOfFlowPositionedLogicalHeightUsing(const Style::PreferredSize& logicalHeight, LayoutUnit computedHeight, const PositionedLayoutConstraints& blockConstraints) const;
-    LayoutUnit computeOutOfFlowPositionedLogicalHeightUsing(const Style::MinimumSize& logicalHeight, LayoutUnit computedHeight, const PositionedLayoutConstraints& blockConstraints) const;
-    LayoutUnit computeOutOfFlowPositionedLogicalHeightUsing(const Style::MaximumSize& logicalHeight, LayoutUnit computedHeight, const PositionedLayoutConstraints& blockConstraints) const;
+    std::optional<LayoutUnit> computeOutOfFlowPositionedContentLogicalHeight(std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const;
+    std::optional<LayoutUnit> computeOutOfFlowPositionedLogicalHeightUsing(const Style::PreferredSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const;
+    LayoutUnit computeOutOfFlowPositionedLogicalHeightUsing(const Style::MinimumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const;
+    std::optional<LayoutUnit> computeOutOfFlowPositionedLogicalHeightUsing(const Style::MaximumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const;
 
     template<typename Keyword> std::pair<LayoutUnit, LayoutUnit> computeIntrinsicKeywordLogicalWidths(Keyword, LayoutUnit borderAndPadding) const;
 

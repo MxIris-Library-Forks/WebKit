@@ -24,6 +24,7 @@
 #include "config.h"
 #include "FontCascade.h"
 
+#include "CSSFontSelector.h"
 #include "ComplexTextBuilder.h"
 #include "ControlCharacterDisplay.h"
 #include "FloatRect.h"
@@ -161,7 +162,7 @@ bool FontCascade::operator==(const FontCascade& other) const
     return true;
 }
 
-bool FontCascade::isCurrent(const FontSelector& fontSelector) const
+bool FontCascade::isCurrent(const CSSFontSelector& fontSelector) const
 {
     if (!m_fonts)
         return false;
@@ -185,9 +186,9 @@ void FontCascade::updateFonts(Ref<FontCascadeFonts>&& fonts) const
     m_generation = ++lastFontCascadeGeneration;
 }
 
-void FontCascade::update(RefPtr<FontSelector>&& fontSelector) const
+void FontCascade::update(CSSFontSelector* fontSelector) const
 {
-    m_fontSelector = WTF::move(fontSelector);
+    m_fontSelector = fontSelector;
     updateFonts(protect(FontCascadeCache::forCurrentThread())->retrieveOrAddCachedFonts(m_fontDescription, protect(this->fontSelector())));
 }
 
@@ -388,6 +389,31 @@ std::optional<float> FontCascade::zeroWidth() const
     return glyphData.font->fontMetrics().zeroWidth();
 }
 
+const Font& FontCascade::primaryFontSlow() const
+{
+    WeakRef font = protect(m_fonts)->primaryFont(m_fontDescription, protect(fontSelector()));
+    m_fontDescription.resolveFontSizeAdjustFromFontIfNeeded(font);
+    return font;
+}
+
+const FontRanges& FontCascade::fallbackRangesAt(FontCascadeFonts& fonts, unsigned index) const
+{
+    return fonts.realizeFallbackRangesAt(m_fontDescription, protect(fontSelector()), index);
+}
+
+bool FontCascade::isFixedPitch() const
+{
+    return protect(m_fonts)->isFixedPitch(m_fontDescription, protect(fontSelector()));
+}
+
+bool FontCascade::canTakeFixedPitchFastContentMeasuring() const
+{
+    auto cachedCanTakeFixedPitch = m_fonts->cachedCanTakeFixedPitchFastContentMeasuring();
+    if (cachedCanTakeFixedPitch != TriState::Indeterminate)
+        return cachedCanTakeFixedPitch == TriState::True;
+    return protect(m_fonts)->canTakeFixedPitchFastContentMeasuring(m_fontDescription, protect(fontSelector()));
+}
+
 std::optional<float> FontCascade::ideogramWidth() const
 {
     return protect(m_fonts)->ideogramWidth(m_fontDescription, protect(fontSelector()));
@@ -441,7 +467,7 @@ bool FontCascade::canUseSimplifiedTextMeasuring(StringView text) const
 
 #if USE(FONT_VARIANT_VIA_FEATURES)
     auto fontVariantCaps = fontDescription().variantCaps();
-    if (fontVariantCaps == FontVariantCaps::Small || fontVariantCaps == FontVariantCaps::AllSmall || fontVariantCaps == FontVariantCaps::Petite || fontVariantCaps == FontVariantCaps::AllPetite)
+    if (fontVariantCaps == Style::FontVariantCaps::Small || fontVariantCaps == Style::FontVariantCaps::AllSmall || fontVariantCaps == Style::FontVariantCaps::Petite || fontVariantCaps == Style::FontVariantCaps::AllPetite)
         return false;
 #endif
 
@@ -601,8 +627,8 @@ bool FontCascade::primaryFontCanApplyTransforms() const
     return protect(primaryFont())->canApplyTransforms({
         .enableKerning = enableKerning(),
         .requiresShaping = requiresShaping(),
-        .synthesizesSmallCaps = fontDescription().variantCaps() != FontVariantCaps::Normal,
-        .emojiPresentation = fontDescription().variantEmoji() == FontVariantEmoji::Emoji,
+        .synthesizesSmallCaps = fontDescription().variantCaps() != Style::FontVariantCaps::Normal,
+        .emojiPresentation = fontDescription().variantEmoji() == Style::FontVariantEmoji::Emoji,
     });
 }
 
@@ -990,7 +1016,7 @@ std::pair<float, float> FontCascade::verticalGlyphBounds(const TextRun& run, Tex
 
     std::optional<float> top;
     std::optional<float> bottom;
-    bool isSmallCaps = fontDescription().variantCaps() == FontVariantCaps::Small;
+    bool isSmallCaps = fontDescription().variantCaps() == Style::FontVariantCaps::Small;
     Ref primaryFont = this->primaryFont();
 
     char32_t character = 0;

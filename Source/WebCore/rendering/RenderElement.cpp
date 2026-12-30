@@ -924,12 +924,9 @@ static void addLayers(const RenderElement& insertedRenderer, RenderElement& curr
 
 void RenderElement::removeLayers()
 {
-    CheckedPtr parentLayer = layerParent();
-    if (!parentLayer)
-        return;
-
     if (hasLayer()) {
-        parentLayer->removeChild(*protect(downcast<RenderLayerModelObject>(*this).layer()));
+        if (CheckedPtr parentLayer = layerParent())
+            parentLayer->removeChild(*protect(downcast<RenderLayerModelObject>(*this).layer()));
         return;
     }
 
@@ -1605,7 +1602,7 @@ bool RenderElement::isVisibleInDocumentRect(const IntRect& documentRect) const
     // FIXME: This is overly conservative as the image may not be a background-image, in which case it will not
     // be propagated to the root. At this point, we unfortunately don't have access to the image anymore so we
     // can no longer check if it is a background image.
-    auto backgroundIsPaintedByRoot = isDocumentElementRenderer() || (isBody() && !rendererHasBackground(protect(document().documentElement()->renderer())));
+    auto backgroundIsPaintedByRoot = isDocumentElementRenderer() || (isBody() && !rendererHasBackground(protect(view().documentElementRenderer())));
     LayoutRect backgroundPaintingRect = backgroundIsPaintedByRoot ? protect(view())->backgroundRect() : absoluteClippedOverflowRectForRepaint();
     if (!documentRect.intersects(enclosingIntRect(backgroundPaintingRect)))
         return false;

@@ -2281,7 +2281,7 @@ bool RenderLayer::computeHasVisibleContent() const
         }
         return { };
     };
-    const auto* renderer = this->renderer().firstChild();
+    CheckedPtr<const RenderObject> renderer = this->renderer().firstChild();
     while (renderer) {
         if (CheckedPtr renderElement = dynamicDowncast<RenderElement>(renderer); renderElement && !renderElement->hasSelfPaintingLayer()) {
             if (renderElement->usedStyle().visibility() == UsedVisibility::Visible)
@@ -2384,13 +2384,13 @@ bool RenderLayer::updateLayerPosition(OptionSet<UpdateLayerPositionsFlag>* flags
     }
 
     if (!renderer().isOutOfFlowPositioned()) {
-        auto* ancestor = renderer().parent();
+        CheckedPtr ancestor = renderer().parent();
         // We must adjust our position by walking up the render tree looking for the
         // nearest enclosing object with a layer.
         while (ancestor && !ancestor->hasLayer()) {
-            if (auto* boxRenderer = dynamicDowncast<RenderBox>(ancestor))
+            if (CheckedPtr boxRenderer = dynamicDowncast<RenderBox>(ancestor))
                 localPoint += boxRenderer->topLeftLocationOffset();
-            else if (auto* svgModelObject = dynamicDowncast<RenderSVGModelObject>(ancestor))
+            else if (CheckedPtr svgModelObject = dynamicDowncast<RenderSVGModelObject>(ancestor))
                 localPoint += svgModelObject->locationOffsetEquivalent();
             ancestor = ancestor->parent();
         }
@@ -2554,7 +2554,7 @@ bool RenderLayer::ancestorLayerIsInContainingBlockChain(const RenderLayer& ances
     if (&ancestor == this)
         return true;
 
-    for (const auto* currentBlock = renderer().containingBlock(); currentBlock && !is<RenderView>(*currentBlock); currentBlock = currentBlock->containingBlock()) {
+    for (CheckedPtr<const RenderBlock> currentBlock = renderer().containingBlock(); currentBlock && !is<RenderView>(*currentBlock); currentBlock = currentBlock->containingBlock()) {
         auto* currLayer = currentBlock->layer();
         if (currLayer == &ancestor)
             return true;
@@ -5146,37 +5146,20 @@ std::optional<TransformationMatrix> RenderLayer::hostedPortalContentProjection(c
 }
 #endif
 
-static RefPtr<Element> flattenedParent(Element* element)
-{
-    if (!element)
-        return nullptr;
-    RefPtr parent = element->parentElementInComposedTree();
-    while (parent) {
-        if (!parent->isConnected() || parent->computedStyle()->display() != Style::DisplayType::Contents)
-            break;
-        parent = parent->parentElementInComposedTree();
-    }
-    return parent;
-}
-
-bool RenderLayer::ancestorLayerIsDOMParent(const RenderLayer* ancestor) const
+bool RenderLayer::isChildElementLayerOf(const RenderLayer* ancestor) const
 {
     if (!ancestor)
         return false;
-    RefPtr element = renderer().element();
-    auto parent = flattenedParent(element.get());
-    if (parent && ancestor->renderer().element() == parent)
-        return true;
-    if (renderer().style().pseudoElementType()) {
-        auto parentPseudoId = parentPseudoElement(*renderer().style().pseudoElementType());
-        return parentPseudoId && *parentPseudoId == ancestor->renderer().style().pseudoElementType();
-    }
-    return false;
+    // The principal box of the nearest ancestor element or pseudo-element that generates a box.
+    CheckedPtr parentElementBox = renderer().parent();
+    while (parentElementBox && parentElementBox->isAnonymous() && !parentElementBox->style().pseudoElementType())
+        parentElementBox = parentElementBox->parent();
+    return parentElementBox == &ancestor->renderer();
 }
 
 bool RenderLayer::participatesInPreserve3D() const
 {
-    return parent() && parent()->preserves3D() && ancestorLayerIsDOMParent(protect(parent())) && (transform() || renderer().style().backfaceVisibility() == BackfaceVisibility::Hidden || preserves3D());
+    return parent() && parent()->preserves3D() && isChildElementLayerOf(protect(parent())) && (transform() || renderer().style().backfaceVisibility() == BackfaceVisibility::Hidden || preserves3D());
 }
 
 bool RenderLayer::setAnchorScrollAdjustment(LayoutSize offset)
@@ -6723,7 +6706,7 @@ void RenderLayer::updateSelfPaintingLayer()
 
 static bool hasVisibleBoxDecorationsOrBackground(const RenderElement& renderer)
 {
-    return renderer.hasVisibleBoxDecorations() || renderer.style().hasOutline();
+    return renderer.hasVisibleBoxDecorations() || protect(renderer.style())->hasOutline();
 }
 
 #if HAVE(SUPPORT_HDR_DISPLAY)

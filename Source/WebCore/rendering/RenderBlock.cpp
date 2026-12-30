@@ -374,16 +374,6 @@ void RenderBlock::endAndCommitUpdateScrollInfoAfterLayoutTransaction()
             block->clearLayoutOverflow();
         if (block->hasNonVisibleOverflow())
             RelayoutScopeForScrollbarChange relayoutScope { *block, InOverflowRelayout::No };
-
-        // The scrollbar relayout above may have re-dirtied out-of-flow descendants of ancestor containing blocks
-        // (e.g. via prepareOutOfFlowBoxForPositionedLayout). Process them now since those containing blocks have
-        // already completed their own layoutOutOfFlowBoxes pass.
-        for (CheckedPtr ancestor = block->parent(); ancestor && ancestor != this; ancestor = ancestor->parent()) {
-            CheckedPtr renderBlock = dynamicDowncast<RenderBlock>(*ancestor);
-            if (!renderBlock || !renderBlock->outOfFlowChildNeedsLayout())
-                continue;
-            renderBlock->layoutOutOfFlowBoxes(RelayoutChildren::No);
-        }
     }
 }
 
@@ -887,16 +877,24 @@ static void layoutOutOfFlowBox(RenderBox& outOfFlowBox, RenderBoxModelObject& co
     
     outOfFlowBox.markForPaginationRelayoutIfNeeded();
     
-    // We don't have to do a full layout.  We just have to update our position. Try that first. If we have shrink-to-fit width
-    // and we hit the available width constraint, the layoutIfNeeded() will catch it and do a full layout.
-    if (outOfFlowBox.needsOutOfFlowMovementLayoutOnly() && outOfFlowBox.tryLayoutDoingOutOfFlowMovementOnly()) {
+    auto didMoveWithoutLayout = [&] {
         if (Style::AnchorPositionEvaluator::isAnchorPositioned(outOfFlowBoxStyle))
             Style::AnchorPositionEvaluator::captureScrollSnapshots(outOfFlowBox);
         // The motion path transform depends on the box's position within its containing block.
         if (MotionPath::needsUpdateAfterContainingBlockLayout(outOfFlowBoxStyle->offsetPath()))
             outOfFlowBox.updateLayerTransform();
+    };
+
+    // We don't have to do a full layout. We just have to update our position. Try that first. If we have shrink-to-fit width
+    // and we hit the available width constraint, the layoutIfNeeded() will catch it and do a full layout.
+    if (outOfFlowBox.needsOutOfFlowMovementLayoutOnly() && outOfFlowBox.tryLayoutDoingOutOfFlowMovementOnly()) {
+        didMoveWithoutLayout();
         outOfFlowBox.clearNeedsLayout();
     }
+
+    CheckedPtr flexibleBox = dynamicDowncast<RenderFlexibleBox>(outOfFlowBox.parent());
+    if (flexibleBox && outOfFlowBox.needsLayout())
+        flexibleBox->prepareOutOfFlowBoxForPositionedLayout(outOfFlowBox);
 
     // If we are paginated or in a line grid, compute a vertical position for our object now.
     // If it's wrong we'll lay out again.
@@ -916,14 +914,15 @@ static void layoutOutOfFlowBox(RenderBox& outOfFlowBox, RenderBoxModelObject& co
 
     outOfFlowBox.layoutIfNeeded();
     
-    CheckedPtr parent = outOfFlowBox.parent();
     bool layoutChanged = false;
-    if (CheckedPtr flexibleBox = dynamicDowncast<RenderFlexibleBox>(*parent); flexibleBox && flexibleBox->setStaticPositionForPositionedLayout(outOfFlowBox)) {
-        // The static position of an abspos child of a flexbox depends on its size
-        // (for example, they can be centered). So we may have to reposition the
-        // item after layout.
-        // FIXME: We could probably avoid a layout here and just reposition?
-        layoutChanged = true;
+    if (flexibleBox && flexibleBox->setStaticPositionForPositionedLayout(outOfFlowBox)) {
+        // The static position of an abspos child of a flexbox depends on its size (for example, they can be centered), so it
+        // is only known after layout. Move the box there, and lay it out again only if that changes its size or its pagination.
+        auto borderBoxSize = outOfFlowBox.borderBoxSize();
+        if ((layoutState && layoutState->isPaginated()) || !outOfFlowBox.tryLayoutDoingOutOfFlowMovementOnly() || outOfFlowBox.borderBoxSize() != borderBoxSize)
+            layoutChanged = true;
+        else
+            didMoveWithoutLayout();
     }
 
     // Lay out again if our estimate was wrong.
@@ -2432,7 +2431,7 @@ bool RenderBlock::hasDefiniteLogicalHeightForPercentageResolutionFromStyle() con
     if (is<RenderView>(*this) || stretchesToViewport())
         return true;
 
-    if (isOutOfFlowPositioned() && style().insetsConstrainLogicalHeight())
+    if (hasFullyConstrainedLogicalHeight())
         return true;
 
     // An out-of-flow box always gets computed used dimensions, even when an ancestor's style height is
@@ -2547,10 +2546,10 @@ std::optional<LayoutUnit> RenderBlock::availableLogicalHeightForPercentageComput
             );
         }
 
-        if (isOutOfFlowPositioned() && (style->logicalHeight().isSpecified() || hasFullyConstrainedLogicalHeight())) {
-            // Don't allow this to affect the block' size() member variable, since this
-            // can get called while the block is still laying out its kids.
-            return std::max(0_lu, computeLogicalHeight(logicalHeight(), 0_lu).extent - borderAndPaddingLogicalHeight() - scrollbarLogicalHeight());
+        if (isOutOfFlowPositioned()) {
+            if (auto contentLogicalHeight = computeOutOfFlowPositionedContentLogicalHeight({ }))
+                return std::max(0_lu, *contentLogicalHeight - scrollbarLogicalHeight());
+            return { };
         }
 
         // `stretch` resolves to the containing block's available size (a definite
@@ -2674,28 +2673,6 @@ RenderBox* RenderBlock::findFieldsetLegend(FieldsetFindLegendOption option) cons
         }
     }
     return { };
-}
-
-void RenderBlock::adjustBorderBoxRectForPainting(LayoutRect& paintRect) const
-{
-    if (!isFieldset() || !intrinsicBorderForFieldset())
-        return;
-    
-    CheckedPtr legend = findFieldsetLegend();
-    if (!legend)
-        return;
-
-    if (writingMode().isHorizontal()) {
-        LayoutUnit yOff = std::max(0_lu, (legend->borderBoxHeight() - RenderBox::borderBefore()) / 2);
-        paintRect.setHeight(paintRect.height() - yOff);
-        if (writingMode().isBlockTopToBottom())
-            paintRect.setY(paintRect.y() + yOff);
-    } else {
-        LayoutUnit xOff = std::max(0_lu, (legend->borderBoxWidth() - RenderBox::borderBefore()) / 2);
-        paintRect.setWidth(paintRect.width() - xOff);
-        if (writingMode().isBlockLeftToRight())
-            paintRect.setX(paintRect.x() + xOff);
-    }
 }
 
 LayoutUnit RenderBlock::intrinsicBorderForFieldset() const

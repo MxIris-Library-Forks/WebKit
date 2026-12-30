@@ -422,13 +422,12 @@ bool RenderBox::computeHasNonVisibleOverflow(const RenderBox& box, const Style::
         return true;
     // Overflow on the body can propagate to the viewport under the following conditions.
     // (1) The root element is <html>.
-    // (2) We are the primary <body> (can be checked by looking at document.body).
+    // (2) We are the primary <body>.
     // (3) The root element has visible overflow.
     // (4) No containment is set either on the body or on the html document element.
-    Ref documentElement = *box.document().documentElement();
-    CheckedRef documentElementRenderer = *documentElement->renderer();
-    auto overflowPropagatesToViewport = is<HTMLHtmlElement>(documentElement)
-        && box.document().body() == box.element()
+    CheckedRef documentElementRenderer = *box.view().documentElementRenderer();
+    auto overflowPropagatesToViewport = documentElementRenderer->elementName() == ElementName::HTML_html
+        && box.view().bodyRenderer() == &box
         && Style::Adjuster::bodyOverflowPropagatesToViewport(protect(documentElementRenderer->style()), styleToUse);
     return !overflowPropagatesToViewport;
 }
@@ -1245,6 +1244,9 @@ LayoutSize RenderBox::cachedSizeForOverflowClip() const
 
 bool RenderBox::applyCachedClipAndScrollPosition(RepaintRects& rects, const RenderLayerModelObject* container, const VisibleRectContext& context) const
 {
+    if (this == container && writingMode().isBlockFlipped() && layoutContext().isDeferringRepaints(*this))
+        return true;
+
     blockStartRelativeToPhysical(rects);
 
     if (context.options.contains(VisibleRectContext::Option::ApplyCompositedContainerScrolls) || this != container || !usesCompositedScrolling())
@@ -1850,7 +1852,7 @@ bool RenderBox::repaintLayerRectsForImage(const Style::Image& image, const Layer
     for (auto& layer : layers.usedValues()) {
         if (RefPtr layerImage = layer.image().tryStyleImage(); layerImage.get() == &image && (layerImage->isLoaded(this) || layerImage->canRender(this))) {
             // Now that we know this image is being used, compute the renderer and the rect if we haven't already.
-            bool drawingRootBackground = drawingBackground && (isDocumentElementRenderer() || (isBody() && !protect(document().documentElement()->renderer())->hasBackground()));
+            bool drawingRootBackground = drawingBackground && (isDocumentElementRenderer() || (isBody() && !protect(view().documentElementRenderer())->hasBackground()));
             if (!layerRenderer) {
                 if (drawingRootBackground) {
                     layerRenderer = &view();
@@ -1867,7 +1869,7 @@ bool RenderBox::repaintLayerRectsForImage(const Style::Image& image, const Layer
                     // If we're drawing the root background, then we want to use the bounds of the view
                     // (since root backgrounds cover the canvas, not just the element). If the root element
                     // is composited though, we need to issue the repaint to that root element.
-                    CheckedPtr documentElementRenderer = downcast<RenderBox>(document().documentElement()->renderer());
+                    CheckedPtr documentElementRenderer = downcast<RenderBox>(view().documentElementRenderer());
                     CheckedPtr rendererLayer = documentElementRenderer->layer();
                     if (rendererLayer && rendererLayer->isComposited())
                         layerRenderer = documentElementRenderer;
@@ -2172,6 +2174,16 @@ void RenderBox::repaintDuringLayoutIfMoved(const LayoutRect& oldRect)
         m_borderBoxRectInContainer = newRect;
         repaint();
     }
+}
+
+void RenderBox::repaintDeferredRect(const RenderLayerModelObject* repaintContainer, const LayoutRect& rect, ClipRepaintToLayer clipRepaintToLayer) const
+{
+    auto context = visibleRectContextForRepaint();
+    auto rects = RepaintRects { rect };
+    rects.blockStartRelativeToPhysical({ }, isHorizontalWritingMode());
+    if (hasNonVisibleOverflow() && !applyCachedClipAndScrollPosition(rects, repaintContainer, context))
+        return;
+    repaintUsingContainer(repaintContainer, computeRects(rects, repaintContainer, context).clippedOverflowRect, clipRepaintToLayer, RepaintRectIsPartial::Yes);
 }
 
 void RenderBox::updateLogicalWidth()
@@ -3054,7 +3066,7 @@ LayoutUnit RenderBox::logicalHeightWithViewportFillQuirks(LayoutUnit logicalHeig
             return false;
         if (isDocumentElementRenderer())
             return true;
-        auto* documentElementRenderer = document().documentElement()->renderer();
+        auto* documentElementRenderer = view().documentElementRenderer();
         return isBody() && parent() == documentElementRenderer && documentElementRenderer->style().logicalHeight().isPercentOrCalculated();
     };
     if (!stretchesToViewport() && !paginatedContentNeedsBaseHeight())
@@ -3797,9 +3809,9 @@ LayoutUnit RenderBox::availableLogicalHeightUsing(const Style::PreferredSize& lo
 
     // Height of absolutely positioned, non-replaced elements section 5.3 rule 5
     // https://www.w3.org/TR/css-position-3/#abs-non-replaced-height
-    if (CheckedPtr block = dynamicDowncast<RenderBlock>(*this); block && isOutOfFlowPositioned() && style().logicalHeight().isAuto() && style().insetsConstrainLogicalHeight()) {
-        auto computedValues = block->computeLogicalHeight(block->logicalHeight(), 0);
-        return computedValues.extent - block->borderAndPaddingLogicalHeight() - block->scrollbarLogicalHeight();
+    if (is<RenderBlock>(*this) && hasFullyConstrainedLogicalHeight()) {
+        if (auto contentLogicalHeight = computeOutOfFlowPositionedContentLogicalHeight({ }))
+            return *contentLogicalHeight - scrollbarLogicalHeight();
     }
 
     LayoutUnit availableHeight = isOrthogonal(*this, *containingBlock()) ? containingBlockLogicalWidthForContent() : containingBlockLogicalHeightForContent(heightType);
@@ -4106,35 +4118,9 @@ void RenderBox::computeOutOfFlowPositionedLogicalHeight(LogicalExtentComputedVal
     PositionedLayoutConstraints blockConstraints(*this, LogicalBoxAxis::Block);
     blockConstraints.computeInsets();
 
-    // Calculate the used height. See CSS2 § 10.6.4.
-    CheckedRef styleToUse = style();
-    LayoutUnit computedHeight = computedValues.extent;
-    LayoutUnit usedHeight = computeOutOfFlowPositionedLogicalHeightUsing(styleToUse->logicalHeight(), computedHeight, blockConstraints);
-
-    // Clamp by max-height.
-    if (auto logicalMaxHeight = styleToUse->logicalMaxHeight(); !logicalMaxHeight.isNone()) {
-        auto usedMaxHeight = computeOutOfFlowPositionedLogicalHeightUsing(logicalMaxHeight, computedHeight, blockConstraints);
-        if (usedHeight > usedMaxHeight)
-            usedHeight = usedMaxHeight;
-    }
-
-    // Clamp by min-height.
-    if (auto& logicalMinHeight = styleToUse->logicalMinHeight(); logicalMinHeight.isAuto() || !logicalMinHeight.isKnownZero()) {
-        auto usedMinHeight = computeOutOfFlowPositionedLogicalHeightUsing(logicalMinHeight, computedHeight, blockConstraints);
-        if (usedHeight < usedMinHeight)
-            usedHeight = usedMinHeight;
-    }
-
-    // Set the final height value.
-    if (is<RenderTable>(*this)) {
-        // Table content can expand the table beyond the specified height. The out-of-flow constraint
-        // equation can produce a height smaller than content (e.g. height: 100% of a 0px
-        // containing block). In-flow tables don't need this because their logicalHeight
-        // is the accumulated section height and nothing overrides it.
-        usedHeight = std::max(usedHeight, computedValues.extent - blockConstraints.bordersPlusPadding());
-    }
-
-    computedValues.extent = usedHeight + blockConstraints.bordersPlusPadding();
+    auto usedHeight = computeOutOfFlowPositionedContentLogicalHeight(computedValues.extent - blockConstraints.bordersPlusPadding(), blockConstraints);
+    ASSERT(usedHeight);
+    computedValues.extent = usedHeight.value_or(0_lu) + blockConstraints.bordersPlusPadding();
 
     // Calculate the position.
     blockConstraints.resolvePosition(computedValues);
@@ -4159,20 +4145,55 @@ void RenderBox::computeOutOfFlowPositionedLogicalHeight(LogicalExtentComputedVal
     }
 }
 
-LayoutUnit RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::PreferredSize& logicalHeight, LayoutUnit computedHeight, const PositionedLayoutConstraints& blockConstraints) const
+std::optional<LayoutUnit> RenderBox::computeOutOfFlowPositionedContentLogicalHeight(std::optional<LayoutUnit> intrinsicContentHeight) const
 {
-    auto contentLogicalHeight = computedHeight - blockConstraints.bordersPlusPadding();
+    PositionedLayoutConstraints blockConstraints(*this, LogicalBoxAxis::Block);
+    blockConstraints.computeInsets();
+    return computeOutOfFlowPositionedContentLogicalHeight(intrinsicContentHeight, blockConstraints);
+}
 
+std::optional<LayoutUnit> RenderBox::computeOutOfFlowPositionedContentLogicalHeight(std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const
+{
+    ASSERT(isOutOfFlowPositioned() && !is<RenderReplaced>(*this));
+
+    // Calculate the used height. See CSS2 § 10.6.4.
+    CheckedRef styleToUse = style();
+    auto usedHeight = computeOutOfFlowPositionedLogicalHeightUsing(styleToUse->logicalHeight(), intrinsicContentHeight, blockConstraints);
+    if (!usedHeight)
+        return { };
+
+    // Clamp by max-height.
+    if (auto logicalMaxHeight = styleToUse->logicalMaxHeight(); !logicalMaxHeight.isNone()) {
+        if (auto usedMaxHeight = computeOutOfFlowPositionedLogicalHeightUsing(logicalMaxHeight, intrinsicContentHeight, blockConstraints))
+            usedHeight = std::min(*usedHeight, *usedMaxHeight);
+    }
+
+    // Clamp by min-height.
+    if (auto& logicalMinHeight = styleToUse->logicalMinHeight(); logicalMinHeight.isAuto() || !logicalMinHeight.isKnownZero())
+        usedHeight = std::max(*usedHeight, computeOutOfFlowPositionedLogicalHeightUsing(logicalMinHeight, intrinsicContentHeight, blockConstraints));
+
+    if (is<RenderTable>(*this) && intrinsicContentHeight) {
+        // Table content can expand the table beyond the specified height. The out-of-flow constraint
+        // equation can produce a height smaller than content (e.g. height: 100% of a 0px
+        // containing block). In-flow tables don't need this because their logicalHeight
+        // is the accumulated section height and nothing overrides it.
+        usedHeight = std::max(*usedHeight, *intrinsicContentHeight);
+    }
+    return usedHeight;
+}
+
+std::optional<LayoutUnit> RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::PreferredSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const
+{
     // Table height is determined by content when height is auto (tables don't stretch to fill insets).
     if (isRenderTable() && logicalHeight.isAuto())
-        return contentLogicalHeight;
+        return intrinsicContentHeight;
 
     bool fromAspectRatio = shouldComputeLogicalHeightFromAspectRatio();
     bool logicalHeightIsAuto = logicalHeight.isAuto() && !fromAspectRatio;
 
     if (!logicalHeightIsAuto) {
         if (logicalHeight.isFillAvailable())
-            return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, contentLogicalHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
+            return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, intrinsicContentHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
         if (logicalHeight.isStretch())
             return blockConstraints.availableContentSpace();
         // Intrinsic sizing keywords behave as auto in the block axis, so they resolve through the aspect ratio too.
@@ -4180,8 +4201,11 @@ LayoutUnit RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::
             auto resolvedLogicalHeight = blockSizeFromAspectRatio(horizontalBorderAndPaddingExtent(), verticalBorderAndPaddingExtent(), style().logicalAspectRatio(), style().boxSizingForAspectRatio(), logicalWidth(), style().aspectRatio(), isRenderReplaced());
             return std::max(LayoutUnit(), resolvedLogicalHeight - blockConstraints.bordersPlusPadding());
         }
-        if (logicalHeight.isIntrinsic())
-            return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, contentLogicalHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
+        if (logicalHeight.isIntrinsic()) {
+            if (!intrinsicContentHeight)
+                return { };
+            return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, intrinsicContentHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
+        }
         return adjustContentBoxLogicalHeightForBoxSizing(logicalHeight, Style::evaluate<LayoutUnit>(logicalHeight, blockConstraints.containingSize(), style().usedZoomForLength()), blockConstraints.containingInlineSize());
     }
 
@@ -4189,35 +4213,33 @@ LayoutUnit RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::
     if (!shrinkToFit)
         return blockConstraints.availableContentSpace();
 
-    return contentLogicalHeight;
+    return intrinsicContentHeight;
 }
 
-LayoutUnit RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::MinimumSize& originalLogicalHeight, LayoutUnit computedHeight, const PositionedLayoutConstraints& blockConstraints) const
+LayoutUnit RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::MinimumSize& originalLogicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const
 {
-    auto contentLogicalHeight = computedHeight - blockConstraints.bordersPlusPadding();
-
     auto logicalHeight = originalLogicalHeight;
 
     if (logicalHeight.isAuto()) {
-        if (shouldComputeLogicalHeightFromAspectRatio())
-            logicalHeight = Style::MinimumSize::Fixed { computedHeight };
+        if (intrinsicContentHeight && shouldComputeLogicalHeightFromAspectRatio())
+            logicalHeight = Style::MinimumSize::Fixed { *intrinsicContentHeight + blockConstraints.bordersPlusPadding() };
         else
             logicalHeight = 0_css_px;
     }
 
     if (logicalHeight.isFillAvailable() || logicalHeight.isIntrinsic())
-        return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, contentLogicalHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
+        return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, intrinsicContentHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
     if (logicalHeight.isStretch())
         return blockConstraints.availableContentSpace();
     return adjustContentBoxLogicalHeightForBoxSizing(logicalHeight, Style::evaluate<LayoutUnit>(logicalHeight, blockConstraints.containingSize(), style().usedZoomForLength()), blockConstraints.containingInlineSize());
 }
 
-LayoutUnit RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::MaximumSize& logicalHeight, LayoutUnit computedHeight, const PositionedLayoutConstraints& blockConstraints) const
+std::optional<LayoutUnit> RenderBox::computeOutOfFlowPositionedLogicalHeightUsing(const Style::MaximumSize& logicalHeight, std::optional<LayoutUnit> intrinsicContentHeight, const PositionedLayoutConstraints& blockConstraints) const
 {
-    auto contentLogicalHeight = computedHeight - blockConstraints.bordersPlusPadding();
-
+    if (logicalHeight.isIntrinsic() && !intrinsicContentHeight)
+        return { };
     if (logicalHeight.isFillAvailable() || logicalHeight.isIntrinsic())
-        return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, contentLogicalHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
+        return adjustContentBoxLogicalHeightForBoxSizing(computeSizingKeywordLogicalContentHeightUsing(logicalHeight, intrinsicContentHeight, blockConstraints.bordersPlusPadding()).value_or(0_lu));
     if (logicalHeight.isStretch())
         return blockConstraints.availableContentSpace();
     return adjustContentBoxLogicalHeightForBoxSizing(logicalHeight, Style::evaluate<LayoutUnit>(logicalHeight, blockConstraints.containingSize(), style().usedZoomForLength()), blockConstraints.containingInlineSize());
@@ -5076,9 +5098,18 @@ bool RenderBox::shouldComputeLogicalHeightFromAspectRatio() const
 
 bool RenderBox::hasFullyConstrainedLogicalHeight() const
 {
-    // CSS Sizing 3 section 3.2.1: "If the size is being computed in a context where
-    // it is fully constrained (e.g., because both inset properties are specified), the resulting size is definite."
-    return isOutOfFlowPositioned() && style().logicalHeight().isAuto() && style().insetsConstrainLogicalHeight();
+    // https://drafts.csswg.org/css-position-3/#abspos-auto-size
+    // "If its self-alignment property in the relevant axis is stretch and neither of its inset properties in that axis are auto
+    // Or if it is normal and the box is non-replaced, not a table wrapper box, and has no auto inset in the relevant axis
+    // Its automatic size is its stretch-fit size."
+    if (!isOutOfFlowPositioned() || !style().logicalHeight().isAuto() || !style().insetsConstrainLogicalHeight())
+        return false;
+    // Tables and replaced elements are sized by their content, not by the insets, when height is auto.
+    if (isRenderTable() || isRenderReplaced())
+        return false;
+    CheckedRef container = *this->container();
+    auto alignment = isOrthogonal(*this, container) ? style().justifySelf().resolve() : style().alignSelf().resolve();
+    return PositionedLayoutConstraints::alignmentAppliesStretch(style(), alignment, ItemPosition::Stretch);
 }
 
 bool RenderBox::shouldComputeLogicalWidthFromAspectRatio() const
@@ -5117,15 +5148,20 @@ LayoutUnit RenderBox::computeLogicalWidthFromAspectRatio() const
     ASSERT(preferredAspectRatio());
 
     auto logicalHeightforAspectRatio = [&] {
-        // Tables use the height they were laid out to, and out-of-flow boxes resolve theirs against their containing block.
-        if (is<RenderTable>(*this) || isOutOfFlowPositioned())
+        // Tables use the height they were laid out to, and out-of-flow replaced elements ignore the height passed in.
+        if (is<RenderTable>(*this) || (isOutOfFlowPositioned() && is<RenderReplaced>(*this)))
             return computeLogicalHeight(logicalHeight(), logicalTop()).extent;
 
         // The width is computed before the content is laid out, and shouldComputeLogicalWidthFromAspectRatio() only lets
         // through a height that doesn't depend on it: the height a flex or grid container set, a replaced element's height,
-        // or else the height property (or the flex basis standing in for it) clamped by the min and max heights.
-        // logicalHeight() is still the height of the previous layout, so it is not passed as the content height a
-        // min-height could resolve to.
+        // or else the height property (the flex basis standing in for it, or the insets of an out-of-flow box) clamped by
+        // the min and max heights.
+        if (isOutOfFlowPositioned()) {
+            // FIXME: With both insets set, the height still depends on the content when the box doesn't stretch.
+            if (auto contentLogicalHeight = computeOutOfFlowPositionedContentLogicalHeight({ }))
+                return *contentLogicalHeight + borderAndPaddingLogicalHeight();
+            return computeLogicalHeight(logicalHeight(), logicalTop()).extent;
+        }
         if (auto overridingLogicalHeight = overridingBorderBoxLogicalHeight())
             return *overridingLogicalHeight;
         if (CheckedPtr replaced = dynamicDowncast<RenderReplaced>(*this))
@@ -5417,8 +5453,7 @@ bool RenderBox::hasAutoHeightOrContainingBlockWithAutoHeight(UpdatePercentageHei
             return !*containingBlockContentLogicalHeight;
     }
 
-    auto isOutOfFlowPositionedWithImplicitHeight = isOutOfFlowPositioned() && style().insetsConstrainLogicalHeight();
-    if (logicalHeight.isAuto() && !isOutOfFlowPositionedWithImplicitHeight)
+    if (logicalHeight.isAuto() && !hasFullyConstrainedLogicalHeight())
         return true;
 
     // We need the containing block to have a definite block-size in order to resolve the block-size of the descendant,

@@ -232,6 +232,7 @@ protected:
     std::pair<LayoutUnit, LayoutUnit> computeIntrinsicLogicalWidths() const final;
     std::pair<LayoutUnit, LayoutUnit> computeIntrinsicKeywordLogicalWidths() const final;
     std::pair<LayoutUnit, LayoutUnit> computeIntrinsicLogicalWidthContributions() override;
+    LayoutUnit usedMinLogicalWidth(LayoutUnit availableLogicalWidth) const;
     void constrainIntrinsicLogicalWidthContributionsByMinMax(LayoutUnit& minContentLogicalWidthContribution, LayoutUnit& maxContentLogicalWidthContribution) const final;
 
     std::optional<LayoutUnit> firstLineBaseline() const override;
@@ -253,8 +254,6 @@ protected:
     LayoutRect overflowClipRectForChildLayers(const LayoutPoint& location, OverlayScrollbarSizeRelevancy relevancy) const override { return RenderBox::overflowClipRect(location, relevancy); }
 
     void addOverflowFromInFlowChildren(OptionSet<ComputeOverflowOptions> = { }) final;
-
-    void adjustBorderBoxRectForPainting(LayoutRect&) const override;
 
     void recalcCollapsedBordersForPainting() const;
     void recalcSections() const;

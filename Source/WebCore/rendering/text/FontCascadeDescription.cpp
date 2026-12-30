@@ -34,6 +34,7 @@
 #include "FontDescriptionKey.h"
 #include "FontFeatureResolution.h"
 #include "LocaleToScriptMapping.h"
+#include "StyleKeyword+Logging.h"
 #include <wtf/Language.h>
 #include <wtf/text/StringHash.h>
 #include <wtf/text/TextStream.h>
@@ -46,7 +47,7 @@ struct SameSizeAsFontCascadeDescription {
     AtomString string2;
     Vector<void*> vector;
     Vector<void*> vector2;
-    FontVariantAlternates alternates;
+    Style::FontVariantAlternates alternates;
     FontPalette palette;
     FontSizeAdjust sizeAdjust;
     FontSelectionRequest fontSelectionRequest;
@@ -63,27 +64,27 @@ static_assert(sizeof(FontCascadeDescription) == sizeof(SameSizeAsFontCascadeDesc
 
 FontCascadeDescription::FontCascadeDescription()
     : m_families(RefCountedFixedVector<FontFamily>::create(1))
-    , m_variantAlternates(FontVariantAlternates::Normal())
+    , m_variantAlternates(CSS::Keyword::Normal { })
     , m_fontPalette(FontPalette::Keyword::Normal)
     , m_fontSelectionRequest { normalWeightValue(), normalWidthValue(), std::nullopt }
-    , m_variantPosition(std::to_underlying(FontVariantPosition::Normal))
-    , m_variantCaps(std::to_underlying(FontVariantCaps::Normal))
+    , m_variantPosition(std::to_underlying(Style::FontVariantPosition::Normal))
+    , m_variantCaps(std::to_underlying(Style::FontVariantCaps::Normal))
     , m_shouldDisableLigaturesForSpacing(false)
     , m_isAbsoluteSize(false)
-    , m_kerning(std::to_underlying(Kerning::Auto))
+    , m_kerning(std::to_underlying(Style::FontKerning::Auto))
     , m_keywordSize(0)
     , m_fontSmoothing(std::to_underlying(FontSmoothingMode::Auto))
     , m_hasAuthorSpecifiedNonGenericPrimaryFont(false)
-    , m_textRendering(std::to_underlying(TextRenderingMode::Auto))
-    , m_opticalSizing(std::to_underlying(FontOpticalSizing::Auto))
+    , m_textRendering(std::to_underlying(Style::TextRendering::Auto))
+    , m_opticalSizing(std::to_underlying(Style::FontOpticalSizing::Auto))
     , m_nonCJKGlyphOrientation(std::to_underlying(NonCJKGlyphOrientation::Mixed))
     , m_script(USCRIPT_COMMON)
-    , m_fontSynthesisCaps(std::to_underlying(FontSynthesisLonghandValue::Auto))
-    , m_variantEmoji(std::to_underlying(FontVariantEmoji::Normal))
+    , m_fontSynthesisCaps(std::to_underlying(Style::FontSynthesisSmallCaps::Auto))
+    , m_variantEmoji(std::to_underlying(Style::FontVariantEmoji::Normal))
     , m_orientation(std::to_underlying(FontOrientation::Horizontal))
     , m_widthVariant(std::to_underlying(FontWidthVariant::RegularWidth))
-    , m_fontSynthesisWeight(std::to_underlying(FontSynthesisLonghandValue::Auto))
-    , m_fontSynthesisStyle(std::to_underlying(FontSynthesisStyleLonghandValue::Auto))
+    , m_fontSynthesisWeight(std::to_underlying(Style::FontSynthesisWeight::Auto))
+    , m_fontSynthesisStyle(std::to_underlying(Style::FontSynthesisStyle::Auto))
     , m_shouldAllowUserInstalledFonts(std::to_underlying(AllowUserInstalledFonts::No))
     , m_variantLigatures(CSS::Keyword::Normal { })
     , m_variantNumeric(CSS::Keyword::Normal { })
@@ -116,11 +117,11 @@ FontSelectionValue FontCascadeDescription::bolderWeight(FontSelectionValue weigh
 bool FontCascadeDescription::hasNormalVariantsExceptCaps() const
 {
     return m_variantLigatures.isNormal()
-        && variantPosition() == FontVariantPosition::Normal
+        && variantPosition() == Style::FontVariantPosition::Normal
         && m_variantNumeric.isNormal()
         && m_variantAlternates.isNormal()
         && m_variantEastAsian.isNormal()
-        && variantEmoji() == FontVariantEmoji::Normal;
+        && variantEmoji() == Style::FontVariantEmoji::Normal;
 }
 
 void FontCascadeDescription::setComputedLocale(const AtomString& computedLocale)
@@ -167,9 +168,9 @@ void FontCascadeDescription::resolveFontSizeAdjustFromFontIfNeeded(const Font& f
 
 static ResolvedOpticalSizing resolveOpticalSizing(const FontCascadeDescription& description)
 {
-    if (description.opticalSizing() == FontOpticalSizing::None)
+    if (description.opticalSizing() == Style::FontOpticalSizing::None)
         return ResolvedOpticalSizing::None;
-    if (description.textRenderingMode() == TextRenderingMode::OptimizeLegibility)
+    if (description.textRenderingMode() == Style::TextRendering::OptimizeLegibility)
         return ResolvedOpticalSizing::Everything;
     return ResolvedOpticalSizing::JustVariation;
 }
@@ -177,11 +178,11 @@ static ResolvedOpticalSizing resolveOpticalSizing(const FontCascadeDescription& 
 static bool allowsSyntheticOblique(const FontCascadeDescription& description)
 {
     switch (description.fontSynthesisStyle()) {
-    case FontSynthesisStyleLonghandValue::None:
+    case Style::FontSynthesisStyle::None:
         return false;
-    case FontSynthesisStyleLonghandValue::Auto:
+    case Style::FontSynthesisStyle::Auto:
         return true;
-    case FontSynthesisStyleLonghandValue::ObliqueOnly:
+    case Style::FontSynthesisStyle::ObliqueOnly:
         return description.fontStyleAxis() != FontStyleAxis::ital;
     }
     ASSERT_NOT_REACHED();
@@ -228,7 +229,7 @@ TextStream& operator<<(TextStream& ts, const FontCascadeDescription& fontCascade
     ts << ", specified size "_s << fontCascadeDescription.computedSize();
     ts << ", used size "_s << fontCascadeDescription.usedSize();
     ts << ", is absolute size "_s << fontCascadeDescription.isAbsoluteSize();
-    if (fontCascadeDescription.kerning() != Kerning::Auto)
+    if (fontCascadeDescription.kerning() != Style::FontKerning::Auto)
         ts << ", kerning "_s << fontCascadeDescription.kerning();
 
     if (fontCascadeDescription.fontSmoothing() != FontSmoothingMode::Auto)

@@ -35,7 +35,6 @@
 #include "HTMLUListElement.h"
 #include "InlineIteratorBoxInlines.h"
 #include "InlineIteratorInlineBox.h"
-#include "LayoutInlineTextBox.h"
 #include "LocalFrameView.h"
 #include "LocalFrameViewLayoutContext.h"
 #include "PseudoElement.h"
@@ -45,7 +44,6 @@
 #include "RenderChildIterator.h"
 #include "RenderDescendantIterator.h"
 #include "RenderElementStyleInlines.h"
-#include "RenderImage.h"
 #include "RenderListMarkerImage.h"
 #include "RenderMenuList.h"
 #include "RenderMultiColumnFlow.h"
@@ -209,7 +207,7 @@ UniqueRef<Style::ComputedStyle> RenderListItem::computeMarkerStyle() const
         auto fontDescription = FontCascadeDescription { markerStyle->fontDescription() };
         fontDescription.setFamilies({ { "system-ui"_s, FontFamilyKind::Generic } });
         markerStyle->setFontDescription(WTF::move(fontDescription));
-        markerStyle->fontCascade().update(&protect(document())->fontSelector());
+        markerStyle->fontCascade().update(protect(protect(document())->fontSelector()).ptr());
     }
 
     // The marker box is a text-decoration boundary: the originating element's text-decoration must
@@ -432,56 +430,23 @@ RenderListMarkerImage* RenderListItem::markerImage() const
 
 void RenderListItem::updateMarkerContent()
 {
-    if (CheckedPtr markerBox = outsideMarker()) {
-        // css-lists-3 §3.3: with a non-normal `content` the marker's contents are the author's, not ours to fill in.
-        if (listMarkerUsesContentProperty(markerBox->style(), pageSettings()))
-            return;
-
-        // The marker text is only known here (counter values resolve at layout), while the renderer holding it was
-        // created from style. Push the text down so the inline formatting context has something to lay out.
-        CheckedPtr textRenderer = dynamicDowncast<RenderText>(markerBox->firstChild());
-        if (!textRenderer)
-            return;
-        CheckedRef markerStyle = markerBox->style();
-        auto textContent = listMarkerTextContent(markerStyle, *this);
-        if (listMarkerSynthesizesGlyph(markerStyle, pageSettings())) {
-            textRenderer->setText(textContent.textWithoutSuffix().toString());
-            return;
-        }
-        textRenderer->setText(textContent.textWithSuffix);
-        return;
-    }
-
     CheckedPtr marker = m_marker;
     // css-lists-3 §3.3: with a non-normal `content` the marker's contents are the author's, not ours to fill in.
-    if (!marker || marker->style().content().isData())
+    if (!marker || listMarkerUsesContentProperty(marker->style(), pageSettings()))
         return;
 
-    if (CheckedPtr imageRenderer = dynamicDowncast<RenderImage>(marker->firstChild())) {
-        // The image is a renderer of its own; all the marker owes the line is the room after it, which the image keeps
-        // on its own end edge so that the inline formatting context puts it on the side the line runs towards.
-        setListMarkerInlineMargins(protect(imageRenderer->mutableStyle()), writingMode(), { }, listMarkerImagePadding);
-        return;
-    }
-
+    // The marker text is only known here (counter values resolve at layout), while the renderer holding it was
+    // created from style. Push the text down so the inline formatting context has something to lay out.
     CheckedPtr textRenderer = dynamicDowncast<RenderText>(marker->firstChild());
     if (!textRenderer)
         return;
-
     CheckedRef markerStyle = marker->style();
     auto textContent = listMarkerTextContent(markerStyle, *this);
-    if (!listMarkerSynthesizesGlyph(markerStyle, pageSettings())) {
-        textRenderer->setText(textContent.textWithSuffix);
+    if (listMarkerSynthesizesGlyph(markerStyle, pageSettings())) {
+        textRenderer->setText(textContent.textWithoutSuffix().toString());
         return;
     }
-
-    // The glyph stands alone and the room after it is a margin rather than the suffix space, so that word-spacing and
-    // letter-spacing leave it be. TextBoxPainter draws it at a size the font metrics give it rather than at the counter
-    // style character's, so the room after it is measured from that same size (see Layout::TextUtil::width).
-    textRenderer->setText(textContent.textWithoutSuffix().toString());
-    CheckedRef fontMetrics = markerStyle->metricsOfPrimaryFont();
-    auto glyphWidth = LayoutUnit { std::floor(Layout::InlineTextBox::listBulletSize(fontMetrics->intAscent())) + 2 };
-    setListMarkerInlineMargins(protect(marker->mutableStyle()), writingMode(), -1_lu, fontMetrics->intAscent() - glyphWidth + 1);
+    textRenderer->setText(textContent.textWithSuffix);
 }
 
 void RenderListItem::updateValueAndMarkerContent()
@@ -612,10 +577,10 @@ LayoutUnit outsideMarkerOffsetFromLineStart(const RenderBlockFlow& marker)
 {
     ASSERT(marker.isOutsideListMarker());
     if (imageForMarker(marker))
-        return -marker.logicalWidth() - listMarkerImagePadding;
+        return -marker.logicalWidth() - listMarkerPadding;
     CheckedRef style = marker.style();
     if (listMarkerSynthesizesGlyph(style, marker.pageSettings()))
-        return LayoutUnit { -(style->metricsOfPrimaryFont().intAscent() * 2 / 3) - listMarkerImagePadding - 1 };
+        return LayoutUnit { -(style->metricsOfPrimaryFont().intAscent() * 2 / 3) - listMarkerPadding - 1 };
     return -marker.logicalWidth();
 }
 
@@ -915,22 +880,6 @@ void RenderListItem::invalidateOutsideMarkerContainer()
         return protect(m_outsideMarkerPosition->firstFormattedLineRoot)->setNeedsLayout();
 
     m_outsideMarkerPosition = { };
-}
-
-void setListMarkerInlineMargins(Style::ComputedStyle& markerStyle, WritingMode listItemWritingMode, LayoutUnit marginStart, LayoutUnit marginEnd)
-{
-    auto zoom = markerStyle.usedZoomForLength().value;
-    auto startEdge = Style::MarginEdge::Fixed { marginStart / zoom };
-    auto endEdge = Style::MarginEdge::Fixed { marginEnd / zoom };
-    if (listItemWritingMode.isHorizontal()) {
-        auto startIsLeft = listItemWritingMode.isInlineLeftToRight();
-        markerStyle.setMarginLeft(startIsLeft ? startEdge : endEdge);
-        markerStyle.setMarginRight(startIsLeft ? endEdge : startEdge);
-        return;
-    }
-    auto startIsTop = listItemWritingMode.isInlineTopToBottom();
-    markerStyle.setMarginTop(startIsTop ? startEdge : endEdge);
-    markerStyle.setMarginBottom(startIsTop ? endEdge : startEdge);
 }
 
 bool listMarkerIsDisclosure(const Style::ComputedStyle& markerStyle, Document& document)

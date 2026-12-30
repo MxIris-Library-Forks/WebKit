@@ -87,9 +87,7 @@ void BoxDecorationPainter::paintBoxDecorations()
         return;
     }
 
-    LayoutRect paintRect = m_box.borderBoxRect();
-    paintRect.moveBy(m_paintOffset);
-    m_renderer->adjustBorderBoxRectForPainting(paintRect);
+    auto paintRect = borderBoxRectForPainting(m_box, m_paintOffset);
 
     auto& theme = m_renderer->theme();
     paintRect = theme.adjustedPaintRect(m_renderer, paintRect);
@@ -213,8 +211,7 @@ void BoxDecorationPainter::paintBoxDecorations()
 
 void BoxDecorationPainter::paintTableDecorations(const RenderTable& table)
 {
-    LayoutRect rect(m_paintOffset, m_box.borderBoxSize());
-    m_renderer->adjustBorderBoxRectForPainting(rect);
+    auto rect = borderBoxRectForPainting(m_box, m_paintOffset);
 
     BackgroundPainter backgroundPainter { table, m_paintInfo };
 
@@ -250,8 +247,7 @@ void BoxDecorationPainter::paintTableCellDecorations(const RenderTableCell& cell
 
     CheckedPtr table = cell.table();
 
-    LayoutRect paintRect = LayoutRect(m_paintOffset, m_box.borderBoxSize());
-    m_renderer->adjustBorderBoxRectForPainting(paintRect);
+    auto paintRect = borderBoxRectForPainting(m_box, m_paintOffset);
 
     BackgroundPainter backgroundPainter { cell, m_paintInfo };
     backgroundPainter.paintBoxShadow(paintRect, cell.usedStyle(), Style::ShadowStyle::Normal);
@@ -271,6 +267,64 @@ void BoxDecorationPainter::paintTableCellDecorations(const RenderTableCell& cell
 
     BorderPainter borderPainter { m_box, m_paintInfo };
     borderPainter.paintBorder(paintRect, cell.usedStyle());
+}
+
+// The table's decorations paint on the table grid box, which doesn't include the captions.
+static void excludeTableCaptions(const DisplayIterator::UnfragmentedBox& table, LayoutRect& rect)
+{
+    auto writingMode = table.renderer().writingMode();
+    for (auto child = DisplayIterator::firstChildFor(table); child; child.traverseNextSibling()) {
+        CheckedRef caption = child->renderer();
+        if (!caption->isRenderTableCaption())
+            continue;
+        auto captionExtent = (writingMode.isOrthogonal(caption->writingMode()) ? caption->logicalWidth() : caption->logicalHeight()) + caption->marginBefore(writingMode) + caption->marginAfter(writingMode);
+        bool captionIsBefore = (caption->style().captionSide() != CaptionSide::Bottom) ^ writingMode.isBlockFlipped();
+        if (writingMode.isHorizontal()) {
+            rect.setHeight(rect.height() - captionExtent);
+            if (captionIsBefore)
+                rect.move(0_lu, captionExtent);
+        } else {
+            rect.setWidth(rect.width() - captionExtent);
+            if (captionIsBefore)
+                rect.move(captionExtent, 0_lu);
+        }
+    }
+}
+
+// A fieldset's border is centered on a legend that is taller than the border.
+static void excludeFieldsetLegend(const RenderBlock& fieldset, LayoutRect& rect)
+{
+    auto intrinsicBorder = fieldset.intrinsicBorderForFieldset();
+    if (!intrinsicBorder)
+        return;
+    CheckedPtr legend = fieldset.findFieldsetLegend();
+    if (!legend)
+        return;
+
+    auto writingMode = fieldset.writingMode();
+    auto styleBorderBefore = fieldset.borderBefore() - intrinsicBorder;
+    if (writingMode.isHorizontal()) {
+        auto offset = std::max(0_lu, (legend->borderBoxHeight() - styleBorderBefore) / 2);
+        rect.setHeight(rect.height() - offset);
+        if (writingMode.isBlockTopToBottom())
+            rect.setY(rect.y() + offset);
+    } else {
+        auto offset = std::max(0_lu, (legend->borderBoxWidth() - styleBorderBefore) / 2);
+        rect.setWidth(rect.width() - offset);
+        if (writingMode.isBlockLeftToRight())
+            rect.setX(rect.x() + offset);
+    }
+}
+
+LayoutRect borderBoxRectForPainting(const DisplayIterator::UnfragmentedBox& box, const LayoutPoint& origin)
+{
+    auto rect = LayoutRect { origin, box.borderBoxSize() };
+    CheckedRef renderer = box.renderer();
+    if (renderer->isRenderTable())
+        excludeTableCaptions(box, rect);
+    if (renderer->isFieldset())
+        excludeFieldsetLegend(downcast<RenderBlock>(renderer), rect);
+    return rect;
 }
 
 static inline bool rendererObscuresBackground(const RenderElement& rootElement)
@@ -332,8 +386,7 @@ void BoxDecorationPainter::paintViewBackground(const RenderView& view)
     bool rootFillsViewport = false;
     bool rootObscuresBackground = false;
     auto shouldPropagateBackgroundPaintingToInitialContainingBlock = true;
-    RefPtr documentElement = document->documentElement();
-    if (CheckedPtr rootRenderer = documentElement ? documentElement->renderer() : nullptr) {
+    if (CheckedPtr rootRenderer = view.documentElementRenderer()) {
         // The document element's renderer is currently forced to be a block, but may not always be.
         CheckedPtr rootBox = dynamicDowncast<RenderBox>(*rootRenderer);
         rootFillsViewport = rootBox && !rootBox->x() && !rootBox->y() && rootBox->borderBoxWidth() >= view.borderBoxWidth() && rootBox->borderBoxHeight() >= view.borderBoxHeight();

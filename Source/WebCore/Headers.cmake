@@ -3063,14 +3063,13 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     rendering/text/ComplexTextBuilder.h
     rendering/text/ControlCharacterDisplay.h
+    rendering/text/ExpansionBehavior.h
     rendering/text/FontCascade.h
     rendering/text/FontCascadeCache.h
     rendering/text/FontCascadeDescription.h
     rendering/text/FontCascadeEnums.h
     rendering/text/FontCascadeFonts.h
     rendering/text/FontCascadeInlines.h
-    rendering/text/FontSelector.h
-    rendering/text/FontSelectorClient.h
     rendering/text/GlyphBoundsAccumulator.h
     rendering/text/GlyphPainter.h
     rendering/text/StringTruncator.h
@@ -3276,13 +3275,21 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     style/values/fonts/StyleFontFamily.h
     style/values/fonts/StyleFontFamilyName.h
     style/values/fonts/StyleFontFeatureSettings.h
+    style/values/fonts/StyleFontKerning.h
+    style/values/fonts/StyleFontOpticalSizing.h
     style/values/fonts/StyleFontPalette.h
     style/values/fonts/StyleFontSizeAdjust.h
     style/values/fonts/StyleFontStyle.h
+    style/values/fonts/StyleFontSynthesisSmallCaps.h
+    style/values/fonts/StyleFontSynthesisStyle.h
+    style/values/fonts/StyleFontSynthesisWeight.h
     style/values/fonts/StyleFontVariantAlternates.h
+    style/values/fonts/StyleFontVariantCaps.h
     style/values/fonts/StyleFontVariantEastAsian.h
+    style/values/fonts/StyleFontVariantEmoji.h
     style/values/fonts/StyleFontVariantLigatures.h
     style/values/fonts/StyleFontVariantNumeric.h
+    style/values/fonts/StyleFontVariantPosition.h
     style/values/fonts/StyleFontVariationSettings.h
     style/values/fonts/StyleFontWeight.h
     style/values/fonts/StyleFontWidth.h
@@ -3479,6 +3486,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     style/values/text/StyleTextAlignLast.h
     style/values/text/StyleTextAutospace.h
     style/values/text/StyleTextIndent.h
+    style/values/text/StyleTextRendering.h
     style/values/text/StyleTextSpacingTrim.h
     style/values/text/StyleTextTransform.h
     style/values/text/StyleWhiteSpaceTrim.h

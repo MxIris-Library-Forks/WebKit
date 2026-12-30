@@ -34,6 +34,7 @@
 #include "DocumentQuirks.h"
 #include "Element.h"
 #include "FrameSelection.h"
+#include "HTMLBodyElement.h"
 #include "HTMLSlotElement.h"
 #include "LayoutState.h"
 #include "LayoutTreeBuilder.h"
@@ -494,8 +495,11 @@ void RenderTreeUpdater::updateElementRenderer(Element& element, const Style::Ele
 
     auto elementUpdateStyle = cloneIncludingPseudoElements(protect(*elementUpdate.style));
 
+    // "If an element has an ancestor with content-visibility: hidden, and it is placed in the top layer, it does not generate any boxes, as if it were display: none."
+    bool isTopLayerElementInSkippedContent = element.isInTopLayer() && renderTreePosition().parent().style().isSkippedRootOrSkippedContent();
+
     bool shouldTearDownRenderers = [&]() {
-        if (element.isInTopLayer() && elementUpdate.changes.contains(Style::Change::Inherited) && elementUpdate.style->isSkippedRootOrSkippedContent())
+        if (isTopLayerElementInSkippedContent && element.renderer())
             return true;
         return elementUpdate.changes.contains(Style::Change::Renderer) && (element.renderer() || element.hasDisplayContents());
     }();
@@ -563,7 +567,7 @@ void RenderTreeUpdater::updateElementRenderer(Element& element, const Style::Ele
         }
     });
 
-    bool shouldCreateNewRenderer = !element.renderer() && !hasDisplayContentsOrNone && !(element.isInTopLayer() && renderTreePosition().parent().style().isSkippedRootOrSkippedContent());
+    bool shouldCreateNewRenderer = !element.renderer() && !hasDisplayContentsOrNone && !isTopLayerElementInSkippedContent;
     if (shouldCreateNewRenderer) {
         if (element.hasCustomStyleResolveCallbacks())
             element.willAttachRenderers();
@@ -616,10 +620,10 @@ void RenderTreeUpdater::createRenderer(Element& element, UniqueRef<Style::Comput
         return;
 
     element.setRenderer(newRenderer.get());
+    ElementState::linkRenderer(element, *newRenderer);
 
     newRenderer->initializeStyle();
     ElementState::update(element, *newRenderer);
-    ElementState::linkShadowPartRenderer(element, *newRenderer);
 
     m_builder.attach(insertionPosition.parent(), WTF::move(newRenderer), protect(insertionPosition.nextSibling()));
 
@@ -796,6 +800,9 @@ void RenderTreeUpdater::updateRenderViewStyle()
     CheckedRef renderView = *m_document->renderView();
     renderView->setDocumentState(documentState(m_document));
     renderView->setPageSettings(pageSettings(m_document));
+    // The primary body can change to an element that already has a renderer.
+    RefPtr body = m_document->body();
+    renderView->m_bodyRenderer = body ? body->renderer() : nullptr;
 
     if (m_styleUpdate->initialContainingBlockUpdate()) {
         auto style = Style::ComputedStyle::clone(protect(*m_styleUpdate->initialContainingBlockUpdate()));

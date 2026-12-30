@@ -215,7 +215,7 @@ inline void ComputedStyleProperties::setFontPalette(FontPalette value)
     setFontDescription(WTF::move(description));
 }
 
-inline void ComputedStyleProperties::setFontKerning(Kerning value)
+inline void ComputedStyleProperties::setFontKerning(FontKerning value)
 {
     auto description = fontDescription();
     description.setKerning(value);
@@ -229,21 +229,21 @@ inline void ComputedStyleProperties::setFontSmoothing(FontSmoothingMode value)
     setFontDescription(WTF::move(description));
 }
 
-inline void ComputedStyleProperties::setFontSynthesisSmallCaps(FontSynthesisLonghandValue value)
+inline void ComputedStyleProperties::setFontSynthesisSmallCaps(FontSynthesisSmallCaps value)
 {
     auto description = fontDescription();
     description.setFontSynthesisSmallCaps(value);
     setFontDescription(WTF::move(description));
 }
 
-inline void ComputedStyleProperties::setFontSynthesisStyle(FontSynthesisStyleLonghandValue value)
+inline void ComputedStyleProperties::setFontSynthesisStyle(FontSynthesisStyle value)
 {
     auto description = fontDescription();
     description.setFontSynthesisStyle(value);
     setFontDescription(WTF::move(description));
 }
 
-inline void ComputedStyleProperties::setFontSynthesisWeight(FontSynthesisLonghandValue value)
+inline void ComputedStyleProperties::setFontSynthesisWeight(FontSynthesisWeight value)
 {
     auto description = fontDescription();
     description.setFontSynthesisWeight(value);
@@ -253,7 +253,7 @@ inline void ComputedStyleProperties::setFontSynthesisWeight(FontSynthesisLonghan
 inline void ComputedStyleProperties::setFontVariantAlternates(FontVariantAlternates value)
 {
     auto description = fontDescription();
-    description.setVariantAlternates(value.takePlatform());
+    description.setVariantAlternates(WTF::move(value));
     setFontDescription(WTF::move(description));
 }
 
@@ -306,7 +306,7 @@ inline void ComputedStyleProperties::setLocale(WebkitLocale value)
     setFontDescription(WTF::move(description));
 }
 
-inline void ComputedStyleProperties::setTextRendering(TextRenderingMode value)
+inline void ComputedStyleProperties::setTextRendering(TextRendering value)
 {
     auto description = fontDescription();
     description.setTextRenderingMode(value);

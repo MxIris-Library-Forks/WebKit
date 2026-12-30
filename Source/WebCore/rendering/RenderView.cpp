@@ -240,11 +240,23 @@ void RenderView::setDocumentState(const RenderTreeDocumentState& documentState)
 void RenderView::setPageSettings(const RenderTreePageSettings& pageSettings)
 {
     // A settings change is applied to the render tree by the code that schedules the update, for example with a
-    // full style rebuild. This only keeps the copy current.
+    // full style rebuild. The scrollbar placement settings have no other invalidation, so that is done here.
     if (m_pageSettings == pageSettings)
         return;
+    bool scrollbarPlacementChanged = m_pageSettings.userInterfaceDirectionPolicy != pageSettings.userInterfaceDirectionPolicy || m_pageSettings.systemLayoutDirection != pageSettings.systemLayoutDirection;
     m_pageSettings = pageSettings;
     m_layoutState->setPageSettings(pageSettings);
+
+    if (scrollbarPlacementChanged) {
+        // Boxes with scrollbars place them by these settings.
+        for (CheckedRef box : descendantsOfType<RenderBox>(*this)) {
+            if (CheckedPtr layer = box->layer(); layer && layer->scrollableArea()) {
+                box->setNeedsLayout();
+                // Sticky positions inside the scroller depend on the scrollbar side.
+                layer->setSelfAndDescendantsNeedPositionUpdate();
+            }
+        }
+    }
 }
 
 void RenderView::updateInitialContainingBlockSize()
@@ -378,11 +390,9 @@ CheckedPtr<RenderElement> RenderView::rendererForRootBackground() const
     if (documentRenderer->shouldApplyAnyContainment())
         return nullptr;
 
-    if (RefPtr body = document().body()) {
-        if (CheckedPtr renderer = body->renderer()) {
-            if (!renderer->shouldApplyAnyContainment())
-                return renderer;
-        }
+    if (CheckedPtr renderer = bodyRenderer()) {
+        if (!renderer->shouldApplyAnyContainment())
+            return renderer;
     }
     return documentRenderer;
 }
@@ -398,13 +408,11 @@ void RenderView::repaintRootContents()
     // If the root is not composited, repainting this RenderView should repaint it and
     // its background. But if it's composited, then the background doesn't get repainted
     // unless we explicitly repaint its layers.
-    if (RefPtr rootElement = document().documentElement()) {
-        if (CheckedPtr rootRenderer = dynamicDowncast<RenderLayerModelObject>(rootElement->renderer())) {
-            // Only repaint if its has its own backing. Otherwise, it paints into its
-            // ancestor layer (this RenderView), which we're repainting anyway.
-            if (CheckedPtr rootLayer = rootRenderer->layer(); rootLayer && compositedWithOwnBackingStore(*rootLayer))
-                rootLayer->setBackingNeedsRepaint(GraphicsLayerShouldClipToLayer::DoNotClip);
-        }
+    if (CheckedPtr rootRenderer = dynamicDowncast<RenderLayerModelObject>(documentElementRenderer())) {
+        // Only repaint if its has its own backing. Otherwise, it paints into its
+        // ancestor layer (this RenderView), which we're repainting anyway.
+        if (CheckedPtr rootLayer = rootRenderer->layer(); rootLayer && compositedWithOwnBackingStore(*rootLayer))
+            rootLayer->setBackingNeedsRepaint(GraphicsLayerShouldClipToLayer::DoNotClip);
     }
 
     if (layer()->isComposited()) {
@@ -661,8 +669,7 @@ bool RenderView::shouldPaintBaseBackground() const
 
 bool RenderView::rootElementShouldPaintBaseBackground() const
 {
-    RefPtr documentElement = document().documentElement();
-    if (RenderElement* rootRenderer = documentElement ? documentElement->renderer() : nullptr) {
+    if (CheckedPtr rootRenderer = documentElementRenderer()) {
         // The document element's renderer is currently forced to be a block, but may not always be.
         auto* rootBox = dynamicDowncast<RenderBox>(*rootRenderer);
         if (rootBox && rootBox->hasLayer()) {

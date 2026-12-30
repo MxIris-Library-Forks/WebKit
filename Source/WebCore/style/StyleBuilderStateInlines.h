@@ -172,7 +172,7 @@ inline void BuilderState::setFontDescriptionFontStyle(FontStyle fontStyle)
     mutableDescription.setFontStyleAxis(fontStyle.platformAxis());
 }
 
-inline void BuilderState::setFontDescriptionFontSynthesisSmallCaps(FontSynthesisLonghandValue fontSynthesisSmallCaps)
+inline void BuilderState::setFontDescriptionFontSynthesisSmallCaps(FontSynthesisSmallCaps fontSynthesisSmallCaps)
 {
     if (m_style->fontDescription().fontSynthesisSmallCaps() == fontSynthesisSmallCaps)
         return;
@@ -181,7 +181,7 @@ inline void BuilderState::setFontDescriptionFontSynthesisSmallCaps(FontSynthesis
     m_style->mutableFontDescriptionWithoutUpdate().setFontSynthesisSmallCaps(WTF::move(fontSynthesisSmallCaps));
 }
 
-inline void BuilderState::setFontDescriptionFontSynthesisStyle(FontSynthesisStyleLonghandValue fontSynthesisStyle)
+inline void BuilderState::setFontDescriptionFontSynthesisStyle(FontSynthesisStyle fontSynthesisStyle)
 {
     if (m_style->fontDescription().fontSynthesisStyle() == fontSynthesisStyle)
         return;
@@ -190,7 +190,7 @@ inline void BuilderState::setFontDescriptionFontSynthesisStyle(FontSynthesisStyl
     m_style->mutableFontDescriptionWithoutUpdate().setFontSynthesisStyle(fontSynthesisStyle);
 }
 
-inline void BuilderState::setFontDescriptionFontSynthesisWeight(FontSynthesisLonghandValue fontSynthesisWeight)
+inline void BuilderState::setFontDescriptionFontSynthesisWeight(FontSynthesisWeight fontSynthesisWeight)
 {
     if (m_style->fontDescription().fontSynthesisWeight() == fontSynthesisWeight)
         return;
@@ -199,7 +199,7 @@ inline void BuilderState::setFontDescriptionFontSynthesisWeight(FontSynthesisLon
     m_style->mutableFontDescriptionWithoutUpdate().setFontSynthesisWeight(fontSynthesisWeight);
 }
 
-inline void BuilderState::setFontDescriptionKerning(Kerning kerning)
+inline void BuilderState::setFontDescriptionKerning(FontKerning kerning)
 {
     if (m_style->fontDescription().kerning() == kerning)
         return;
@@ -237,7 +237,7 @@ inline void BuilderState::setFontDescriptionTextAutospace(TextAutospace textAuto
     m_style->mutableFontDescriptionWithoutUpdate().setTextAutospace(toPlatform(textAutospace));
 }
 
-inline void BuilderState::setFontDescriptionTextRenderingMode(TextRenderingMode textRenderingMode)
+inline void BuilderState::setFontDescriptionTextRenderingMode(TextRendering textRenderingMode)
 {
     if (m_style->fontDescription().textRenderingMode() == textRenderingMode)
         return;
@@ -320,12 +320,12 @@ inline void BuilderState::setFontDescriptionWidth(FontWidth width)
 
 inline void BuilderState::setFontDescriptionVariantAlternates(FontVariantAlternates&& variantAlternates)
 {
-    if (m_style->fontDescription().variantAlternates() == variantAlternates.platform())
+    if (m_style->fontDescription().variantAlternates() == variantAlternates)
         return;
 
     m_fontDirty = true;
     auto& fontCascade = m_style->mutableFontCascadeWithoutUpdate();
-    fontCascade.mutableFontDescription().setVariantAlternates(variantAlternates.takePlatform());
+    fontCascade.mutableFontDescription().setVariantAlternates(WTF::move(variantAlternates));
     fontCascade.updateRequiresShaping();
 }
 

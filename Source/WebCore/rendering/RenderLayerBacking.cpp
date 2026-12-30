@@ -44,7 +44,6 @@
 #include "DocumentPage.h"
 #include "EventRegion.h"
 #include "FontCascade.h"
-#include "FontSelector.h"
 #include "GlyphPainter.h"
 #include "GraphicsContext.h"
 #include "GraphicsLayer.h"
@@ -1757,7 +1756,7 @@ private:
     LayoutSize fromAncestorGraphicsLayer()
     {
         if (!m_fromAncestorGraphicsLayer) {
-            LayoutPoint localPointInAncestorRenderLayerCoords = protect(m_renderLayer)->convertToLayerCoords(protect(m_compositingAncestor).get(), m_location, RenderLayer::AdjustForColumns);
+            LayoutPoint localPointInAncestorRenderLayerCoords = m_renderLayer->convertToLayerCoords(m_compositingAncestor, m_location, RenderLayer::AdjustForColumns);
             m_fromAncestorGraphicsLayer = computeOffsetFromAncestorGraphicsLayer(m_compositingAncestor, localPointInAncestorRenderLayerCoords, m_pixelSnappingScaleFactor);
         }
         return m_fromAncestorGraphicsLayer.value();
@@ -1767,8 +1766,8 @@ private:
     std::optional<LayoutSize> m_fromParentGraphicsLayer;
     std::optional<LayoutSize> m_fromPrimaryGraphicsLayer;
     
-    const RenderLayer& m_renderLayer;
-    const RenderLayer* m_compositingAncestor;
+    const CheckedRef<const RenderLayer> m_renderLayer;
+    const CheckedPtr<const RenderLayer> m_compositingAncestor;
     // Location is relative to the renderer.
     const LayoutPoint m_location;
     const LayoutSize m_parentGraphicsLayerOffset;
@@ -3523,8 +3522,8 @@ NODELETE static bool ancestorLayerWillCombineTransform(const RenderLayer* compos
 bool RenderLayerBacking::updateTransformFlatteningLayer(const RenderLayer* compositingAncestor)
 {
     bool needsFlatteningLayer = false;
-    // If our parent layer has preserve-3d or perspective, and it's not our DOM parent, then we need a flattening layer to block that from being applied in 3d.
-    if (ancestorLayerWillCombineTransform(compositingAncestor) && !protect(*m_owningLayer)->ancestorLayerIsDOMParent(compositingAncestor))
+    // If our parent layer has preserve-3d or perspective, and it doesn't belong to our parent element, then we need a flattening layer to block that from being applied in 3d.
+    if (ancestorLayerWillCombineTransform(compositingAncestor) && !protect(*m_owningLayer)->isChildElementLayerOf(compositingAncestor))
         needsFlatteningLayer = true;
 
     bool layerChanged = false;

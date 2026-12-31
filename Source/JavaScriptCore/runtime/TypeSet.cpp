@@ -161,7 +161,7 @@ RefPtr<StringImpl> TypeSet::displayName() const
         if (doesTypeConformTo(TypeObject))
             return ctorName;
         if (doesTypeConformTo(TypeObject | TypeNull | TypeUndefined))
-            return makeString(ctorName, '?').releaseImpl();
+            return makeStringImpl(ctorName, '?');
     }
 
     // The order of these checks are important. For example, if a value is only a function, it conforms to TypeFunction, but it also conforms to TypeFunction | TypeNull.
@@ -479,8 +479,8 @@ Ref<Inspector::Protocol::Runtime::StructureDescription> StructureShape::inspecto
     RefPtr<StructureShape> currentShape(this);
 
     while (currentShape) {
-        auto fields = JSON::ArrayOf<String>::create();
-        auto optionalFields = JSON::ArrayOf<String>::create();
+        auto fields = JSON::ArrayOf<RefPtr<StringImpl>>::create();
+        auto optionalFields = JSON::ArrayOf<RefPtr<StringImpl>>::create();
         for (const auto& field : currentShape->m_fields)
             fields->addItem(field.get());
         for (const auto& field : currentShape->m_optionalFields)

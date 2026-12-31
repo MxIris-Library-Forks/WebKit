@@ -346,6 +346,7 @@ imported/w3c/web-platform-tests/css/css-flexbox/flex-aspect-ratio-img-row-013.ht
 imported/w3c/web-platform-tests/css/css-flexbox/select-element-zero-height-001.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-flexbox/table-as-item-auto-min-width.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-flexbox/table-as-item-fixed-min-width.html [ Pass ]
+imported/w3c/web-platform-tests/css/css-fonts/font-synthesis-small-caps-not-applied.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-fonts/font-variant-ligatures-11.optional.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-fonts/first-available-font-002.html [ Pass ]
 imported/w3c/web-platform-tests/css/css-inline/text-box-trim/text-box-trim-block-in-inline-start-001.html [ Pass ]
@@ -574,6 +575,14 @@ webkit.org/b/333217 fast/screen-orientation/lock-twice-second-resolves.html [ Sk
 
 webkit.org/b/318285 imported/w3c/web-platform-tests/screen-orientation/onchange-event-subframe.html [ Skip ]
 webkit.org/b/278329 imported/w3c/web-platform-tests/screen-orientation/lock-sandboxed-iframe.html [ Skip ]
+
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/fullscreen-interactions.html [ Pass Crash ]
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/hidden_document.html [ Pass Crash ]
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/idlharness.window.html [ Pass Crash ]
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/lock-basic.html [ Pass Crash ]
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/nested-documents.html [ Pass Failure Crash ]
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/orientation-reading.html [ Pass Crash ]
+webkit.org/b/331816 imported/w3c/web-platform-tests/screen-orientation/unlock.html [ Pass Crash ]
 
 # Passing since r274620.
 imported/w3c/web-platform-tests/css/css-contain/contain-paint-008.html [ Pass ]
@@ -1017,9 +1026,6 @@ accessibility/base-select-option-press-closes-popover.html [ Skip ]
 accessibility/base-select-notifications.html [ Skip ]
 accessibility/base-select-list-box.html [ Skip ]
 accessibility/base-select-list-box-content.html [ Skip ]
-# This one fails because it leans on a Cocoa-specific API (AccessibilityUIElement::uiElementForSearchPredicate), so
-# may be a true skip.
-accessibility/base-select-search-predicate.html [ Skip ]
 # pathDescription is not implemented for this platform.
 accessibility/base-select-option-border-radius-path.html [ Skip ]
 accessibility/element-path-in-scaled-container.html [ Skip ]
@@ -1112,7 +1118,7 @@ accessibility/aria-multiline.html [ Skip ]
 # Failing since added in https://bugs.webkit.org/show_bug.cgi?id=244069.
 accessibility/dynamically-ignored-canvas.html [ Skip ]
 
-# Missing AccessibilityUIElement::uiElementForSearchPredicate implementation.
+# These search for roles or text objects that ATSPI does not expose like macOS does.
 accessibility/aria-controlled-table-row-visibility.html [ Skip ]
 accessibility/animated-dropdown.html [ Skip ]
 accessibility/aria-modal-with-text-crash.html [ Skip ]
@@ -1127,11 +1133,6 @@ accessibility/display-none-descendant-of-relation.html [ Skip ]
 accessibility/empty-text-under-element-cached.html [ Skip ]
 accessibility/hidden-until-found-programmatically-revealed.html [ Skip ]
 accessibility/menuitem-is-selected.html [ Skip ]
-accessibility/search-predicate-ignored-start-backward.html [ Skip ]
-accessibility/search-predicate-ignored-start-no-loop-to-top.html [ Skip ]
-accessibility/search-predicate-ignored-start-non-immediate.html [ Skip ]
-accessibility/search-predicate-ignored-start-relative-search-key.html [ Skip ]
-accessibility/search-for-focusable-separator-and-spinbutton.html [ Skip ]
 accessibility/search-traversal-after-role-change.html [ Skip ]
 accessibility/spinbutton-inside-collapsed-details.html [ Skip ]
 accessibility/table-search-traversal.html [ Skip ]
@@ -1143,6 +1144,12 @@ accessibility/ignore-modals-without-any-content.html [ Skip ]
 accessibility/iframe-tree-update-with-dirty-layout.html [ Skip ]
 accessibility/iframe-with-role.html [ Skip ]
 accessibility/missing-content-inside-expanded-details.html [ Skip ]
+
+# Needs ENABLE(INCLUDE_IGNORED_IN_CORE_AX_TREE), which is only enabled on macOS.
+accessibility/search-predicate-ignored-start-backward.html [ Failure ]
+accessibility/search-predicate-ignored-start-no-loop-to-top.html [ Failure ]
+accessibility/search-predicate-ignored-start-non-immediate.html [ Failure ]
+accessibility/search-predicate-ignored-start-relative-search-key.html [ Failure ]
 
 # Missing `AccessibilityUIElement::stringDescriptionOfAttributeValue` implementation.
 accessibility/visible-character-range-basic.html [ Skip ]
@@ -1353,7 +1360,6 @@ webkit.org/b/216767 css3/font-feature-settings-stylistic-set.html [ ImageOnlyFai
 
 webkit.org/b/216853 css3/font-synthesis-small-caps.html [ ImageOnlyFailure ]
 
-fast/forms/vertical-writing-mode/meter.html [ ImageOnlyFailure ]
 webkit.org/b/264558 fast/forms/vertical-writing-mode/listbox-horizontal-scrollbar.html [ ImageOnlyFailure ]
 
 imported/w3c/web-platform-tests/css/CSS2/css1/c43-rpl-ibx-000.xht [ Pass ]
@@ -1401,7 +1407,6 @@ imported/w3c/web-platform-tests/css/css-text-decor/text-emphasis-style-property-
 imported/w3c/web-platform-tests/content-security-policy/generic/src-trailing-dot.sub.any.html [ Failure ]
 imported/w3c/web-platform-tests/content-security-policy/generic/src-trailing-dot.sub.any.worker.html [ Failure ]
 imported/w3c/web-platform-tests/fetch/h1-parsing/lone-cr.window.html [ Failure ]
-imported/w3c/web-platform-tests/html/anonymous-iframe/cookie-store.tentative.https.window.html [ Failure ]
 
 webkit.org/b/237502 fast/dom/Range/getClientRects.html [ Failure ]
 
@@ -1587,6 +1592,9 @@ webkit.org/b/218372 http/tests/canvas/color-fonts/stroke-color-shadow-ctm-sbix.h
 webkit.org/b/218372 http/tests/canvas/color-fonts/stroke-color-shadow-sbix.html [ ImageOnlyFailure ]
 webkit.org/b/218372 http/tests/canvas/color-fonts/stroke-gradient-sbix-3.html [ ImageOnlyFailure ]
 webkit.org/b/218372 http/tests/canvas/color-fonts/text-sbix-3.html [ ImageOnlyFailure ]
+webkit.org/b/218372 imported/w3c/web-platform-tests/compat/webkit-text-stroke-colr-foreground-color-001.html [ ImageOnlyFailure ]
+webkit.org/b/218372 imported/w3c/web-platform-tests/compat/webkit-text-stroke-colr-foreground-color-002.html [ ImageOnlyFailure ]
+webkit.org/b/218372 imported/w3c/web-platform-tests/compat/webkit-text-stroke-colr-foreground-color-006.html [ ImageOnlyFailure ]
 
 # Missing support for EXIF orientation in OpenType-SVG fonts.
 fast/text/otsvg-spacing.html [ ImageOnlyFailure ]
@@ -1615,13 +1623,6 @@ webkit.org/b/178624 imported/w3c/web-platform-tests/css/css-fonts/system-ui-ur.h
 webkit.org/b/178624 imported/w3c/web-platform-tests/css/css-fonts/system-ui-zh.html [ ImageOnlyFailure ]
 
 webkit.org/b/240782 fast/text/install-font-style-recalc.html [ Skip ]
-
-# Likely related to the bug above
-webkit.org/b/206881 imported/w3c/web-platform-tests/css/css-fonts/font-variant-01.html [ ImageOnlyFailure ]
-webkit.org/b/206881 imported/w3c/web-platform-tests/css/css-fonts/font-variant-02.html [ ImageOnlyFailure ]
-webkit.org/b/206881 imported/w3c/web-platform-tests/css/css-fonts/font-variant-caps-03.html [ ImageOnlyFailure ]
-webkit.org/b/206881 imported/w3c/web-platform-tests/css/css-fonts/font-variant-caps-05.html [ ImageOnlyFailure ]
-webkit.org/b/206881 imported/w3c/web-platform-tests/css/css-fonts/font-variant-caps.html [ ImageOnlyFailure ]
 
 #////////////////////////////////////////////////////////////////////////////////////////
 # End of Fonts-related bugs
@@ -2956,12 +2957,6 @@ imported/w3c/web-platform-tests/html/rendering/widgets/button-layout/propagate-t
 webkit.org/b/317093 imported/w3c/web-platform-tests/html/rendering/widgets/appearance/appearance-animation-002.html [ ImageOnlyFailure ]
 webkit.org/b/317093 imported/w3c/web-platform-tests/html/rendering/widgets/appearance/appearance-transition-003.html [ ImageOnlyFailure ]
 
-# GTK/WPE fail newly added WPT `meter` element test cases.
-imported/w3c/web-platform-tests/html/semantics/forms/the-meter-element/meter-appearance-none-even-less-good-value-rendering.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/semantics/forms/the-meter-element/meter-appearance-none-optimum-value-rendering.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/semantics/forms/the-meter-element/meter-appearance-none-rendering.html [ ImageOnlyFailure ]
-imported/w3c/web-platform-tests/html/semantics/forms/the-meter-element/meter-appearance-none-suboptimum-value-rendering.html [ ImageOnlyFailure ]
-
 # Passes for GTK/WPE (but not for Mac/iOS) after WPT update of css-writing-modes tests
 webkit.org/b/214291 imported/w3c/web-platform-tests/css/css-writing-modes/available-size-001.html [ Pass ]
 webkit.org/b/214291 imported/w3c/web-platform-tests/css/css-writing-modes/available-size-004.html [ Pass ]
@@ -3212,9 +3207,9 @@ ipc/send-message-with-many-attachments.html [ Skip ]
 # CertificateInfo serializes a GRefPtr<GTlsCertificate> that coreipc.js cannot construct.
 http/tests/ipc/createnewpage-file-body-sandbox-extension.html [ Skip ]
 
-# Sends WebCore::PixelFormat index 3; the glib ports enable none of RGB10, RGB10A8
-# and RGBA16F, so the enum stops at BGRA8.
+# These tests describe a CoreGraphics color space, which the glib ports cannot decode.
 ipc/convert-to-luminance-mask-float16.html [ Skip ]
+ipc/rgba16f-getpixelbuffer-colorspace-mismatch-heap-disclosure.html [ Skip ]
 
 # ATTACHMENT_ELEMENT is disabled in glib ports.
 ipc/restrictedendpoints/allow-access-attachmentElement.html [ Skip ]
@@ -3534,7 +3529,7 @@ webkit.org/b/279434 fast/canvas/canvas-getContext-reentrant-from-webglcontextcre
 fast/canvas/draw-unaccelerated-canvas-copies-gpu-process-crash.html [ Skip ]
 
 # Flaky crash on GCC builds.
-webkit.org/b/303133 [ Debug ] fast/mediastream/video-rotation-clone.html [ Pass Crash ]
+webkit.org/b/303133 fast/mediastream/video-rotation-clone.html [ Pass Crash ]
 
 # testRunner.webHistoryItemCount implementation is not implemented in WTR
 webkit.org/b/100238 fast/history/window-open.html [ Skip ]
@@ -3884,17 +3879,8 @@ webkit.org/b/227053 fast/canvas/canvas-imageSmoothingQuality.html [ Failure ]
 # Require expect file for dumped render tree.
 webkit.org/b/227189 fast/forms/checkbox-and-pseudo.html [ Skip ]
 
-# These mostly pass but fail because some cross-origin cases fail with a random value.
-imported/w3c/web-platform-tests/cookies/samesite/iframe.document.https.html [ Failure ]
+# The name of the reported cookie changes between runs.
 imported/w3c/web-platform-tests/cookies/samesite/multiple-samesite-attributes.https.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/samesite/sandbox-iframe-nested.https.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/samesite/sandbox-iframe-subresource.https.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/samesite/setcookie-lax.https.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/samesite/setcookie-navigation.https.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/schemeful-same-site/schemeful-iframe-subresource.tentative.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/schemeful-same-site/schemeful-navigation.tentative.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/schemeful-same-site/schemeful-subresource.tentative.html [ Failure ]
-imported/w3c/web-platform-tests/cookies/prefix/__secure.header.https.html [ Failure ]
 
 imported/w3c/web-platform-tests/cookies/attributes/domain.sub.html [ Skip ]
 
@@ -4093,9 +4079,6 @@ webkit.org/b/169918 compositing/text-on-scaled-layer.html [ ImageOnlyFailure ]
 webkit.org/b/169918 compositing/text-on-scaled-surface.html [ ImageOnlyFailure ]
 webkit.org/b/169918 compositing/tiling/huge-layer-canvas-resize.html [ Failure ]
 webkit.org/b/169918 compositing/video/video-border-radius-clipping.html [ ImageOnlyFailure Pass ]
-
-# See also bug #175575
-webkit.org/b/169918 compositing/video/video-object-position.html [ Failure Timeout ]
 webkit.org/b/186667 compositing/repaint/iframes/composited-iframe-with-fixed-background-doc-repaint.html [ Failure ]
 compositing/canvas/hidpi-canvas-backing-store-invalidation-2.html [ Failure ]
 compositing/canvas/hidpi-canvas-backing-store-invalidation.html [ Failure ]
@@ -4325,10 +4308,6 @@ http/tests/digital-credentials/ [ Skip ]
 http/wpt/identity/ [ Skip ]
 imported/w3c/web-platform-tests/digital-credentials/ [ Skip ]
 ipc/digital-credentials-chooser-frame-check.html [ Skip ]
-
-# We don't yet support EXIF-based resolution.
-webkit.org/b/217821 fast/events/mouse-cursor-image-exif-resolution.html [ Skip ]
-webkit.org/b/217821 imported/w3c/web-platform-tests/density-size-correction/ [ Skip ]
 
 # platformLayerTreeAsText is only implemented for Cocoa ports.
 fast/harness/platform-layer-tree-as-text.html [ Skip ]
@@ -4649,9 +4628,10 @@ imported/w3c/web-platform-tests/css/css-highlight-api/painting/custom-highlight-
 imported/w3c/web-platform-tests/css/css-highlight-api/painting/custom-highlight-painting-iframe-004.html [ ImageOnlyFailure ]
 imported/w3c/web-platform-tests/css/css-pseudo/selection-background-painting-order.html [ ImageOnlyFailure ]
 webkit.org/b/224076 imported/w3c/web-platform-tests/css/css-text/white-space/white-space-zero-fontsize-002.html [ ImageOnlyFailure ]
-webkit.org/b/310740 [ Release ] imported/w3c/web-platform-tests/css/css-content/element-replacement-dynamic.html [ Pass ImageOnlyFailure ]
+webkit.org/b/310740 imported/w3c/web-platform-tests/css/css-content/element-replacement-dynamic.html [ Pass ImageOnlyFailure ]
 
-[ Release ] http/wpt/service-workers/fetch-service-worker-preload-download.https.html [ Pass Timeout ]
+http/wpt/service-workers/fetch-service-worker-preload-download.https.html [ Pass Timeout ]
+webkit.org/b/337921 [ Debug ] http/tests/contentextensions/service-worker.https.html [ Pass Failure ]
 http/tests/workers/service/service-worker-download-octet-stream-nosniff.https.html [ Pass Failure ]
 
 # Resource timing tests are flaky due to redirect timing variability
@@ -5025,6 +5005,9 @@ webkit.org/b/330503 [ Debug ] http/tests/workers/service/indexeddb-file-posted-t
 
 webkit.org/b/333729 webaudio/audioworklet-does-not-leak.html [ Pass Crash ]
 webkit.org/b/333729 webaudio/audioworklet-addmodule-document-stop-crash.html [ Pass Crash ]
+webkit.org/b/333729 webaudio/audioworklet-exception-handling.html [ Pass Crash ]
+webkit.org/b/333729 [ Debug ] webaudio/audioworklet-stops-on-document-stop.html [ Pass Crash ]
+webkit.org/b/333729 [ Debug ] webaudio/automatic-pull-node-deleted-in-last-render-quantum-crash.html [ Pass Crash ]
 
 webkit.org/b/333533 imported/w3c/web-platform-tests/webaudio/the-audio-api/the-mediaelementaudiosourcenode-interface/mediaElementAudioSource-mediaStreamAudioDestination-stream-crash.html [ Pass Crash ]
 
@@ -5095,6 +5078,11 @@ webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2
 webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.strokeTextCluster-range.tentative.html [ Pass Crash ]
 webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.text-clusters-exceptions.tentative.worker.html [ Pass Crash ]
 webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.width.basic.html [ Pass Crash ]
+webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.fillTextCluster-options.tentative.worker.html [ Pass Crash ]
+webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.fillTextCluster-range.tentative.html [ Pass Crash ]
+webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.fontBoundingBox.worker.html [ Pass Crash ]
+webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.text-clusters-position.tentative.html [ Pass Crash ]
+webkit.org/b/337410 imported/w3c/web-platform-tests/html/canvas/offscreen/text/2d.text.measure.text-clusters-split.tentative.worker.html [ Pass Crash ]
 
 webkit.org/b/337308 [ Debug ] imported/w3c/web-platform-tests/css/css-break/firefox-bug-2021187-crash.html [ Crash ]
 
@@ -5102,6 +5090,7 @@ webkit.org/b/307143 imported/w3c/web-platform-tests/preload/preload-in-data-doc.
 
 webkit.org/b/337059 imported/w3c/web-platform-tests/media-source/mediasource-endofstream.html [ Pass Timeout ]
 webkit.org/b/337493 [ x86_64 ] webanimations/css-transition-retargeting-during-ready-promise.html [ Failure Pass ]
+webkit.org/b/337983 imported/w3c/web-platform-tests/css/css-content/element-replacement-image-alt-dynamic.html [ ImageOnlyFailure Pass ]
 
 # End: Common failures between GTK and WPE.
 
@@ -5132,6 +5121,15 @@ imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-
 # The test wheel scrolls the parent much further than the requested 50px, so the scroller of the second case ends up out of view.
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-single-axis.html [ Skip ]
 imported/w3c/web-platform-tests/css/css-overscroll-behavior/overscroll-behavior-without-overflow.html [ Skip ]
+
+# The image decoders store only 8 bits per component, so a 16-bit PNG loses precision.
+imported/w3c/web-platform-tests/html/canvas/element/wide-gamut-canvas/2d.color.space.toBlob.toDataURL.png.linear.float.html [ Failure ]
+imported/w3c/web-platform-tests/html/canvas/offscreen/wide-gamut-canvas/2d.color.space.toBlob.toDataURL.png.linear.float.html [ Failure ]
+
+# These do not need an HDR display.
+fast/canvas/hdr/CanvasRenderingContext2DSettings-pixelFormat-enabled.html [ Pass ]
+fast/canvas/hdr/float16-canvas-bitmaprenderer-createImageBitmap.html [ Pass ]
+fast/canvas/hdr/imagedata-storageformat-enabled.html [ Pass ]
 
 # GraphicsLayer::contentsLayerIDForCanvas() is only overridden by GraphicsLayerCA, so a canvas has
 # no separate contents layer to identify here.

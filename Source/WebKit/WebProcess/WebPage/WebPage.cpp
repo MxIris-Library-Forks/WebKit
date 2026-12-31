@@ -1899,6 +1899,12 @@ void WebPage::reinitializeWebPage(WebPageCreationParameters&& parameters)
     setBidiPreloadScripts(WTF::move(parameters.bidiPreloadScripts));
 #endif
 
+#if ENABLE(WK_WEB_EXTENSIONS) && PLATFORM(COCOA)
+    // A process that only holds a suspended page gets no web extension updates, so apply the current state.
+    if (parameters.webExtensionControllerParameters && m_webExtensionController)
+        WebExtensionControllerProxy::getOrCreate(parameters.webExtensionControllerParameters.value(), this);
+#endif
+
     setSize(parameters.viewSize);
     m_shouldDispatchFakeMouseMoveEvents = parameters.shouldDispatchFakeMouseMoveEvents;
 
@@ -5153,9 +5159,9 @@ void WebPage::disconnectInspector()
     ensureInspectorTarget()->disconnect();
 }
 
-void WebPage::sendMessageToTargetBackend(const String& message)
+void WebPage::sendMessageToTargetBackend(RefPtr<StringImpl>&& message)
 {
-    ensureInspectorTarget()->sendMessageToTargetBackend(message);
+    ensureInspectorTarget()->sendMessageToTargetBackend(message.get());
 }
 
 void WebPage::setInspectorShowRulers(bool showRulers)
@@ -5653,6 +5659,10 @@ void WebPage::runJavaScript(WebFrame* frame, RunJavaScriptParameters&& parameter
     };
 
     JSC::JSLockHolder lock(commonVM());
+#if ENABLE(WK_WEB_EXTENSIONS) && PLATFORM(COCOA)
+    if (RefPtr extensionControllerProxy = webExtensionControllerProxy())
+        extensionControllerProxy->globalObjectIsAvailableForFrame(*this, *frame, protect(world->coreWorld()), WebExtensionControllerProxy::CreateGlobalObject::Yes);
+#endif
     protect(protect(frame->coreLocalFrame())->script())->executeAsynchronousUserAgentScriptInWorld(protect(world->coreWorld()), WTF::move(coreParameters), WTF::move(resolveFunction));
 }
 
@@ -11409,10 +11419,10 @@ bool WebPage::handlesPageScaleGesture()
 #endif
 }
 
-void WebPage::generateTestReport(String&& message, String&& group)
+void WebPage::generateTestReport(RefPtr<StringImpl>&& message, RefPtr<StringImpl>&& group)
 {
     if (RefPtr localTopDocument = this->localTopDocument())
-        protect(localTopDocument->reportingScope())->generateTestReport(WTF::move(message), WTF::move(group));
+        protect(localTopDocument->reportingScope())->generateTestReport(String { WTF::move(message) }, String { WTF::move(group) });
 }
 
 #if ENABLE(ACCESSIBILITY_ANIMATION_CONTROL)

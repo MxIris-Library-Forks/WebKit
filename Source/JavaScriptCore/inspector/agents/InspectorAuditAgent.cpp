@@ -88,7 +88,7 @@ Protocol::ErrorStringOr<void> InspectorAuditAgent::setup(std::optional<Protocol:
     return { };
 }
 
-Protocol::ErrorStringOr<std::tuple<Ref<Protocol::Runtime::RemoteObject>, std::optional<bool> /* wasThrown */>> InspectorAuditAgent::run(const String& test, std::optional<Protocol::Runtime::ExecutionContextId>&& executionContextId)
+Protocol::ErrorStringOr<std::tuple<Ref<Protocol::Runtime::RemoteObject>, std::optional<bool> /* wasThrown */>> InspectorAuditAgent::run(StringImpl* test, std::optional<Protocol::Runtime::ExecutionContextId>&& executionContextId)
 {
     Protocol::ErrorString errorString;
 
@@ -96,7 +96,7 @@ Protocol::ErrorStringOr<std::tuple<Ref<Protocol::Runtime::RemoteObject>, std::op
     if (injectedScript.hasNoValue())
         return makeUnexpected(errorString);
 
-    auto functionString = makeString("(function(WebInspectorAudit) { \"use strict\"; return eval(`("_s, makeStringByReplacingAll(test, '`', "\\`"_s), ")`)(WebInspectorAudit); })"_s);
+    RefPtr functionString = makeStringImpl("(function(WebInspectorAudit) { \"use strict\"; return eval(`("_s, makeStringByReplacingAll(test, '`', "\\`"_s), ")`)(WebInspectorAudit); })"_s);
 
     InjectedScript::ExecuteOptions options;
     options.objectGroup = "audit"_s;
@@ -115,7 +115,7 @@ Protocol::ErrorStringOr<std::tuple<Ref<Protocol::Runtime::RemoteObject>, std::op
 
     muteConsole();
 
-    injectedScript.execute(errorString, functionString.impl(), WTF::move(options), result, wasThrown, savedResultIndex);
+    injectedScript.execute(errorString, functionString.get(), WTF::move(options), result, wasThrown, savedResultIndex);
 
     unmuteConsole();
 

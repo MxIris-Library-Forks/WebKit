@@ -54,8 +54,8 @@ public:
 
     NODELETE JS_EXPORT_PRIVATE JSC::JSGlobalObject* globalObject() const;
 
-    JS_EXPORT_PRIVATE bool getFirstArgumentAsString(String& result) const;
-    JS_EXPORT_PRIVATE Vector<String> getArgumentsAsStrings() const;
+    JS_EXPORT_PRIVATE bool getFirstArgumentAsString(RefPtr<StringImpl>& result) const;
+    JS_EXPORT_PRIVATE Vector<RefPtr<StringImpl>> getArgumentsAsStrings() const;
     bool isEqual(const ScriptArguments&) const;
 
     static RefPtr<StringImpl> truncateStringForConsoleMessage(StringImpl* message)
@@ -63,7 +63,7 @@ public:
         constexpr size_t maxMessageLength = 10000;
         if (length(message) <= maxMessageLength)
             return message;
-        return makeString(StringView(message).left(maxMessageLength), "..."_s).releaseImpl();
+        return makeStringImpl(StringView(message).left(maxMessageLength), "..."_s);
     }
 
 private:

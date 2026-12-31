@@ -62,7 +62,6 @@ enum class BlockAvoidanceReason : uint8_t {
     ContentHasLayer,
     ContentHasInlineContent,
     ContentHasUnsupportedSize,
-    ContentHasQuirksModePercentageBlockSize,
     ContentHasUnsupportedStyle
 };
 
@@ -134,18 +133,18 @@ static std::optional<BlockAvoidanceReason> contentAvoidanceReason(const RenderEl
     auto isAuto = [](const auto& size) {
         return size.isAuto() && !size.isCalcSize();
     };
+    // Also min-content, max-content and fit-content block sizes, but not calc-size() or fit-content() of them, for which isIntrinsic() is true too.
+    auto isSupportedBlockSize = [&](const auto& size) {
+        return isSupportedSize(size) || (size.isIntrinsic() && !size.isCalcSize() && !size.isFitContentFunction());
+    };
     if ((!isAuto(style->logicalWidth()) && !isSupportedSize(style->logicalWidth()))
         || (!isAuto(style->logicalMinWidth()) && !isSupportedSize(style->logicalMinWidth()))
         || (!style->logicalMaxWidth().isNone() && !isSupportedSize(style->logicalMaxWidth()))
-        || (!isAuto(style->logicalHeight()) && !isSupportedSize(style->logicalHeight()))
-        || (!isAuto(style->logicalMinHeight()) && !isSupportedSize(style->logicalMinHeight()))
-        || (!style->logicalMaxHeight().isNone() && !isSupportedSize(style->logicalMaxHeight()))
+        || (!isAuto(style->logicalHeight()) && !isSupportedBlockSize(style->logicalHeight()))
+        || (!isAuto(style->logicalMinHeight()) && !isSupportedBlockSize(style->logicalMinHeight()))
+        || (!style->logicalMaxHeight().isNone() && !isSupportedBlockSize(style->logicalMaxHeight()))
         || style->aspectRatio().hasRatio() || blockContainer->shouldApplySizeContainment())
         return BlockAvoidanceReason::ContentHasUnsupportedSize;
-    // In quirks mode, a percentage block size looks past the containing blocks with an auto block size (RenderBox::skipContainingBlockForPercentHeightCalculation).
-    if (blockContainer->documentState().inQuirksMode()
-        && (style->logicalHeight().isPercentOrCalculated() || style->logicalMinHeight().isPercentOrCalculated() || style->logicalMaxHeight().isPercentOrCalculated()))
-        return BlockAvoidanceReason::ContentHasQuirksModePercentageBlockSize;
     // An empty editable box gets a line (RenderBlock::hasLineIfEmpty).
     if (style->clear() != Clear::None || !style->marginTrim().isNone() || alignsBlockLevelChildren(style.get()) || blockContainer->hasLineIfEmpty())
         return BlockAvoidanceReason::ContentHasUnsupportedStyle;

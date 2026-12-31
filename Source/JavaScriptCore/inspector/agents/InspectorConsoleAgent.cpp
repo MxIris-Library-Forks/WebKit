@@ -75,7 +75,7 @@ Protocol::ErrorStringOr<void> InspectorConsoleAgent::enable()
     m_enabled = true;
 
     if (m_expiredConsoleMessageCount) {
-        ConsoleMessage expiredMessage(MessageSource::Other, MessageType::Log, MessageLevel::Warning, makeString(m_expiredConsoleMessageCount, " console messages are not shown."_s).releaseImpl());
+        ConsoleMessage expiredMessage(MessageSource::Other, MessageType::Log, MessageLevel::Warning, makeStringImpl(m_expiredConsoleMessageCount, " console messages are not shown."_s));
         expiredMessage.addToFrontend(m_frontendDispatcher, m_injectedScriptManager, false);
     }
 
@@ -142,25 +142,25 @@ void InspectorConsoleAgent::addMessageToConsole(std::unique_ptr<ConsoleMessage> 
     addConsoleMessage(WTF::move(message));
 }
 
-void InspectorConsoleAgent::startTiming(JSC::JSGlobalObject* globalObject, const String& label)
+void InspectorConsoleAgent::startTiming(JSC::JSGlobalObject* globalObject, StringImpl* label)
 {
-    ASSERT(!label.isNull());
-    if (label.isNull())
+    ASSERT(label);
+    if (!label)
         return;
 
     auto result = m_times.add(label, MonotonicTime::now());
 
     if (!result.isNewEntry) {
         // FIXME: Send an enum to the frontend for localization?
-        auto warning = makeString("Timer \""_s, ScriptArguments::truncateStringForConsoleMessage(label.impl()), "\" already exists"_s);
-        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Warning, warning.releaseImpl(), createScriptCallStackForConsole(globalObject, 1)));
+        RefPtr warning = makeStringImpl("Timer \""_s, ScriptArguments::truncateStringForConsoleMessage(label), "\" already exists"_s);
+        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Warning, WTF::move(warning), createScriptCallStackForConsole(globalObject, 1)));
     }
 }
 
-void InspectorConsoleAgent::logTiming(JSC::JSGlobalObject* globalObject, const String& label, Ref<ScriptArguments>&& arguments)
+void InspectorConsoleAgent::logTiming(JSC::JSGlobalObject* globalObject, StringImpl* label, Ref<ScriptArguments>&& arguments)
 {
-    ASSERT(!label.isNull());
-    if (label.isNull())
+    ASSERT(label);
+    if (!label)
         return;
 
     auto callStack = createScriptCallStackForConsole(globalObject, 1);
@@ -168,21 +168,21 @@ void InspectorConsoleAgent::logTiming(JSC::JSGlobalObject* globalObject, const S
     auto it = m_times.find(label);
     if (it == m_times.end()) {
         // FIXME: Send an enum to the frontend for localization?
-        auto warning = makeString("Timer \""_s, ScriptArguments::truncateStringForConsoleMessage(label.impl()), "\" does not exist"_s);
-        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Warning, warning.releaseImpl(), WTF::move(callStack)));
+        RefPtr warning = makeStringImpl("Timer \""_s, ScriptArguments::truncateStringForConsoleMessage(label), "\" does not exist"_s);
+        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Warning, WTF::move(warning), WTF::move(callStack)));
         return;
     }
 
     MonotonicTime startTime = it->value;
     Seconds elapsed = MonotonicTime::now() - startTime;
-    auto message = makeString(ScriptArguments::truncateStringForConsoleMessage(label.impl()), ": "_s, FormattedNumber::fixedWidth(elapsed.milliseconds(), 3), "ms"_s);
-    addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Debug, message.releaseImpl(), WTF::move(arguments), WTF::move(callStack)));
+    RefPtr message = makeStringImpl(ScriptArguments::truncateStringForConsoleMessage(label), ": "_s, FormattedNumber::fixedWidth(elapsed.milliseconds(), 3), "ms"_s);
+    addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Debug, WTF::move(message), WTF::move(arguments), WTF::move(callStack)));
 }
 
-void InspectorConsoleAgent::stopTiming(JSC::JSGlobalObject* globalObject, const String& label)
+void InspectorConsoleAgent::stopTiming(JSC::JSGlobalObject* globalObject, StringImpl* label)
 {
-    ASSERT(!label.isNull());
-    if (label.isNull())
+    ASSERT(label);
+    if (!label)
         return;
 
     auto callStack = createScriptCallStackForConsole(globalObject, 1);
@@ -190,43 +190,44 @@ void InspectorConsoleAgent::stopTiming(JSC::JSGlobalObject* globalObject, const 
     auto it = m_times.find(label);
     if (it == m_times.end()) {
         // FIXME: Send an enum to the frontend for localization?
-        auto warning = makeString("Timer \""_s, ScriptArguments::truncateStringForConsoleMessage(label.impl()), "\" does not exist"_s);
-        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Warning, warning.releaseImpl(), WTF::move(callStack)));
+        RefPtr warning = makeStringImpl("Timer \""_s, ScriptArguments::truncateStringForConsoleMessage(label), "\" does not exist"_s);
+        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Warning, WTF::move(warning), WTF::move(callStack)));
         return;
     }
 
     MonotonicTime startTime = it->value;
     Seconds elapsed = MonotonicTime::now() - startTime;
-    auto message = makeString(ScriptArguments::truncateStringForConsoleMessage(label.impl()), ": "_s, FormattedNumber::fixedWidth(elapsed.milliseconds(), 3), "ms"_s);
-    addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Debug, message.releaseImpl(), WTF::move(callStack)));
+    RefPtr message = makeStringImpl(ScriptArguments::truncateStringForConsoleMessage(label), ": "_s, FormattedNumber::fixedWidth(elapsed.milliseconds(), 3), "ms"_s);
+    addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Timing, MessageLevel::Debug, WTF::move(message), WTF::move(callStack)));
 
     m_times.remove(it);
 }
 
-void InspectorConsoleAgent::reportHeapSnapshot(double timestamp, const String& snapshotData, const String& title)
+void InspectorConsoleAgent::reportHeapSnapshot(double timestamp, RefPtr<StringImpl>&& snapshotData, StringImpl* title)
 {
-    m_frontendDispatcher->heapSnapshot(timestamp, snapshotData, title);
+    m_frontendDispatcher->heapSnapshot(timestamp, WTF::move(snapshotData), title);
 }
 
-void InspectorConsoleAgent::count(JSC::JSGlobalObject* globalObject, const String& label)
+void InspectorConsoleAgent::count(JSC::JSGlobalObject* globalObject, StringImpl* label)
 {
-    auto result = m_counts.add(label, 1);
-    if (!result.isNewEntry)
-        result.iterator->value += 1;
+    auto it = m_counts.find(label);
+    if (it == m_counts.end())
+        it = m_counts.add(label, 0).iterator;
+    it->value += 1;
 
     // FIXME: Web Inspector should have a better UI for counters, but for now we just log an updated counter value.
 
-    auto message = makeString(ScriptArguments::truncateStringForConsoleMessage(label.impl()), ": "_s, result.iterator->value);
-    addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Log, MessageLevel::Debug, message.releaseImpl(), createScriptCallStackForConsole(globalObject, 1)));
+    RefPtr message = makeStringImpl(ScriptArguments::truncateStringForConsoleMessage(label), ": "_s, it->value);
+    addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Log, MessageLevel::Debug, WTF::move(message), createScriptCallStackForConsole(globalObject, 1)));
 }
 
-void InspectorConsoleAgent::countReset(JSC::JSGlobalObject* globalObject, const String& label)
+void InspectorConsoleAgent::countReset(JSC::JSGlobalObject* globalObject, StringImpl* label)
 {
     auto it = m_counts.find(label);
     if (it == m_counts.end()) {
         // FIXME: Send an enum to the frontend for localization?
-        auto warning = makeString("Counter \""_s, ScriptArguments::truncateStringForConsoleMessage(label.impl()), "\" does not exist"_s);
-        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Log, MessageLevel::Warning, warning.releaseImpl(), createScriptCallStackForConsole(globalObject, 1)));
+        RefPtr warning = makeStringImpl("Counter \""_s, ScriptArguments::truncateStringForConsoleMessage(label), "\" does not exist"_s);
+        addMessageToConsole(makeUnique<ConsoleMessage>(MessageSource::ConsoleAPI, MessageType::Log, MessageLevel::Warning, WTF::move(warning), createScriptCallStackForConsole(globalObject, 1)));
         return;
     }
 

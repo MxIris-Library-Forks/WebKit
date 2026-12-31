@@ -210,7 +210,7 @@ void Debugger::attach(JSGlobalObject* globalObject)
         });
     }
     for (auto& sourceProvider : sourceProviders)
-        sourceParsed(globalObject, sourceProvider.get(), -1, nullString());
+        sourceParsed(globalObject, sourceProvider.get(), -1, nullptr);
 #if ENABLE(WEBASSEMBLY)
     for (auto* module : wasmModules)
         sourceParsed(globalObject, module);
@@ -363,7 +363,7 @@ bool Debugger::canDispatchFunctionToObservers() const
     return !m_observers.isEmpty();
 }
 
-void Debugger::dispatchFunctionToObservers(Function<void(Observer&)> func)
+void Debugger::dispatchFunctionToObservers(NOESCAPE const Function<void(Observer&)>& func)
 {
     if (!canDispatchFunctionToObservers())
         return;
@@ -378,12 +378,12 @@ void Debugger::setProfilingClient(ProfilingClient* client)
     m_profilingClient = client;
 }
 
-bool Debugger::isWebKitInjectedScript(const String& sourceURL)
+bool Debugger::isWebKitInjectedScript(StringView sourceURL)
 {
     return sourceURL.startsWith("__InjectedScript_"_s) && sourceURL.endsWith(".js"_s);
 }
 
-void Debugger::sourceParsed(JSGlobalObject* globalObject, SourceProvider* sourceProvider, int errorLine, const String& errorMessage)
+void Debugger::sourceParsed(JSGlobalObject* globalObject, SourceProvider* sourceProvider, int errorLine, StringImpl* errorMessage)
 {
     // Preemptively check whether we can dispatch so that we don't do any unnecessary allocations.
     if (!canDispatchFunctionToObservers())
@@ -394,11 +394,11 @@ void Debugger::sourceParsed(JSGlobalObject* globalObject, SourceProvider* source
         return;
 
     if (errorLine != -1) {
-        String sourceURL { sourceProvider->sourceURL() };
-        auto data = sourceProvider->source().toString();
+        RefPtr sourceURL = sourceProvider->sourceURL();
+        RefPtr data = sourceProvider->source().toStringImpl();
         auto firstLine = sourceProvider->startPosition().m_line.oneBasedInt();
         dispatchFunctionToObservers([&] (Observer& observer) {
-            observer.failedToParseSource(sourceURL, data, firstLine, errorLine, errorMessage);
+            observer.failedToParseSource(sourceURL.get(), data.get(), firstLine, errorLine, errorMessage);
         });
         return;
     }
@@ -407,19 +407,19 @@ void Debugger::sourceParsed(JSGlobalObject* globalObject, SourceProvider* source
     Debugger::Script script;
     script.sourceProvider = sourceProvider;
     script.url = sourceProvider->sourceURL();
-    script.source = sourceProvider->source().toString();
+    script.source = sourceProvider->source().toStringImpl();
     script.startLine = sourceProvider->startPosition().m_line.zeroBasedInt();
     script.startColumn = sourceProvider->startPosition().m_column.zeroBasedInt();
     script.isContentScript = isContentScript(globalObject);
     script.sourceURL = sourceProvider->sourceURLDirective();
-    script.isInternalScript = isInternalScript(globalObject) || isWebKitInjectedScript(script.sourceURL);
+    script.isInternalScript = isInternalScript(globalObject) || isWebKitInjectedScript(script.sourceURL.get());
     script.sourceMappingURL = sourceProvider->sourceMappingURLDirective();
 
-    int sourceLength = script.source.length();
+    int sourceLength = length(script.source);
     int lineCount = 1;
     int lastLineStart = 0;
     for (int i = 0; i < sourceLength; ++i) {
-        if (script.source[i] == '\n') {
+        if (codeUnitAt(script.source, i) == '\n') {
             lineCount += 1;
             lastLineStart = i + 1;
         }
@@ -450,11 +450,11 @@ void Debugger::sourceParsed(JSGlobalObject* globalObject, JSWebAssemblyModule* m
     if (isEmpty(url)) {
         static std::atomic<uint64_t> nextWasmURLIdentifier { 0 };
         auto identifier = ++nextWasmURLIdentifier;
-        URL resolvedURL(baseURL, makeString(identifier, ".wasm"_s).releaseImpl());
+        URL resolvedURL(baseURL, makeStringImpl(identifier, ".wasm"_s));
         if (resolvedURL.isValid())
             url = resolvedURL.string();
         else
-            url = makeString("webassembly:///"_s, identifier, ".wasm"_s).releaseImpl();
+            url = makeStringImpl("webassembly:///"_s, identifier, ".wasm"_s);
     }
 
     Ref sourceProvider = StringSourceProvider::create(StringImpl::emptySingleton(), SourceOrigin { baseURL }, WTF::move(url), SourceTaintedOrigin::Untainted, TextPosition(), SourceProviderSourceType::WebAssembly);
@@ -463,10 +463,10 @@ void Debugger::sourceParsed(JSGlobalObject* globalObject, JSWebAssemblyModule* m
         return;
 
     Debugger::Script script;
-    script.url = String { sourceProvider->sourceURL() };
-    script.displayName = String { info->nameSection().moduleName.get() };
+    script.url = sourceProvider->sourceURL();
+    script.displayName = info->nameSection().moduleName;
     script.requestIdentifier = info->requestIdentifier;
-    script.sourceMappingURL = String { info->sourceMappingURL.get() };
+    script.sourceMappingURL = info->sourceMappingURL;
     script.sourceProvider = WTF::move(sourceProvider);
     script.isContentScript = isContentScript(globalObject);
 
@@ -819,7 +819,7 @@ void Debugger::evaluateBreakpointActions(Breakpoint& breakpoint, JSGlobalObject*
         switch (action.type) {
         case Breakpoint::Action::Type::Log:
             dispatchFunctionToObservers([&] (Observer& observer) {
-                observer.breakpointActionLog(debuggerCallFrame.globalObject(vm), action.data.get());
+                observer.breakpointActionLog(debuggerCallFrame.globalObject(vm), protect(action.data));
             });
             break;
 

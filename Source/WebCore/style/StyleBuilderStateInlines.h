@@ -135,20 +135,20 @@ inline void BuilderState::setFontDescriptionFeatureSettings(FontFeatureSettings&
 
 inline void BuilderState::setFontDescriptionFontPalette(FontPalette&& fontPalette)
 {
-    if (m_style->fontDescription().fontPalette() == fontPalette.platform())
+    if (m_style->fontDescription().fontPalette() == fontPalette)
         return;
 
     m_fontDirty = true;
-    m_style->mutableFontDescriptionWithoutUpdate().setFontPalette(fontPalette.platform());
+    m_style->mutableFontDescriptionWithoutUpdate().setFontPalette(WTF::move(fontPalette));
 }
 
 inline void BuilderState::setFontDescriptionFontSizeAdjust(FontSizeAdjust fontSizeAdjust)
 {
-    if (m_style->fontDescription().fontSizeAdjust() == fontSizeAdjust.platform())
+    if (m_style->fontDescription().fontSizeAdjust() == fontSizeAdjust)
         return;
 
     m_fontDirty = true;
-    m_style->mutableFontDescriptionWithoutUpdate().setFontSizeAdjust(fontSizeAdjust.platform());
+    m_style->mutableFontDescriptionWithoutUpdate().setFontSizeAdjust(fontSizeAdjust);
 }
 
 inline void BuilderState::setFontDescriptionFontSmoothing(FontSmoothingMode fontSmoothing)
@@ -251,11 +251,11 @@ inline void BuilderState::setFontDescriptionTextRenderingMode(TextRendering text
 
 inline void BuilderState::setFontDescriptionTextSpacingTrim(TextSpacingTrim textSpacingTrim)
 {
-    if (m_style->fontDescription().textSpacingTrim() == textSpacingTrim.platform())
+    if (m_style->fontDescription().textSpacingTrim() == textSpacingTrim)
         return;
 
     m_fontDirty = true;
-    m_style->mutableFontDescriptionWithoutUpdate().setTextSpacingTrim(textSpacingTrim.platform());
+    m_style->mutableFontDescriptionWithoutUpdate().setTextSpacingTrim(textSpacingTrim);
 }
 
 inline void BuilderState::setFontDescriptionVariantCaps(FontVariantCaps variantCaps)

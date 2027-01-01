@@ -72,7 +72,7 @@
 #include "ContainerQueryParser.h"
 #include "Document.h"
 #include "Element.h"
-#include "FontPaletteValues.h"
+#include "FontPalette.h"
 #include "MediaList.h"
 #include "MediaQueryParser.h"
 #include "MutableCSSSelector.h"
@@ -1031,9 +1031,9 @@ RefPtr<StyleRuleFontPaletteValues> CSSParser::consumeFontPaletteValuesRule(CSSPa
         }
     }
 
-    Vector<FontPaletteValues::OverriddenColor> overrideColors;
+    Vector<CustomFontPalette::OverriddenColor> overrideColors;
     if (auto overrideColorsValue = properties->getPropertyCSSValue(CSSPropertyID::OverrideColors)) {
-        overrideColors = WTF::compactMap(downcast<CSSValueList>(*overrideColorsValue), [](const auto& item) -> std::optional<FontPaletteValues::OverriddenColor> {
+        overrideColors = WTF::compactMap(downcast<CSSValueList>(*overrideColorsValue), [](const auto& item) -> std::optional<CustomFontPalette::OverriddenColor> {
             Ref pair = downcast<CSSValuePair>(item);
             Ref first = pair->first();
             Ref second = pair->second();
@@ -1790,7 +1790,8 @@ void CSSParser::consumeBlockContent(CSSParserTokenRange range, StyleRuleType rul
     }
 
     // Store trailing declarations if any
-    storeDeclarations();
+    if (initialDeclarationBlock || ruleType == StyleRuleType::Function)
+        storeDeclarations();
 
     // Restore the initial declaration block
     if (initialDeclarationBlock)

@@ -242,6 +242,7 @@
 #import <WebCore/StyleTextAlign.h>
 #import <WebCore/StyleTextDecorationLine.h>
 #import <WebCore/TextResourceDecoder.h>
+#import <WebCore/TextShaping.h>
 #import <WebCore/ThreadCheck.h>
 #import <WebCore/TranslationContextMenuInfo.h>
 #import <WebCore/UTIRegistry.h>
@@ -334,7 +335,6 @@
 #import "WebPolicyDelegatePrivate.h"
 #import "WebStorageManagerPrivate.h"
 #import "WebUIKitSupport.h"
-#import "WebVisiblePosition.h"
 #import <WebCore/EventNames.h>
 #import <WebCore/FontCache.h>
 #import <WebCore/GraphicsLayer.h>
@@ -1760,23 +1760,6 @@ static void WebKitInitializeGamepadProviderIfNecessary()
 #if PLATFORM(IOS_FAMILY)
 + (void)enableWebThread
 {
-    if (!WebCore::shouldUseWebThread())
-        return;
-    static BOOL isWebThreadEnabled = NO;
-    if (!isWebThreadEnabled) {
-        WebCoreObjCDeallocOnWebThread([DOMObject class]);
-        WebCoreObjCDeallocOnWebThread([WebBasePluginPackage class]);
-        WebCoreObjCDeallocOnWebThread([WebDataSource class]);
-        WebCoreObjCDeallocOnWebThread([WebFrame class]);
-        WebCoreObjCDeallocOnWebThread([WebHTMLView class]);
-        WebCoreObjCDeallocOnWebThread([WebHistoryItem class]);
-        WebCoreObjCDeallocOnWebThread([WebPlainWhiteView class]);
-        WebCoreObjCDeallocOnWebThread([WebPolicyDecisionListener class]);
-        WebCoreObjCDeallocOnWebThread([WebView class]);
-        WebCoreObjCDeallocOnWebThread([WebVisiblePosition class]);
-        WebThreadEnable();
-        isWebThreadEnabled = YES;
-    }
 }
 
 - (id)initSimpleHTMLDocumentWithStyle:(NSString *)style frame:(CGRect)frame preferences:(WebPreferences *)preferences groupName:(NSString *)groupName
@@ -2295,7 +2278,7 @@ static NSMutableSet *knownPluginMIMETypes()
 
 + (void)_setAlwaysUsesComplexTextCodePath:(BOOL)f
 {
-    WebCore::FontCascade::setForcedCodePath(f ? Markable(WebCore::FontCascade::CodePath::Complex) : std::nullopt);
+    WebCore::TextShaping::setAlwaysUsesPlatformShaper(f);
 }
 
 + (BOOL)canCloseAllWebViews
@@ -7151,12 +7134,6 @@ static WebFrameView *containingFrameView(NSView *view)
 #if PLATFORM(IOS_FAMILY)
 - (void)stopLoadingAndClear
 {
-#if !ENABLE(WEB_THREAD_DISABLEMENT)
-    if (WebThreadNotCurrent() && !WebThreadIsLocked()) {
-        _private->isStopping = true;
-        WebThreadSetShouldYield();
-    }
-#endif
     WebThreadRun(^{
         _private->isStopping = false;
 

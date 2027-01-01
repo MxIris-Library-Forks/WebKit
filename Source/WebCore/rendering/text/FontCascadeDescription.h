@@ -29,6 +29,8 @@
 #include <WebCore/FontDescription.h>
 #include <WebCore/StyleFontKerning.h>
 #include <WebCore/StyleFontOpticalSizing.h>
+#include <WebCore/StyleFontPalette.h>
+#include <WebCore/StyleFontSizeAdjust.h>
 #include <WebCore/StyleFontSynthesisSmallCaps.h>
 #include <WebCore/StyleFontSynthesisStyle.h>
 #include <WebCore/StyleFontSynthesisWeight.h>
@@ -40,6 +42,7 @@
 #include <WebCore/StyleFontVariantNumeric.h>
 #include <WebCore/StyleFontVariantPosition.h>
 #include <WebCore/StyleTextRendering.h>
+#include <WebCore/StyleTextSpacingTrim.h>
 #include <WebCore/TextSpacing.h>
 #include <wtf/Platform.h>
 #include <wtf/RefCountedFixedVector.h>
@@ -99,12 +102,12 @@ public:
     FontWidthVariant widthVariant() const { return static_cast<FontWidthVariant>(m_widthVariant); }
     Style::TextRendering textRenderingMode() const { return static_cast<Style::TextRendering>(m_textRendering); }
     Style::FontOpticalSizing opticalSizing() const { return static_cast<Style::FontOpticalSizing>(m_opticalSizing); }
-    TextSpacingTrim textSpacingTrim() const { return m_textSpacingTrim; }
+    Style::TextSpacingTrim textSpacingTrim() const { return m_textSpacingTrim; }
     TextAutospace textAutospace() const { return m_textAutospace; }
     const FontFeatureSettings& featureSettings() const LIFETIME_BOUND { return m_featureSettings; }
     const FontVariationSettings& variationSettings() const LIFETIME_BOUND { return m_variationSettings; }
-    const FontPalette& fontPalette() const LIFETIME_BOUND { return m_fontPalette; }
-    FontSizeAdjust fontSizeAdjust() const { return m_sizeAdjust; }
+    const Style::FontPalette& fontPalette() const LIFETIME_BOUND { return m_fontPalette; }
+    Style::FontSizeAdjust fontSizeAdjust() const { return m_sizeAdjust; }
     AllowUserInstalledFonts shouldAllowUserInstalledFonts() const { return static_cast<AllowUserInstalledFonts>(m_shouldAllowUserInstalledFonts); }
     Style::FontVariantPosition variantPosition() const { return static_cast<Style::FontVariantPosition>(m_variantPosition); }
     Style::FontVariantCaps variantCaps() const { return static_cast<Style::FontVariantCaps>(m_variantCaps); }
@@ -160,12 +163,12 @@ public:
     void setWidthVariant(FontWidthVariant variant) { m_widthVariant = std::to_underlying(variant); } // Make sure new callers of this sync with FontPlatformData::isForTextCombine()!
     void setTextRenderingMode(Style::TextRendering rendering) { m_textRendering = std::to_underlying(rendering); }
     void setOpticalSizing(Style::FontOpticalSizing sizing) { m_opticalSizing = std::to_underlying(sizing); }
-    void setTextSpacingTrim(TextSpacingTrim v) { m_textSpacingTrim = v; }
+    void setTextSpacingTrim(Style::TextSpacingTrim v) { m_textSpacingTrim = v; }
     void setTextAutospace(TextAutospace v) { m_textAutospace = v; }
     void setFeatureSettings(FontFeatureSettings&& settings) { m_featureSettings = WTF::move(settings); }
     void setVariationSettings(FontVariationSettings&& settings) { m_variationSettings = WTF::move(settings); }
-    void setFontPalette(const FontPalette& palette) { m_fontPalette = palette; }
-    void setFontSizeAdjust(FontSizeAdjust adjustment) { m_sizeAdjust = adjustment; }
+    void setFontPalette(Style::FontPalette&& palette) { m_fontPalette = WTF::move(palette); }
+    void setFontSizeAdjust(Style::FontSizeAdjust adjustment) { m_sizeAdjust = adjustment; }
     void setShouldAllowUserInstalledFonts(AllowUserInstalledFonts policy) { m_shouldAllowUserInstalledFonts = std::to_underlying(policy); }
     void setVariantPosition(Style::FontVariantPosition variant) { m_variantPosition = std::to_underlying(variant); }
     void setVariantCaps(Style::FontVariantCaps variant) { m_variantCaps = std::to_underlying(variant); }
@@ -225,8 +228,8 @@ private:
     FontFeatureSettings m_featureSettings;
     FontVariationSettings m_variationSettings;
     Style::FontVariantAlternates m_variantAlternates;
-    FontPalette m_fontPalette;
-    FontSizeAdjust m_sizeAdjust;
+    Style::FontPalette m_fontPalette;
+    Style::FontSizeAdjust m_sizeAdjust;
     FontSelectionRequest m_fontSelectionRequest;
     float m_usedSize { 0 }; // Size adjusted for the minimum font size and the zoom factor.
     float m_usedZoomFactor { 1.0 };
@@ -262,7 +265,7 @@ private:
     Style::FontVariantNumeric m_variantNumeric;
     Style::FontVariantEastAsian m_variantEastAsian;
 
-    TextSpacingTrim m_textSpacingTrim;
+    Style::TextSpacingTrim m_textSpacingTrim;
     TextAutospace m_textAutospace;
 };
 

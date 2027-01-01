@@ -16,7 +16,6 @@
  * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
  * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
  * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
- * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
  * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
  * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
@@ -25,35 +24,20 @@
 
 #pragma once
 
-#include "StyleFontPalette.h"
-#include "StyleFontPaletteMix.h"
+#include <WebCore/FontCascade.h>
+#include <WebCore/TextShapingDirection.h>
 
-namespace WebCore::Style {
+namespace WebCore::TextShaping {
 
-template<typename... F> decltype(auto) FontPalette::switchOn(NOESCAPE F&&... f) const
-{
-    auto visitor = WTF::makeVisitor(std::forward<F>(f)...);
-    using ResultType = decltype(visitor(std::declval<CSS::Keyword::Normal>()));
+ShapedText shape(const FontCascade&, const TextRun&, TextAnalysis, Direction, ForTextEmphasis, GlyphOverflow* = nullptr);
 
-    return WTF::switchOn(m_platform,
-        [&](const WebCore::FontPalette::Keyword& keyword) -> ResultType {
-            switch (keyword) {
-            case WebCore::FontPalette::Keyword::Normal:
-                return visitor(CSS::Keyword::Normal { });
-            case WebCore::FontPalette::Keyword::Light:
-                return visitor(CSS::Keyword::Light { });
-            case WebCore::FontPalette::Keyword::Dark:
-                return visitor(CSS::Keyword::Dark { });
-            }
-            RELEASE_ASSERT_NOT_REACHED();
-        },
-        [&](const AtomString& ident) -> ResultType {
-            return visitor(CustomIdent { ident });
-        },
-        [&](const WebCore::FontPaletteMixFunction& mix) -> ResultType {
-            return visitor(fromPlatform(mix));
-        }
-    );
-}
+WEBCORE_EXPORT bool usesPlatformShaper(const FontCascade&, const TextRun&, TextAnalysis = { });
 
-} // namespace WebCore::Style
+enum class CodePath : uint8_t { Simple, Complex, SimpleWithGlyphOverflow };
+WEBCORE_EXPORT CodePath characterRangeCodePath(std::span<const char16_t>);
+
+// MARK: - Debugging
+
+NODELETE WEBCORE_EXPORT void setAlwaysUsesPlatformShaper(bool);
+
+} // namespace WebCore::TextShaping

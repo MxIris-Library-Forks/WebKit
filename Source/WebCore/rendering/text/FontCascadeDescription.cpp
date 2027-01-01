@@ -48,8 +48,8 @@ struct SameSizeAsFontCascadeDescription {
     Vector<void*> vector;
     Vector<void*> vector2;
     Style::FontVariantAlternates alternates;
-    FontPalette palette;
-    FontSizeAdjust sizeAdjust;
+    Style::FontPalette palette;
+    Style::FontSizeAdjust sizeAdjust;
     FontSelectionRequest fontSelectionRequest;
     float size;
     float zoom;
@@ -57,7 +57,7 @@ struct SameSizeAsFontCascadeDescription {
     unsigned bitfields1;
     unsigned bitfields2 : 6;
     uint8_t variants[3];
-    TextSpacingTrim textSpacingTrim;
+    Style::TextSpacingTrim textSpacingTrim;
     TextAutospace textAutospace;
 };
 static_assert(sizeof(FontCascadeDescription) == sizeof(SameSizeAsFontCascadeDescription), "FontCascadeDescription should stay small");
@@ -65,7 +65,8 @@ static_assert(sizeof(FontCascadeDescription) == sizeof(SameSizeAsFontCascadeDesc
 FontCascadeDescription::FontCascadeDescription()
     : m_families(RefCountedFixedVector<FontFamily>::create(1))
     , m_variantAlternates(CSS::Keyword::Normal { })
-    , m_fontPalette(FontPalette::Keyword::Normal)
+    , m_fontPalette(CSS::Keyword::Normal { })
+    , m_sizeAdjust(CSS::Keyword::None { })
     , m_fontSelectionRequest { normalWeightValue(), normalWidthValue(), std::nullopt }
     , m_variantPosition(std::to_underlying(Style::FontVariantPosition::Normal))
     , m_variantCaps(std::to_underlying(Style::FontVariantCaps::Normal))
@@ -89,6 +90,7 @@ FontCascadeDescription::FontCascadeDescription()
     , m_variantLigatures(CSS::Keyword::Normal { })
     , m_variantNumeric(CSS::Keyword::Normal { })
     , m_variantEastAsian(CSS::Keyword::Normal { })
+    , m_textSpacingTrim(CSS::Keyword::SpaceAll { })
 {
 }
 
@@ -161,9 +163,7 @@ FontSmoothingMode FontCascadeDescription::usedFontSmoothing() const
 
 void FontCascadeDescription::resolveFontSizeAdjustFromFontIfNeeded(const Font& font)
 {
-    auto fontSizeAdjust = this->fontSizeAdjust();
-    fontSizeAdjust.resolveFromFontIfNeeded(usedSize(), font.fontMetrics());
-    setFontSizeAdjust(fontSizeAdjust);
+    m_sizeAdjust.resolveFromFontIfNeeded(usedSize(), font.fontMetrics());
 }
 
 static ResolvedOpticalSizing resolveOpticalSizing(const FontCascadeDescription& description)
@@ -203,8 +203,10 @@ FontDescription resolveFontDescription(const FontCascadeDescription& description
     result.setAllowsSyntheticOblique(allowsSyntheticOblique(description));
     result.setResolvedOpticalSizing(resolveOpticalSizing(description));
     result.setShouldAllowUserInstalledFonts(description.shouldAllowUserInstalledFonts());
-    result.setFontPalette(description.fontPalette());
-    result.setFontSizeAdjust(description.fontSizeAdjust());
+    result.setFontPalette(Style::toPlatform(description.fontPalette(), [](const AtomString&) -> const CustomFontPalette* {
+        return nullptr;
+    }));
+    result.setFontSizeAdjust(Style::toPlatform(description.fontSizeAdjust()));
     return result;
 }
 

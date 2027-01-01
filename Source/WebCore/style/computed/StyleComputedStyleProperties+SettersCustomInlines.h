@@ -114,7 +114,7 @@ inline void ComputedStyleProperties::setCursor(Cursor cursor)
 inline void ComputedStyleProperties::setTextSpacingTrim(TextSpacingTrim value)
 {
     auto description = fontDescription();
-    description.setTextSpacingTrim(value.platform());
+    description.setTextSpacingTrim(value);
     setFontDescription(WTF::move(description));
 }
 
@@ -146,7 +146,7 @@ inline void ComputedStyleProperties::setFontSize(float size)
 inline void ComputedStyleProperties::setFontSizeAdjust(FontSizeAdjust sizeAdjust)
 {
     auto description = fontDescription();
-    description.setFontSizeAdjust(sizeAdjust.platform());
+    description.setFontSizeAdjust(sizeAdjust);
     setFontDescription(WTF::move(description));
 }
 
@@ -211,7 +211,7 @@ inline void ComputedStyleProperties::setFontStyle(FontStyle style)
 inline void ComputedStyleProperties::setFontPalette(FontPalette value)
 {
     auto description = fontDescription();
-    description.setFontPalette(value.platform());
+    description.setFontPalette(WTF::move(value));
     setFontDescription(WTF::move(description));
 }
 

@@ -2462,7 +2462,6 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/FontMetrics.h
     platform/graphics/FontMetricsOverrides.h
     platform/graphics/FontPalette.h
-    platform/graphics/FontPaletteValues.h
     platform/graphics/FontPlatformData.h
     platform/graphics/FontRanges.h
     platform/graphics/FontRenderOptions.h
@@ -3077,6 +3076,8 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     rendering/text/TextExpansion.h
     rendering/text/TextMeasurementCache.h
     rendering/text/TextRun.h
+    rendering/text/TextShaping.h
+    rendering/text/TextShapingDirection.h
 
     storage/Storage.h
     storage/StorageArea.h

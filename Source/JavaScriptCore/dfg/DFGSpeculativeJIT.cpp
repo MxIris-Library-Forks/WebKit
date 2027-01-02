@@ -908,10 +908,10 @@ void SpeculativeJIT::silentFillImpl(const SilentRegisterSavePlan& plan)
         loadLinkableConstant(LinkableConstant(*this, plan.node()->constant()->value().asCell()), plan.gpr());
         break;
     case SetTrustedJSConstant:
-        moveTrustedValue(plan.node()->asJSValue(), plan.gpr(), HaveTagRegisters);
+        moveTrustedValue(plan.node()->asJSValue(), plan.gpr());
         break;
     case SetJSConstant:
-        moveValue(plan.node()->asJSValue(), plan.gpr(), HaveTagRegisters);
+        moveValue(plan.node()->asJSValue(), plan.gpr());
         break;
     case SetDoubleConstant:
         move64ToDouble(Imm64(reinterpretDoubleToInt64(plan.node()->asNumber())), plan.fpr());
@@ -2138,7 +2138,6 @@ void SpeculativeJIT::compileCurrentBlock()
     m_stream.appendAndLog(VariableEvent::reset());
     
     jitAssertHasValidCallFrame();
-    jitAssertTagsInPlace();
     jitAssertArgumentCountSane();
 
     m_state.reset();
@@ -2288,7 +2287,7 @@ void SpeculativeJIT::checkArgumentTypes()
         
         switch (format) {
         case FlushedInt32: {
-            speculationCheck(BadType, valueSource, node, branch64(Below, addressFor(virtualRegister), GPRInfo::numberTagRegister));
+            speculationCheck(BadType, valueSource, node, branchIfNotInt32(addressFor(virtualRegister)));
             break;
         }
         case FlushedBoolean: {
@@ -7422,6 +7421,7 @@ void SpeculativeJIT::compileStringEquality(
 
     // length >= wordSize: compare a pointer-sized word at a time, walking backwards.
     longString.link(this);
+    trueCase.append(branchPtr(Equal, leftTempGPR, rightTempGPR));
     Label wordLoop = label();
     sub32(TrustedImm32(wordSize), lengthGPR);
     loadPtr(BaseIndex(leftTempGPR, lengthGPR, TimesOne), leftTemp2GPR);
@@ -9849,7 +9849,7 @@ void SpeculativeJIT::compileArraySlice(Node* node)
         // with one of the following indexing shapes: Int32, Contiguous, Double. Therefore,
         // we're a double array here.
         move(TrustedImmPtr(m_graph.registerStructure(globalObject->arrayStructureForIndexingTypeDuringAllocation(ArrayWithDouble))), tempValue);
-        emitMoveEmptyValue(jsNaN());
+        move(TrustedImm64(std::bit_cast<int64_t>(PNaN)), emptyValueGPR);
         done.append(jump());
 
         isContiguous.link(this);
@@ -14779,10 +14779,9 @@ void SpeculativeJIT::compileDefineDataProperty(Node* node)
         break;
     }
     case Int32Use: {
-        SpeculateInt32Operand property(this, propertyEdge);
-        GPRTemporary boxedProperty(this);
-        GPRReg propertyGPR = boxedProperty.gpr();
-        boxInt32(property.gpr(), propertyGPR);
+        speculateInt32(propertyEdge);
+        JSValueOperand property(this, propertyEdge, ManualOperandSpeculation);
+        GPRReg propertyGPR = property.gpr();
 
         speculateObject(baseEdge, baseGPR);
 
@@ -14886,10 +14885,9 @@ void SpeculativeJIT::compileDefineAccessorProperty(Node* node)
         break;
     }
     case Int32Use: {
-        SpeculateInt32Operand property(this, propertyEdge);
-        GPRTemporary boxedProperty(this);
-        GPRReg propertyGPR = boxedProperty.gpr();
-        boxInt32(property.gpr(), propertyGPR);
+        speculateInt32(propertyEdge);
+        JSValueOperand property(this, propertyEdge, ManualOperandSpeculation);
+        GPRReg propertyGPR = property.gpr();
 
         speculateObject(baseEdge, baseGPR);
 
@@ -14958,10 +14956,9 @@ void SpeculativeJIT::compileObjectDefineProperty(Node* node)
         break;
     }
     case Int32Use: {
-        SpeculateInt32Operand key(this, keyEdge);
-        GPRTemporary boxedKey(this);
-        GPRReg keyGPR = boxedKey.gpr();
-        boxInt32(key.gpr(), keyGPR);
+        speculateInt32(keyEdge);
+        JSValueOperand key(this, keyEdge, ManualOperandSpeculation);
+        GPRReg keyGPR = key.gpr();
 
         flushRegisters();
         callOperation(operationObjectDefineProperty, LinkableConstant::globalObject(*this, node), targetGPR, keyGPR, descriptorGPR);
@@ -15043,11 +15040,9 @@ void SpeculativeJIT::compileObjectDefinePropertyFromFields(Node* node)
         break;
     }
     case Int32Use: {
-        SpeculateInt32Operand key(this, keyEdge);
-        GPRTemporary boxedKey(this);
-        GPRReg keyGPR = boxedKey.gpr();
-        boxInt32(key.gpr(), keyGPR);
-        lower(keyGPR, [&] {
+        speculateInt32(keyEdge);
+        JSValueOperand key(this, keyEdge, ManualOperandSpeculation);
+        lower(key.gpr(), [&] {
             key.use();
         });
         break;
@@ -15295,7 +15290,7 @@ void SpeculativeJIT::compileMapIterationNext(Node* node)
     load64(Address(storageGPR, JSCellButterfly::offsetOfData() + aliveEntryCountIndex * sizeof(uint64_t)), scratchGPR2);
     slowCases.append(branchIfNotInt32(scratchGPR2));
 
-    move(currentEntryGPR, entryGPR);
+    zeroExtend32ToWord(currentEntryGPR, entryGPR);
     load32(Address(storageGPR, JSCellButterfly::offsetOfData() + capacityIndex * sizeof(uint64_t)), scratchGPR1);
     add32(TrustedImm32(hashTableStartIndex), scratchGPR1);
     if (isMap) {
@@ -16051,7 +16046,7 @@ void SpeculativeJIT::compileNewButterflyWithSize(Node* node)
             emitFillStorageWithJSEmpty(storageGPR, 0, vectorLength, scratchGPR);
     } else {
         if (hasDouble(indexingMode))
-            moveTrustedValue(jsNaN(), scratchGPR);
+            move(TrustedImm64(std::bit_cast<int64_t>(PNaN)), scratchGPR);
         else
             moveTrustedValue(JSValue(), scratchGPR);
 
@@ -16063,7 +16058,7 @@ void SpeculativeJIT::compileNewButterflyWithSize(Node* node)
 void SpeculativeJIT::compileGetCellButterflySlot(Node* node)
 {
     SpeculateCellOperand scratch(this, node->child1());
-    SpeculateInt32Operand index(this, node->child2());
+    SpeculateStrictInt32Operand index(this, node->child2());
     GPRTemporary result(this);
 
     GPRReg scratchGPR = scratch.gpr();
@@ -16077,7 +16072,7 @@ void SpeculativeJIT::compileGetCellButterflySlot(Node* node)
 void SpeculativeJIT::compilePutCellButterflySlot(Node* node)
 {
     SpeculateCellOperand scratch(this, node->child1());
-    SpeculateInt32Operand index(this, node->child2());
+    SpeculateStrictInt32Operand index(this, node->child2());
     JSValueOperand value(this, node->child3());
 
     GPRReg scratchGPR = scratch.gpr();
@@ -16354,23 +16349,27 @@ void SpeculativeJIT::compileToThis(Node* node)
     GPRReg thisValueGPR = thisValue.gpr();
     GPRReg tempGPR = temp.gpr();
 
+    if (node->ecmaMode().isStrict()) {
+        move(thisValueGPR, tempGPR);
+        JumpList done;
+        done.append(branchIfNotCell(thisValueGPR));
+        done.append(branchIfNotType(thisValueGPR, JSC::JSTypeRange { JSType(FirstScopeType), JSType(LastScopeType) }));
+        moveTrustedValue(jsUndefined(), tempGPR);
+        done.link(this);
+        jsValueResult(tempGPR, node);
+        return;
+    }
+
     JumpList slowCases;
     slowCases.append(branchIfNotCell(thisValueGPR));
     slowCases.append(branchIfNotObject(thisValueGPR));
 
     move(thisValueGPR, tempGPR);
     auto notScope = branchIfNotType(thisValueGPR, JSC::JSTypeRange { JSType(FirstScopeType), JSType(LastScopeType) });
-    if (node->ecmaMode().isStrict())
-        moveTrustedValue(jsUndefined(), tempGPR);
-    else {
-        loadLinkableConstant(LinkableConstant::globalObject(*this, node), tempGPR);
-        loadPtr(Address(tempGPR, JSGlobalObject::offsetOfGlobalThis()), tempGPR);
-    }
+    loadLinkableConstant(LinkableConstant::globalObject(*this, node), tempGPR);
+    loadPtr(Address(tempGPR, JSGlobalObject::offsetOfGlobalThis()), tempGPR);
 
-    auto function = &operationToThis;
-    if (node->ecmaMode().isStrict())
-        function = operationToThisStrict;
-    addSlowPathGenerator(slowPathCall(slowCases, this, function, tempGPR, LinkableConstant::globalObject(*this, node), thisValueGPR));
+    addSlowPathGenerator(slowPathCall(slowCases, this, operationToThis, tempGPR, LinkableConstant::globalObject(*this, node), thisValueGPR));
 
     notScope.link(this);
     jsValueResult(tempGPR, node);
@@ -17476,7 +17475,7 @@ void SpeculativeJIT::compileAllocateNewArrayWithSize(Node* node, GPRReg resultGP
 
     GPRReg emptyValueGPR(scratchGPR);
     if (hasDouble(structure->indexingType()))
-        moveTrustedValue(jsNaN(), emptyValueGPR);
+        move(TrustedImm64(std::bit_cast<int64_t>(PNaN)), emptyValueGPR);
     else
         moveTrustedValue(JSValue(), emptyValueGPR);
     emitInitializeButterfly(storageGPR, resultGPR, emptyValueGPR, resultGPR);
